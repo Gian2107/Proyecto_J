@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usuarios</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
+             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header a { color: #fff; }
+    main { padding: 16px; max-width: 800px; margin: auto; }
+    input, select, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+    button { cursor: pointer; border: none; color: #fff; background: #1f3a5f; }
+    .gris { background: #7f8c8d; }
+    details { background: #fff; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+    summary { cursor: pointer; font-weight: bold; }
+    .form-nuevo { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
+    th { background: #e9edf2; }
+    .inactivo { color: #999; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Usuarios</h1>
+    <a href="/">← Volver al inventario</a>
+  </header>
+
+  <main>
+    <details open>
+      <summary>+ Crear usuario</summary>
+      <div class="form-nuevo">
+        <input id="a-user" placeholder="Usuario (ej. jperez)">
+        <input id="a-nombre" placeholder="Nombre completo">
+        <input id="a-clave" type="password" placeholder="Contraseña (mín. 8)">
+        <select id="a-rol">
+          <option value="operario">Operario</option>
+          <option value="admin">Administrador</option>
+        </select>
+        <button onclick="crear()">Crear</button>
+      </div>
+    </details>
+
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
+        <tbody id="tabla"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    let lista = [];
+
+    const esc = s => String(s).replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    async function cargar() {
+      const r = await fetch("/usuarios");
+      if (r.status === 401) { location.href = "/login"; return; }
+      if (r.status === 403) { location.href = "/"; return; }
+      lista = await r.json();
+      dibujar();
+    }
+
+    function dibujar() {
+      const tbody = document.getElementById("tabla");
+      tbody.innerHTML = "";
+      lista.forEach(u => {
+        tbody.innerHTML += `
+          <tr class="${u.activo ? "" : "inactivo"}">
+            <td>${esc(u.username)}</td>
+            <td>${esc(u.nombre)}</td>
+            <td>${u.rol === "admin" ? "Administrador" : "Operario"}</td>
+            <td>${u.activo ? "Activo" : "Desactivado"}</td>
+            <td><button class="gris" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button></td>
+          </tr>`;
+      });
+    }
+
+    async function crear() {
+      const r = await fetch("/usuarios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("a-user").value,
+          nombre: document.getElementById("a-nombre").value,
+          clave: document.getElementById("a-clave").value,
+          rol: document.getElementById("a-rol").value
+        })
+      });
+      if (!r.ok) { const e = await r.json(); alert(e.detail); return; }
+      ["a-user", "a-nombre", "a-clave"].forEach(id => document.getElementById(id).value = "");
+      cargar();
+    }
+
+    async function alternar(id) {
+      const r = await fetch(`/usuarios/${id}/alternar`, { method: "POST" });
+      if (!r.ok) { const e = await r.json(); alert(e.detail); return; }
+      cargar();
+    }
+
+    cargar();
+  </script>
+</body>
+</html>

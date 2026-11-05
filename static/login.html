@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iniciar sesión</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #f4f5f7; margin: 0;
+           display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+    .caja { background: #fff; padding: 28px; border-radius: 10px; width: 320px;
+            box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+    h1 { margin: 0 0 16px; font-size: 22px; color: #1f3a5f; }
+    input, button { width: 100%; font-size: 16px; padding: 10px; margin-bottom: 10px;
+                    border: 1px solid #bbb; border-radius: 6px; }
+    button { background: #1f3a5f; color: #fff; border: none; cursor: pointer; }
+    #error { color: #c0392b; min-height: 20px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="caja">
+    <h1>Inventario</h1>
+    <input id="username" placeholder="Usuario" autocomplete="username" autofocus>
+    <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password"
+           onkeydown="if (event.key === 'Enter') entrar()">
+    <div id="error"></div>
+    <button onclick="entrar()">Entrar</button>
+  </div>
+
+  <script>
+    async function entrar() {
+      const r = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("username").value,
+          clave: document.getElementById("clave").value
+        })
+      });
+      if (r.ok) {
+        location.href = "/";
+      } else {
+        const e = await r.json();
+        document.getElementById("error").textContent = e.detail;
+      }
+    }
+  </script>
+</body>
+</html>

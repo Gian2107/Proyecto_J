@@ -1,0 +1,10 @@
+# Entorno virtual y cachés de Python
+venv/
+__pycache__/
+*.pyc
+
+# Base de datos (datos reales y contraseñas cifradas)
+*.db
+
+# Configuración local de Claude
+.claude/

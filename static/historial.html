@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historial</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
+             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header a { color: #fff; }
+    #estado { font-size: 14px; }
+    main { padding: 16px; max-width: 1000px; margin: auto; }
+    .barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+    button { cursor: pointer; border: none; color: #fff; background: #1f3a5f; }
+    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
+    th { background: #e9edf2; }
+    .mas { color: #2e8b57; font-weight: bold; }
+    .menos { color: #c0392b; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Historial de movimientos</h1>
+    <div>
+      <a href="/">← Volver al inventario</a> &nbsp;|&nbsp; <span id="estado">● Conectando...</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="barra">
+      <input id="buscar" placeholder="Buscar por producto, motivo o usuario..." oninput="dibujar()" style="flex:1; min-width:200px">
+      <button onclick="exportar()">Exportar a Excel</button>
+    </div>
+
+    <div class="tabla-wrap">
+      <table>
+        <thead>
+          <tr><th>Fecha</th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Usuario</th></tr>
+        </thead>
+        <tbody id="tabla"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    let movimientos = [];
+
+    const esc = s => String(s).replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    async function cargar() {
+      const r = await fetch("/movimientos?limite=500");
+    if (r.status === 401) { location.href = "/login"; return; }
+    movimientos = await r.json();
+      dibujar();
+    }
+
+    function filtrados() {
+      const f = document.getElementById("buscar").value.toLowerCase();
+      return movimientos.filter(m =>
+        (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario).toLowerCase().includes(f));
+    }
+
+    function dibujar() {
+      const tbody = document.getElementById("tabla");
+      tbody.innerHTML = "";
+      filtrados().forEach(m => {
+        const clase = m.cantidad > 0 ? "mas" : "menos";
+        const signo = m.cantidad > 0 ? "+" : "";
+        tbody.innerHTML += `
+          <tr>
+            <td>${esc(m.fecha)}</td>
+            <td>${esc(m.codigo)}</td>
+            <td>${esc(m.producto)}</td>
+            <td class="${clase}">${signo}${m.cantidad} ${esc(m.unidad)}</td>
+            <td>${esc(m.motivo)}</td>
+            <td>${esc(m.usuario)}</td>
+          </tr>`;
+      });
+    }
+
+    function exportar() {
+      const encabezado = ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario"];
+      const filas = filtrados().map(m =>
+        [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario]);
+      const texto = [encabezado, ...filas]
+        .map(l => l.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(";"))
+        .join("\r\n");
+      const blob = new Blob(["\ufeff" + texto], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "historial.csv";
+      a.click();
+    }
+
+    function conectarWS() {
+      const protocolo = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${protocolo}://${location.host}/ws`);
+      const estado = document.getElementById("estado");
+      ws.onopen = () => { estado.textContent = "● En vivo"; estado.style.color = "#7CFC9A"; cargar(); };
+      ws.onmessage = () => cargar();
+      ws.onclose = () => {
+        estado.textContent = "● Reconectando...";
+        estado.style.color = "#ffd27f";
+        setTimeout(conectarWS, 2000);
+      };
+    }
+
+    conectarWS();
+  </script>
+</body>
+</html>

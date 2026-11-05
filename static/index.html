@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventario</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
+    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
+             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header a { color: #fff; }
+    #estado { font-size: 14px; }
+    main { padding: 16px; max-width: 1000px; margin: auto; }
+    .barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    input, select, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
+    button { cursor: pointer; border: none; color: #fff; }
+    .entrada { background: #2e8b57; }
+    .salida { background: #c0392b; }
+    .guardar { background: #1f3a5f; }
+    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
+    th { background: #e9edf2; }
+    .bajo { background: #fdecea; }
+    .bajo .stock { color: #c0392b; font-weight: bold; }
+    .stock { font-size: 18px; font-weight: bold; }
+    .cant { width: 80px; }
+    details { background: #fff; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+    summary { cursor: pointer; font-weight: bold; }
+    .form-nuevo { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .agotado { background: #f9d6d2; }
+    .agotado .stock { color: #8e1b10; font-weight: bold; }
+    .etiqueta { font-size: 12px; padding: 2px 6px; border-radius: 4px; color: #fff; margin-left: 6px; }
+    .etiqueta.bajo-e { background: #e67e22; }
+    .etiqueta.agotado-e { background: #c0392b; }
+    #aviso-stock { display: none; background: #fff4e5; border: 1px solid #f0b36b; color: #7a4a00;
+                   border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+    #aviso-stock a { color: #7a4a00; font-weight: bold; }
+    #alertas { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column;
+               gap: 8px; z-index: 10; max-width: calc(100% - 32px); }
+    .alerta { background: #c0392b; color: #fff; padding: 12px 16px; border-radius: 8px;
+              box-shadow: 0 4px 12px rgba(0,0,0,.2); cursor: pointer; }
+    .alerta.bajo-a { background: #e67e22; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Inventario</h1>
+    <div>
+      <a href="/historial">Historial</a> &nbsp;|&nbsp;
+      <a href="/reportes">Stock bajo</a> &nbsp;|&nbsp;
+      <span id="enlace-admin" style="display:none"><a href="/admin">Usuarios</a> &nbsp;|&nbsp;</span>
+      <span id="usuario"></span> &nbsp;|&nbsp;
+      <a href="#" onclick="cerrarSesion(); return false;">Salir</a> &nbsp;|&nbsp;
+      <span id="estado">● Conectando...</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="aviso-stock"></div>
+
+    <details id="panel-nuevo" style="display:none">
+      <summary>+ Agregar producto nuevo</summary>
+      <div class="form-nuevo">
+        <input id="n-codigo" placeholder="Código (ej. INS-002)">
+        <input id="n-nombre" placeholder="Nombre">
+        <select id="n-tipo">
+          <option value="insumo">Insumo</option>
+          <option value="terminado">Producto terminado</option>
+        </select>
+        <input id="n-unidad" placeholder="Unidad (kg, unidad...)" value="unidad">
+        <input id="n-minimo" type="number" placeholder="Stock mínimo" value="0">
+        <button class="guardar" onclick="crearProducto()">Guardar</button>
+      </div>
+    </details>
+
+    <div class="barra">
+      <input id="buscar" placeholder="Buscar por código o nombre..." oninput="dibujar()" style="flex:1; min-width:200px">
+      <select id="motivo">
+        <option>compra</option>
+        <option>consumo en producción</option>
+        <option>producción terminada</option>
+        <option>venta</option>
+        <option>ajuste</option>
+      </select>
+    </div>
+
+    <div class="tabla-wrap">
+      <table>
+        <thead>
+          <tr><th>Código</th><th>Producto</th><th>Stock</th><th>Unidad</th><th>Cantidad</th><th>Acción</th></tr>
+        </thead>
+        <tbody id="tabla"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div id="alertas"></div>
+
+  <script>
+    let productos = [];
+    let yo = null;
+    const cantidades = {};
+
+    const esc = s => String(s).replace(/[&<>"']/g, c =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    // Todas las llamadas pasan por aquí: si la sesión venció, vuelve al login
+    async function api(url, opciones) {
+      const r = await fetch(url, opciones);
+      if (r.status === 401) { location.href = "/login"; throw new Error("sin sesión"); }
+      return r;
+    }
+
+    async function iniciar() {
+      const r = await api("/me");
+      yo = await r.json();
+      document.getElementById("usuario").textContent = yo.nombre + " (" + yo.rol + ")";
+      if (yo.rol === "admin") {
+        document.getElementById("panel-nuevo").style.display = "block";
+        document.getElementById("enlace-admin").style.display = "inline";
+      }
+      conectarWS();
+    }
+
+    async function cerrarSesion() {
+      await fetch("/logout", { method: "POST" });
+      location.href = "/login";
+    }
+
+    async function cargar() {
+      const r = await api("/productos");
+      productos = await r.json();
+      dibujar();
+      dibujarAviso();
+    }
+
+    function dibujarAviso() {
+      const agotados = productos.filter(p => p.estado === "agotado").length;
+      const bajos = productos.filter(p => p.estado === "bajo").length;
+      const aviso = document.getElementById("aviso-stock");
+      if (!agotados && !bajos) { aviso.style.display = "none"; return; }
+      const partes = [];
+      if (agotados) partes.push(`${agotados} agotado${agotados > 1 ? "s" : ""}`);
+      if (bajos) partes.push(`${bajos} con stock bajo`);
+      aviso.innerHTML = `⚠ Atención: ${partes.join(" y ")}. <a href="/reportes">Ver reporte</a>`;
+      aviso.style.display = "block";
+    }
+
+    function mostrarAlerta(m) {
+      const div = document.createElement("div");
+      div.className = "alerta" + (m.estado === "bajo" ? " bajo-a" : "");
+      div.textContent = m.estado === "agotado"
+        ? `⛔ ${m.codigo} – ${m.producto} se AGOTÓ`
+        : `⚠ ${m.codigo} – ${m.producto} quedó bajo el mínimo: ${m.stock} ${m.unidad} (mín. ${m.stock_minimo})`;
+      div.onclick = () => div.remove();
+      document.getElementById("alertas").appendChild(div);
+      setTimeout(() => div.remove(), 10000);
+    }
+
+    function dibujar() {
+      const filtro = document.getElementById("buscar").value.toLowerCase();
+      const tbody = document.getElementById("tabla");
+      tbody.innerHTML = "";
+      productos
+        .filter(p => p.codigo.toLowerCase().includes(filtro) || p.nombre.toLowerCase().includes(filtro))
+        .forEach(p => {
+          const clase = p.estado === "ok" ? "" : p.estado;
+          const etiqueta = p.estado === "agotado" ? '<span class="etiqueta agotado-e">Agotado</span>'
+                         : p.estado === "bajo" ? '<span class="etiqueta bajo-e">Bajo</span>' : "";
+          const valor = cantidades[p.id] ?? 1;
+          tbody.innerHTML += `
+            <tr class="${clase}">
+              <td>${esc(p.codigo)}</td>
+              <td>${esc(p.nombre)}${etiqueta}</td>
+              <td class="stock">${p.stock}</td>
+              <td>${esc(p.unidad)}</td>
+              <td><input class="cant" type="number" min="0" step="any" value="${valor}"
+                         oninput="cantidades[${p.id}] = this.value"></td>
+              <td>
+                <button class="entrada" onclick="mover(${p.id}, 1)">+ Entrada</button>
+                <button class="salida" onclick="mover(${p.id}, -1)">− Salida</button>
+              </td>
+            </tr>`;
+        });
+    }
+
+    async function mover(id, signo) {
+      const cant = parseFloat(cantidades[id] ?? 1);
+      if (!cant || cant <= 0) { alert("Escribe una cantidad mayor a 0"); return; }
+      const r = await api(`/productos/${id}/movimientos`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cantidad: signo * cant,
+          motivo: document.getElementById("motivo").value
+        })
+      });
+      if (!r.ok) {
+        const e = await r.json();
+        alert(e.detail);
+      }
+      // El aviso en tiempo real actualiza la pantalla de todos.
+    }
+
+    async function crearProducto() {
+      const datos = {
+        codigo: document.getElementById("n-codigo").value.trim(),
+        nombre: document.getElementById("n-nombre").value.trim(),
+        tipo: document.getElementById("n-tipo").value,
+        unidad: document.getElementById("n-unidad").value.trim() || "unidad",
+        stock_minimo: parseFloat(document.getElementById("n-minimo").value) || 0
+      };
+      if (!datos.codigo || !datos.nombre) { alert("Código y nombre son obligatorios"); return; }
+      const r = await api("/productos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datos)
+      });
+      if (!r.ok) {
+        const e = await r.json();
+        alert(e.detail);
+        return;
+      }
+      document.getElementById("n-codigo").value = "";
+      document.getElementById("n-nombre").value = "";
+    }
+
+    function conectarWS() {
+      const protocolo = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${protocolo}://${location.host}/ws`);
+      const estado = document.getElementById("estado");
+      ws.onopen = () => { estado.textContent = "● En vivo"; estado.style.color = "#7CFC9A"; cargar(); };
+      ws.onmessage = e => {
+        const m = JSON.parse(e.data);
+        if (m.evento === "alerta_stock") { mostrarAlerta(m); return; }
+        cargar();
+      };
+      ws.onclose = () => {
+        estado.textContent = "● Reconectando...";
+        estado.style.color = "#ffd27f";
+        fetch("/me").then(r => { if (r.status === 401) location.href = "/login"; });
+        setTimeout(conectarWS, 2000);
+      };
+    }
+
+    iniciar();
+  </script>
+</body>
+</html>
