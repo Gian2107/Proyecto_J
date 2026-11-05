@@ -64,6 +64,16 @@ a { color: var(--marca); }
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--alerta);
 }
 .en-vivo.conectado::before { background: var(--entrada); }
+.btn-cuenta {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px;
+  background: none; border: 1px solid transparent; border-radius: 20px;
+  font: inherit; color: var(--tinta); cursor: pointer;
+}
+.btn-cuenta:hover { border-color: var(--linea); background: var(--fondo); }
+.btn-cuenta .ini {
+  width: 30px; height: 30px; border-radius: 50%; background: var(--marca-claro); color: var(--marca);
+  display: grid; place-items: center; font-weight: 600; font-size: 13px;
+}
 .usuario-nombre { font-weight: 600; }
 .enlace-salir {
   background: none; border: 1px solid var(--linea); border-radius: var(--radio-chico);
@@ -249,6 +259,7 @@ dialog.hoja::backdrop { background: rgba(22, 32, 42, .45); }
 /* ---------- Celular ---------- */
 @media (max-width: 760px) {
   .nav-sup, .usuario-nombre { display: none; }
+  .btn-cuenta { padding: 4px; }
   .barra-sup-in { height: 54px; gap: 12px; }
   .contenido { padding: 18px 16px 100px; }
   .encabezado-pag h1 { font-size: 24px; }
@@ -278,3 +289,24 @@ dialog.hoja::backdrop { background: rgba(22, 32, 42, .45); }
   }
   .hoja form { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Campos de contraseña ---------- */
+.clave-caja { position: relative; }
+.clave-caja input { padding-right: 84px; }
+.ver-clave {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--marca); padding: 6px 8px; cursor: pointer; border-radius: 4px;
+}
+.ver-clave:hover { background: var(--marca-claro); }
+.requisitos { list-style: none; margin: -4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.requisitos li { display: flex; align-items: center; gap: 8px; color: var(--tinta-suave); }
+.requisitos li::before {
+  content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--linea); flex: none;
+}
+.requisitos li.cumple { color: var(--entrada); }
+.requisitos li.cumple::before {
+  border-color: var(--entrada); background: var(--entrada)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;
+}
+.nota { font-size: 14px; color: var(--tinta-suave); margin: -6px 0 0; }

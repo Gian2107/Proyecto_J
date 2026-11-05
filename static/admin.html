@@ -6,7 +6,7 @@
   <title>Usuarios</title>
   <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 150px 130px 130px; }
+    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 130px 110px 340px; }
     .avatar {
       width: 40px; height: 40px; border-radius: 50%; background: var(--marca-claro); color: var(--marca);
       display: grid; place-items: center; font-weight: 600;
@@ -16,18 +16,20 @@
     .inactivo { color: var(--tinta-suave); }
     .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
-    .u-accion .btn { min-height: 38px; width: 100%; }
+    .u-accion { display: flex; gap: 8px; }
+    #clave-campos { display: flex; flex-direction: column; gap: 16px; }
+    .u-accion .btn { min-height: 38px; flex: 1; padding: 0 12px; white-space: nowrap; }
 
     @media (max-width: 760px) {
       .usr {
         grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px;
-        grid-template-areas: "av info estado" "av rol accion";
+        grid-template-areas: "av info estado" "av rol rol" "accion accion accion";
       }
       .usr .avatar { grid-area: av; }
       .usr .u-info { grid-area: info; }
       .usr .u-rol { grid-area: rol; font-size: 14px; color: var(--tinta-suave); align-self: center; }
       .usr .u-estado { grid-area: estado; justify-self: end; }
-      .usr .u-accion { grid-area: accion; justify-self: end; }
+      .usr .u-accion { grid-area: accion; margin-top: 6px; }
     }
   </style>
 </head>
@@ -52,7 +54,7 @@
       <h2>Nuevo usuario</h2>
       <label class="campo"><span>Nombre completo</span><input id="a-nombre" placeholder="Juan Pérez" required></label>
       <label class="campo"><span>Usuario para entrar</span><input id="a-user" placeholder="jperez" autocomplete="off" required></label>
-      <label class="campo"><span>Contraseña</span><input id="a-clave" type="password" minlength="8" placeholder="Mínimo 8 caracteres" autocomplete="new-password" required></label>
+      <div id="a-clave-caja"></div>
       <fieldset>
         <legend>Rol</legend>
         <div class="chips">
@@ -69,6 +71,20 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-clave" class="hoja">
+    <form id="form-clave">
+      <h2 id="clave-titulo">Cambiar contraseña</h2>
+      <p class="hoja-sub" id="clave-sub"></p>
+      <div id="clave-campos"></div>
+      <p class="nota">La persona tendrá que volver a entrar con la nueva contraseña en sus dispositivos.</p>
+      <p class="error-form" id="clave-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="clave-ok" disabled>Guardar contraseña</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/recursos/app.js"></script>
   <script>
     let lista = [];
@@ -80,8 +96,6 @@
       dibujar();
     }
 
-    const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
-
     function dibujar() {
       document.getElementById("lista").innerHTML = lista.map(u => `
         <div class="fila usr ${u.activo ? "" : "inactivo"}">
@@ -89,10 +103,14 @@
           <div class="u-info"><span class="u-nombre">${esc(u.nombre)}</span><span class="codigo">${esc(u.username)}</span></div>
           <span class="u-rol">${u.rol === "admin" ? "Administrador" : "Operario"}</span>
           <span class="u-estado"><span class="pastilla ${u.activo ? "ok" : "apagado"}">${u.activo ? "Activo" : "Desactivado"}</span></span>
-          <span class="u-accion"><button class="btn btn-sec" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button></span>
+          <span class="u-accion">
+            <button class="btn btn-sec" onclick="abrirClave(${u.id})">Cambiar contraseña</button>
+            <button class="btn btn-sec" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button>
+          </span>
         </div>`).join("");
     }
 
+    document.getElementById("a-clave-caja").innerHTML = campoClave("a-clave", "Contraseña (mínimo 8 caracteres)");
     const dlg = document.getElementById("dlg-nuevo");
     document.getElementById("btn-nuevo").onclick = () => {
       document.getElementById("a-error").textContent = "";
@@ -115,6 +133,40 @@
       document.getElementById("form-nuevo").reset();
       aviso("Usuario creado", { texto: `${nombre} ya puede entrar.`, tipo: "exito" });
       cargar();
+    });
+
+    // ---------- Cambiar contraseña de otro usuario ----------
+    const dlgClave = document.getElementById("dlg-clave");
+    const formClave = document.getElementById("form-clave");
+    let usuarioClave = null;
+    document.getElementById("clave-campos").innerHTML =
+      campoClave("cl-nueva", "Nueva contraseña") +
+      campoClave("cl-repetir", "Repite la contraseña") +
+      listaRequisitos("cl-req");
+    const revisarClave = () => {
+      document.getElementById("clave-ok").disabled = !revisarClaves(
+        document.getElementById("cl-nueva").value, document.getElementById("cl-repetir").value, "cl-req");
+    };
+    formClave.addEventListener("input", revisarClave);
+
+    function abrirClave(id) {
+      usuarioClave = lista.find(u => u.id === id);
+      document.getElementById("clave-titulo").textContent = "Contraseña de " + usuarioClave.nombre;
+      document.getElementById("clave-sub").textContent = "Usuario " + usuarioClave.username;
+      document.getElementById("clave-error").textContent = "";
+      formClave.reset();
+      revisarClave();
+      dlgClave.showModal();
+      document.getElementById("cl-nueva").focus();
+    }
+
+    formClave.addEventListener("submit", async e => {
+      e.preventDefault();
+      const r = await enviar(`/usuarios/${usuarioClave.id}/clave`,
+        { clave: document.getElementById("cl-nueva").value });
+      if (!r.ok) { document.getElementById("clave-error").textContent = r.datos.detail; return; }
+      dlgClave.close();
+      aviso("Contraseña guardada", { texto: `Avísale a ${usuarioClave.nombre} su nueva contraseña.`, tipo: "exito" });
     });
 
     async function alternar(id) {

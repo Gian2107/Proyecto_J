@@ -88,7 +88,10 @@ async function montarMarco(actual) {
       <nav class="nav-sup" aria-label="Secciones">${enlaces.map(e => enlace(e, false)).join("")}</nav>
       <div class="usuario-caja">
         <span class="en-vivo" id="en-vivo" hidden>Conectando</span>
-        <span class="usuario-nombre">${esc(yo.nombre)}</span>
+        <button class="btn-cuenta" id="btn-cuenta" title="Cambiar mi contraseña">
+          <span class="ini" aria-hidden="true">${esc(iniciales(yo.nombre))}</span>
+          <span class="usuario-nombre">${esc(yo.nombre)}</span>
+        </button>
         <button class="enlace-salir" id="btn-salir">Salir</button>
       </div>
     </div>`;
@@ -105,8 +108,93 @@ async function montarMarco(actual) {
     location.href = "/login";
   };
 
+  montarMiClave(yo);
   actualizarInsignia();
   return yo;
+}
+
+const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
+
+// ---------- Contraseñas ----------
+// Campo de contraseña con botón "Mostrar"
+const campoClave = (id, etiqueta, auto = "new-password") => `
+  <label class="campo"><span>${etiqueta}</span>
+    <div class="clave-caja">
+      <input id="${id}" type="password" autocomplete="${auto}" required>
+      <button type="button" class="ver-clave" data-ver-clave aria-label="Mostrar contraseña">Mostrar</button>
+    </div>
+  </label>`;
+
+const listaRequisitos = id => `
+  <ul class="requisitos" id="${id}">
+    <li data-req="largo">Al menos 8 caracteres</li>
+    <li data-req="igual">Las dos contraseñas son iguales</li>
+  </ul>`;
+
+// Marca los requisitos cumplidos y dice si se puede guardar
+function revisarClaves(nueva, repetir, idLista) {
+  const largo = nueva.length >= 8;
+  const igual = nueva.length > 0 && nueva === repetir;
+  const lista = document.getElementById(idLista);
+  lista.querySelector('[data-req="largo"]').classList.toggle("cumple", largo);
+  lista.querySelector('[data-req="igual"]').classList.toggle("cumple", igual);
+  return largo && igual;
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ver-clave]");
+  if (!b) return;
+  const input = b.previousElementSibling;
+  const ver = input.type === "password";
+  input.type = ver ? "text" : "password";
+  b.textContent = ver ? "Ocultar" : "Mostrar";
+  b.setAttribute("aria-label", ver ? "Ocultar contraseña" : "Mostrar contraseña");
+});
+
+// Ventana "Mi contraseña", disponible en todas las páginas
+function montarMiClave(yo) {
+  const dlg = document.createElement("dialog");
+  dlg.className = "hoja";
+  dlg.innerHTML = `
+    <form id="form-mi-clave">
+      <h2>Mi contraseña</h2>
+      <p class="hoja-sub">${esc(yo.nombre)}, usuario ${esc(yo.username)}</p>
+      ${campoClave("mc-actual", "Contraseña actual", "current-password")}
+      ${campoClave("mc-nueva", "Nueva contraseña")}
+      ${campoClave("mc-repetir", "Repite la nueva contraseña")}
+      ${listaRequisitos("mc-req")}
+      <p class="nota">Por seguridad, se cerrará tu sesión en otros dispositivos.</p>
+      <p class="error-form" id="mc-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar-cuenta>Cancelar</button>
+        <button type="submit" class="btn" id="mc-ok" disabled>Cambiar contraseña</button>
+      </div>
+    </form>`;
+  document.body.appendChild(dlg);
+
+  const form = dlg.querySelector("form");
+  const valor = id => document.getElementById(id).value;
+  const revisar = () => {
+    document.getElementById("mc-ok").disabled =
+      !revisarClaves(valor("mc-nueva"), valor("mc-repetir"), "mc-req") || !valor("mc-actual");
+  };
+  form.addEventListener("input", revisar);
+  dlg.querySelector("[data-cerrar-cuenta]").onclick = () => dlg.close();
+
+  document.getElementById("btn-cuenta").onclick = () => {
+    form.reset();
+    document.getElementById("mc-error").textContent = "";
+    revisar();
+    dlg.showModal();
+  };
+
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const r = await enviar("/me/clave", { actual: valor("mc-actual"), nueva: valor("mc-nueva") });
+    if (!r.ok) { document.getElementById("mc-error").textContent = r.datos.detail; return; }
+    dlg.close();
+    aviso("Contraseña cambiada", { texto: "Usa la nueva la próxima vez que entres.", tipo: "exito" });
+  });
 }
 
 // Número de productos con problemas junto a "Stock bajo"

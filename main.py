@@ -133,6 +133,27 @@ class UsuarioNuevo(BaseModel):
     rol: str = "operario"
 
 
+class ClaveNueva(BaseModel):
+    clave: str
+
+
+class CambioClave(BaseModel):
+    actual: str
+    nueva: str
+
+
+def validar_clave(clave: str):
+    if len(clave) < 8:
+        raise HTTPException(400, "La contraseña debe tener al menos 8 caracteres")
+
+
+def cerrar_otras_sesiones(db: Session, usuario_id: int, conservar: str | None = None):
+    """Obliga a volver a entrar en los demás dispositivos tras cambiar la contraseña."""
+    for sesion in db.scalars(select(Sesion).where(Sesion.usuario_id == usuario_id)).all():
+        if sesion.token != conservar:
+            db.delete(sesion)
+
+
 class ProductoNuevo(BaseModel):
     codigo: str
     nombre: str
@@ -264,6 +285,20 @@ def quien_soy(usuario: Usuario = Depends(usuario_actual)):
     return {"username": usuario.username, "nombre": usuario.nombre, "rol": usuario.rol}
 
 
+@app.post("/me/clave")
+def cambiar_mi_clave(
+    datos: CambioClave, request: Request, db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_actual),
+):
+    if not verificar_clave(datos.actual, usuario.clave_hash):
+        raise HTTPException(400, "La contraseña actual no es correcta")
+    validar_clave(datos.nueva)
+    usuario.clave_hash = hashear_clave(datos.nueva)
+    cerrar_otras_sesiones(db, usuario.id, conservar=request.cookies.get(COOKIE))
+    db.commit()
+    return {"ok": True}
+
+
 # ---------- Usuarios (solo administrador) ----------
 @app.get("/usuarios")
 def listar_usuarios(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
@@ -282,8 +317,7 @@ def crear_usuario(
     username = datos.username.strip().lower()
     if not username or not datos.nombre.strip():
         raise HTTPException(400, "Usuario y nombre son obligatorios")
-    if len(datos.clave) < 8:
-        raise HTTPException(400, "La contraseña debe tener al menos 8 caracteres")
+    validar_clave(datos.clave)
     if datos.rol not in ("admin", "operario"):
         raise HTTPException(400, "Rol no válido")
     if db.scalar(select(Usuario).where(Usuario.username == username)):
@@ -292,6 +326,21 @@ def crear_usuario(
         username=username, nombre=datos.nombre.strip(),
         clave_hash=hashear_clave(datos.clave), rol=datos.rol,
     ))
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/usuarios/{usuario_id}/clave")
+def cambiar_clave_usuario(
+    usuario_id: int, datos: ClaveNueva, request: Request,
+    db: Session = Depends(get_db), _: Usuario = Depends(solo_admin),
+):
+    usuario = db.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(404, "Usuario no encontrado")
+    validar_clave(datos.clave)
+    usuario.clave_hash = hashear_clave(datos.clave)
+    cerrar_otras_sesiones(db, usuario.id, conservar=request.cookies.get(COOKIE))
     db.commit()
     return {"ok": True}
 
