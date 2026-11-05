@@ -6,6 +6,7 @@ from fastapi import (
     WebSocket, WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ BLOQUEO = timedelta(minutes=10)
 Base.metadata.create_all(engine)
 
 app = FastAPI()
+app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")
 
 
 def get_db():

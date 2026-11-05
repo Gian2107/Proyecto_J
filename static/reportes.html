@@ -2,82 +2,76 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Stock bajo</title>
+  <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
-    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
-             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    header h1 { margin: 0; font-size: 20px; }
-    header a { color: #fff; }
-    #estado { font-size: 14px; }
-    main { padding: 16px; max-width: 1000px; margin: auto; }
-    .barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-    input, select, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
-    button { cursor: pointer; border: none; color: #fff; background: #1f3a5f; }
-    .resumen { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .tarjeta { background: #fff; border-radius: 8px; padding: 12px 16px; flex: 1; min-width: 140px; }
-    .tarjeta .num { font-size: 28px; font-weight: bold; }
-    .tarjeta.agotado-t .num { color: #c0392b; }
-    .tarjeta.bajo-t .num { color: #e67e22; }
-    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
-    th { background: #e9edf2; }
-    .agotado { background: #f9d6d2; }
-    .bajo { background: #fdecea; }
-    .etiqueta { font-size: 12px; padding: 2px 6px; border-radius: 4px; color: #fff; }
-    .etiqueta.agotado { background: #c0392b; }
-    .etiqueta.bajo { background: #e67e22; }
-    .vacio { padding: 24px; text-align: center; color: #2e8b57; font-weight: bold; }
+    .rep .lista-cab, .rep-fila { grid-template-columns: minmax(0, 1fr) 200px 150px 170px; }
+    .r-nombre { font-weight: 600; font-size: 17px; }
+    .r-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .r-stock { display: flex; flex-direction: column; gap: 6px; }
+    .r-stock .cifra { font-size: 28px; }
+    .estado-agotado .r-stock .cifra { color: var(--salida); }
+    .estado-bajo .r-stock .cifra { color: #A86800; }
+    .r-falta strong { font-family: var(--fuente-cifra); font-size: 22px; }
+    .r-fecha { font-size: 14px; color: var(--tinta-suave); }
+    .r-etq { display: none; font-size: 13px; color: var(--tinta-suave); }
+    @media (min-width: 761px) { .r-pre { display: none; } }
+    .resumen-item p { margin: 2px 0 0; color: var(--tinta-suave); }
+
+    @media (max-width: 760px) {
+      .rep-fila {
+        grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 16px;
+        grid-template-areas: "info info" "stock falta" "fecha fecha";
+      }
+      .r-info { grid-area: info; } .r-stock { grid-area: stock; }
+      .r-falta { grid-area: falta; } .r-fecha { grid-area: fecha; font-size: 13px; }
+      .r-etq { display: block; }
+      .rep-fila + .rep-fila { border-top-width: 6px; border-top-color: var(--fondo); }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Reporte de stock bajo</h1>
-    <div>
-      <a href="/">← Volver al inventario</a> &nbsp;|&nbsp; <span id="estado">● Conectando...</span>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Stock bajo</h1>
+        <p>Productos que hay que reponer. Primero los agotados.</p>
+      </div>
+      <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
     </div>
-  </header>
 
-  <main>
     <div class="resumen">
-      <div class="tarjeta agotado-t"><div class="num" id="n-agotados">–</div>Agotados</div>
-      <div class="tarjeta bajo-t"><div class="num" id="n-bajos">–</div>Bajo el mínimo</div>
+      <div class="resumen-item agotado"><span class="cifra" id="n-agotados">–</span><p>Agotados</p></div>
+      <div class="resumen-item bajo"><span class="cifra" id="n-bajos">–</span><p>Bajo el mínimo</p></div>
     </div>
 
-    <div class="barra">
-      <select id="tipo" onchange="cargar()">
-        <option value="">Todos los tipos</option>
-        <option value="insumo">Insumos</option>
-        <option value="terminado">Productos terminados</option>
-      </select>
-      <input id="buscar" placeholder="Buscar por código o nombre..." oninput="dibujar()" style="flex:1; min-width:200px">
-      <button onclick="exportar()">Exportar a Excel</button>
+    <div class="filtros">
+      <label class="buscador">
+        <span hidden>Buscar</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="buscar" type="search" placeholder="Buscar por código o nombre" autocomplete="off">
+      </label>
+      <div class="chips" role="group" aria-label="Filtrar por tipo">
+        <button class="chip" data-tipo="" aria-pressed="true">Todos</button>
+        <button class="chip" data-tipo="insumo" aria-pressed="false">Insumos</button>
+        <button class="chip" data-tipo="terminado" aria-pressed="false">Productos terminados</button>
+      </div>
     </div>
 
-    <div class="tabla-wrap">
-      <table>
-        <thead>
-          <tr><th>Estado</th><th>Código</th><th>Producto</th><th>Stock</th><th>Mínimo</th>
-              <th>Falta para el mínimo</th><th>Último movimiento</th></tr>
-        </thead>
-        <tbody id="tabla"></tbody>
-      </table>
+    <div class="lista rep">
+      <div class="lista-cab"><span>Producto</span><span>Stock actual</span><span>Falta reponer</span><span>Último movimiento</span></div>
+      <div id="lista"></div>
     </div>
   </main>
 
+  <script src="/recursos/app.js"></script>
   <script>
     let reporte = { agotados: 0, bajos: 0, productos: [] };
-
-    const esc = s => String(s).replace(/[&<>"']/g, c =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let tipo = "";
 
     async function cargar() {
-      const tipo = document.getElementById("tipo").value;
-      const r = await fetch("/reportes/stock-bajo" + (tipo ? "?tipo=" + encodeURIComponent(tipo) : ""));
-      if (r.status === 401) { location.href = "/login"; return; }
+      const r = await api("/reportes/stock-bajo" + (tipo ? "?tipo=" + encodeURIComponent(tipo) : ""));
       reporte = await r.json();
       document.getElementById("n-agotados").textContent = reporte.agotados;
       document.getElementById("n-bajos").textContent = reporte.bajos;
@@ -86,57 +80,51 @@
 
     function filtrados() {
       const f = document.getElementById("buscar").value.toLowerCase();
-      return reporte.productos.filter(p =>
-        (p.codigo + " " + p.nombre).toLowerCase().includes(f));
+      return reporte.productos.filter(p => (p.codigo + " " + p.nombre).toLowerCase().includes(f));
     }
 
     function dibujar() {
-      const tbody = document.getElementById("tabla");
       const lista = filtrados();
+      const caja = document.getElementById("lista");
       if (!lista.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="vacio">✔ Todo el stock está sobre el mínimo</td></tr>`;
+        caja.innerHTML = reporte.productos.length
+          ? `<div class="vacio"><strong>Ningún producto coincide</strong>Prueba con otro nombre.</div>`
+          : `<div class="vacio"><strong>Todo el stock está sobre el mínimo</strong>No hay nada que reponer por ahora.</div>`;
         return;
       }
-      tbody.innerHTML = lista.map(p => `
-        <tr class="${p.estado}">
-          <td><span class="etiqueta ${p.estado}">${p.estado === "agotado" ? "Agotado" : "Bajo"}</span></td>
-          <td>${esc(p.codigo)}</td>
-          <td>${esc(p.nombre)}</td>
-          <td><b>${p.stock}</b> ${esc(p.unidad)}</td>
-          <td>${p.stock_minimo} ${esc(p.unidad)}</td>
-          <td>${p.faltante} ${esc(p.unidad)}</td>
-          <td>${p.ultimo_movimiento ? esc(p.ultimo_movimiento) : "Sin movimientos"}</td>
-        </tr>`).join("");
+      caja.innerHTML = lista.map(p => `
+        <div class="fila rep-fila estado-${p.estado}">
+          <div class="r-info">
+            <span class="p-linea codigo" style="display:flex;gap:8px;align-items:center">${esc(p.codigo)}
+              <span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span></span>
+            <span class="r-nombre">${esc(p.nombre)}</span>
+          </div>
+          <div class="r-stock">
+            <span class="r-etq">Stock actual</span>
+            <span><span class="cifra">${num(p.stock)}</span><span class="unidad">de ${num(p.stock_minimo)} ${esc(p.unidad)}</span></span>
+            <div class="nivel"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
+          </div>
+          <div class="r-falta">
+            <span class="r-etq">Falta reponer</span>
+            <strong>${num(p.faltante)}</strong> <span class="unidad">${esc(p.unidad)}</span>
+          </div>
+          <span class="r-fecha">${p.ultimo_movimiento ? '<span class="r-pre">Último movimiento: </span>' + esc(p.ultimo_movimiento) : "Sin movimientos todavía"}</span>
+        </div>`).join("");
     }
 
-    function exportar() {
-      const encabezado = ["Estado", "Código", "Producto", "Tipo", "Stock", "Mínimo", "Faltante", "Unidad", "Último movimiento"];
-      const filas = filtrados().map(p =>
-        [p.estado, p.codigo, p.nombre, p.tipo, p.stock, p.stock_minimo, p.faltante, p.unidad, p.ultimo_movimiento ?? ""]);
-      const texto = [encabezado, ...filas]
-        .map(l => l.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(";"))
-        .join("\r\n");
-      const blob = new Blob(["﻿" + texto], { type: "text/csv;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "stock_bajo.csv";
-      a.click();
-    }
+    document.getElementById("buscar").addEventListener("input", dibujar);
+    document.querySelectorAll("[data-tipo]").forEach(b => b.addEventListener("click", () => {
+      tipo = b.dataset.tipo;
+      document.querySelectorAll("[data-tipo]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      cargar();
+    }));
 
-    function conectarWS() {
-      const protocolo = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${protocolo}://${location.host}/ws`);
-      const estado = document.getElementById("estado");
-      ws.onopen = () => { estado.textContent = "● En vivo"; estado.style.color = "#7CFC9A"; cargar(); };
-      ws.onmessage = () => cargar();
-      ws.onclose = () => {
-        estado.textContent = "● Reconectando...";
-        estado.style.color = "#ffd27f";
-        setTimeout(conectarWS, 2000);
-      };
-    }
+    document.getElementById("btn-exportar").onclick = () => descargarCSV("stock_bajo.csv",
+      ["Estado", "Código", "Producto", "Tipo", "Stock", "Mínimo", "Faltante", "Unidad", "Último movimiento"],
+      filtrados().map(p => [NOMBRE_ESTADO[p.estado], p.codigo, p.nombre, p.tipo, p.stock,
+                            p.stock_minimo, p.faltante, p.unidad, p.ultimo_movimiento]));
 
-    conectarWS();
+    montarMarco("reportes").then(() => conectarEnVivo(cargar, cargar));
   </script>
 </body>
 </html>

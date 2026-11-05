@@ -2,117 +2,117 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Historial</title>
+  <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
-    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
-             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    header h1 { margin: 0; font-size: 20px; }
-    header a { color: #fff; }
-    #estado { font-size: 14px; }
-    main { padding: 16px; max-width: 1000px; margin: auto; }
-    .barra { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-    input, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
-    button { cursor: pointer; border: none; color: #fff; background: #1f3a5f; }
-    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
-    th { background: #e9edf2; }
-    .mas { color: #2e8b57; font-weight: bold; }
-    .menos { color: #c0392b; font-weight: bold; }
+    .movs .lista-cab, .mov { grid-template-columns: 130px minmax(0, 1fr) 130px 180px 140px; }
+    .m-fecha { font-size: 14px; color: var(--tinta-suave); }
+    .m-nombre { font-weight: 600; }
+    .m-cant { font-family: var(--fuente-cifra); font-weight: 700; font-size: 22px; }
+    .m-cant.mas { color: var(--entrada); }
+    .m-cant.menos { color: var(--salida); }
+    .m-cant .unidad { font-family: var(--fuente); font-weight: 400; }
+    .m-motivo::first-letter { text-transform: uppercase; }
+    .m-usuario { font-size: 14px; color: var(--tinta-suave); }
+
+    @media (max-width: 760px) {
+      .mov {
+        grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 16px;
+        grid-template-areas: "prod cant" "motivo cant" "pie pie";
+      }
+      .mov .m-prod { grid-area: prod; }
+      .mov .m-cant { grid-area: cant; align-self: center; }
+      .mov .m-motivo { grid-area: motivo; font-size: 14px; }
+      .mov .m-pie { grid-area: pie; display: flex; gap: 8px; font-size: 13px; color: var(--tinta-suave); margin-top: 4px; }
+      .mov .m-fecha, .mov .m-usuario { font-size: 13px; }
+    }
+    @media (min-width: 761px) {
+      .m-pie { display: contents; }
+      .m-fecha { order: 1; } .m-prod { order: 2; } .m-cant { order: 3; }
+      .m-motivo { order: 4; } .m-usuario { order: 5; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Historial de movimientos</h1>
-    <div>
-      <a href="/">← Volver al inventario</a> &nbsp;|&nbsp; <span id="estado">● Conectando...</span>
-    </div>
-  </header>
-
-  <main>
-    <div class="barra">
-      <input id="buscar" placeholder="Buscar por producto, motivo o usuario..." oninput="dibujar()" style="flex:1; min-width:200px">
-      <button onclick="exportar()">Exportar a Excel</button>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Historial</h1>
+        <p>Todas las entradas y salidas, de la más reciente a la más antigua.</p>
+      </div>
+      <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
     </div>
 
-    <div class="tabla-wrap">
-      <table>
-        <thead>
-          <tr><th>Fecha</th><th>Código</th><th>Producto</th><th>Cantidad</th><th>Motivo</th><th>Usuario</th></tr>
-        </thead>
-        <tbody id="tabla"></tbody>
-      </table>
+    <div class="filtros">
+      <label class="buscador">
+        <span hidden>Buscar</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="buscar" type="search" placeholder="Buscar por producto, motivo o persona" autocomplete="off">
+      </label>
+      <div class="chips" role="group" aria-label="Filtrar por tipo">
+        <button class="chip" data-filtro="todos" aria-pressed="true">Todos</button>
+        <button class="chip" data-filtro="entradas" aria-pressed="false">Entradas</button>
+        <button class="chip" data-filtro="salidas" aria-pressed="false">Salidas</button>
+      </div>
+    </div>
+
+    <div class="lista movs">
+      <div class="lista-cab"><span>Fecha</span><span>Producto</span><span>Cantidad</span><span>Motivo</span><span>Registró</span></div>
+      <div id="lista"></div>
     </div>
   </main>
 
+  <script src="/recursos/app.js"></script>
   <script>
     let movimientos = [];
-
-    const esc = s => String(s).replace(/[&<>"']/g, c =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    let filtro = "todos";
 
     async function cargar() {
-      const r = await fetch("/movimientos?limite=500");
-    if (r.status === 401) { location.href = "/login"; return; }
-    movimientos = await r.json();
+      movimientos = await (await api("/movimientos?limite=500")).json();
       dibujar();
     }
 
     function filtrados() {
       const f = document.getElementById("buscar").value.toLowerCase();
       return movimientos.filter(m =>
+        (filtro === "todos" || (filtro === "entradas" ? m.cantidad > 0 : m.cantidad < 0)) &&
         (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario).toLowerCase().includes(f));
     }
 
     function dibujar() {
-      const tbody = document.getElementById("tabla");
-      tbody.innerHTML = "";
-      filtrados().forEach(m => {
-        const clase = m.cantidad > 0 ? "mas" : "menos";
-        const signo = m.cantidad > 0 ? "+" : "";
-        tbody.innerHTML += `
-          <tr>
-            <td>${esc(m.fecha)}</td>
-            <td>${esc(m.codigo)}</td>
-            <td>${esc(m.producto)}</td>
-            <td class="${clase}">${signo}${m.cantidad} ${esc(m.unidad)}</td>
-            <td>${esc(m.motivo)}</td>
-            <td>${esc(m.usuario)}</td>
-          </tr>`;
-      });
+      const lista = filtrados();
+      const caja = document.getElementById("lista");
+      if (!lista.length) {
+        caja.innerHTML = movimientos.length
+          ? `<div class="vacio"><strong>Ningún movimiento coincide</strong>Prueba con otra búsqueda o quita el filtro.</div>`
+          : `<div class="vacio"><strong>Aún no hay movimientos</strong>Las entradas y salidas que registres aparecerán aquí.</div>`;
+        return;
+      }
+      caja.innerHTML = lista.map(m => `
+        <div class="fila mov">
+          <div class="m-pie">
+            <span class="m-fecha">${esc(m.fecha)}</span>
+            <span class="m-usuario">${esc(m.usuario)}</span>
+          </div>
+          <div class="m-prod"><span class="m-nombre">${esc(m.producto)}</span> <span class="codigo">${esc(m.codigo)}</span></div>
+          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}<span class="unidad">${esc(m.unidad)}</span></span>
+          <span class="m-motivo">${esc(m.motivo)}</span>
+        </div>`).join("");
     }
 
-    function exportar() {
-      const encabezado = ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario"];
-      const filas = filtrados().map(m =>
-        [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario]);
-      const texto = [encabezado, ...filas]
-        .map(l => l.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(";"))
-        .join("\r\n");
-      const blob = new Blob(["\ufeff" + texto], { type: "text/csv;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "historial.csv";
-      a.click();
-    }
+    document.getElementById("buscar").addEventListener("input", dibujar);
+    document.querySelectorAll("[data-filtro]").forEach(b => b.addEventListener("click", () => {
+      filtro = b.dataset.filtro;
+      document.querySelectorAll("[data-filtro]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      dibujar();
+    }));
 
-    function conectarWS() {
-      const protocolo = location.protocol === "https:" ? "wss" : "ws";
-      const ws = new WebSocket(`${protocolo}://${location.host}/ws`);
-      const estado = document.getElementById("estado");
-      ws.onopen = () => { estado.textContent = "● En vivo"; estado.style.color = "#7CFC9A"; cargar(); };
-      ws.onmessage = () => cargar();
-      ws.onclose = () => {
-        estado.textContent = "● Reconectando...";
-        estado.style.color = "#ffd27f";
-        setTimeout(conectarWS, 2000);
-      };
-    }
+    document.getElementById("btn-exportar").onclick = () => descargarCSV("historial.csv",
+      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario"],
+      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario]));
 
-    conectarWS();
+    montarMarco("historial").then(() => conectarEnVivo(cargar, cargar));
   </script>
 </body>
 </html>

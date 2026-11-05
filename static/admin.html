@@ -2,110 +2,129 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Usuarios</title>
+  <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #222; }
-    header { background: #1f3a5f; color: #fff; padding: 12px 16px;
-             display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    header h1 { margin: 0; font-size: 20px; }
-    header a { color: #fff; }
-    main { padding: 16px; max-width: 800px; margin: auto; }
-    input, select, button { font-size: 16px; padding: 8px; border: 1px solid #bbb; border-radius: 6px; }
-    button { cursor: pointer; border: none; color: #fff; background: #1f3a5f; }
-    .gris { background: #7f8c8d; }
-    details { background: #fff; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
-    summary { cursor: pointer; font-weight: bold; }
-    .form-nuevo { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-    .tabla-wrap { overflow-x: auto; background: #fff; border-radius: 8px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px; text-align: left; border-bottom: 1px solid #eee; white-space: nowrap; }
-    th { background: #e9edf2; }
-    .inactivo { color: #999; }
+    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 150px 130px 130px; }
+    .avatar {
+      width: 40px; height: 40px; border-radius: 50%; background: var(--marca-claro); color: var(--marca);
+      display: grid; place-items: center; font-weight: 600;
+    }
+    .u-nombre { font-weight: 600; }
+    .u-info { display: flex; flex-direction: column; min-width: 0; }
+    .inactivo { color: var(--tinta-suave); }
+    .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
+    .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
+    .u-accion .btn { min-height: 38px; width: 100%; }
+
+    @media (max-width: 760px) {
+      .usr {
+        grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px 12px; padding: 14px 16px;
+        grid-template-areas: "av info estado" "av rol accion";
+      }
+      .usr .avatar { grid-area: av; }
+      .usr .u-info { grid-area: info; }
+      .usr .u-rol { grid-area: rol; font-size: 14px; color: var(--tinta-suave); align-self: center; }
+      .usr .u-estado { grid-area: estado; justify-self: end; }
+      .usr .u-accion { grid-area: accion; justify-self: end; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>Usuarios</h1>
-    <a href="/">← Volver al inventario</a>
-  </header>
-
-  <main>
-    <details open>
-      <summary>+ Crear usuario</summary>
-      <div class="form-nuevo">
-        <input id="a-user" placeholder="Usuario (ej. jperez)">
-        <input id="a-nombre" placeholder="Nombre completo">
-        <input id="a-clave" type="password" placeholder="Contraseña (mín. 8)">
-        <select id="a-rol">
-          <option value="operario">Operario</option>
-          <option value="admin">Administrador</option>
-        </select>
-        <button onclick="crear()">Crear</button>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Usuarios</h1>
+        <p>Quién puede entrar al inventario y qué puede hacer.</p>
       </div>
-    </details>
+      <button class="btn" id="btn-nuevo">+ Nuevo usuario</button>
+    </div>
 
-    <div class="tabla-wrap">
-      <table>
-        <thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead>
-        <tbody id="tabla"></tbody>
-      </table>
+    <div class="lista usuarios">
+      <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
+      <div id="lista"></div>
     </div>
   </main>
 
+  <dialog id="dlg-nuevo" class="hoja">
+    <form id="form-nuevo">
+      <h2>Nuevo usuario</h2>
+      <label class="campo"><span>Nombre completo</span><input id="a-nombre" placeholder="Juan Pérez" required></label>
+      <label class="campo"><span>Usuario para entrar</span><input id="a-user" placeholder="jperez" autocomplete="off" required></label>
+      <label class="campo"><span>Contraseña</span><input id="a-clave" type="password" minlength="8" placeholder="Mínimo 8 caracteres" autocomplete="new-password" required></label>
+      <fieldset>
+        <legend>Rol</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="rol" value="operario" checked>Operario</label>
+          <label class="chip"><input type="radio" name="rol" value="admin">Administrador</label>
+        </div>
+      </fieldset>
+      <p class="tenue" style="margin:-6px 0 0;font-size:14px">El operario registra entradas y salidas. El administrador además crea productos y usuarios.</p>
+      <p class="error-form" id="a-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn">Crear usuario</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/recursos/app.js"></script>
   <script>
     let lista = [];
 
-    const esc = s => String(s).replace(/[&<>"']/g, c =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
     async function cargar() {
-      const r = await fetch("/usuarios");
-      if (r.status === 401) { location.href = "/login"; return; }
+      const r = await api("/usuarios");
       if (r.status === 403) { location.href = "/"; return; }
       lista = await r.json();
       dibujar();
     }
 
+    const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
+
     function dibujar() {
-      const tbody = document.getElementById("tabla");
-      tbody.innerHTML = "";
-      lista.forEach(u => {
-        tbody.innerHTML += `
-          <tr class="${u.activo ? "" : "inactivo"}">
-            <td>${esc(u.username)}</td>
-            <td>${esc(u.nombre)}</td>
-            <td>${u.rol === "admin" ? "Administrador" : "Operario"}</td>
-            <td>${u.activo ? "Activo" : "Desactivado"}</td>
-            <td><button class="gris" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button></td>
-          </tr>`;
-      });
+      document.getElementById("lista").innerHTML = lista.map(u => `
+        <div class="fila usr ${u.activo ? "" : "inactivo"}">
+          <span class="avatar" aria-hidden="true">${esc(iniciales(u.nombre))}</span>
+          <div class="u-info"><span class="u-nombre">${esc(u.nombre)}</span><span class="codigo">${esc(u.username)}</span></div>
+          <span class="u-rol">${u.rol === "admin" ? "Administrador" : "Operario"}</span>
+          <span class="u-estado"><span class="pastilla ${u.activo ? "ok" : "apagado"}">${u.activo ? "Activo" : "Desactivado"}</span></span>
+          <span class="u-accion"><button class="btn btn-sec" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button></span>
+        </div>`).join("");
     }
 
-    async function crear() {
-      const r = await fetch("/usuarios", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: document.getElementById("a-user").value,
-          nombre: document.getElementById("a-nombre").value,
-          clave: document.getElementById("a-clave").value,
-          rol: document.getElementById("a-rol").value
-        })
+    const dlg = document.getElementById("dlg-nuevo");
+    document.getElementById("btn-nuevo").onclick = () => {
+      document.getElementById("a-error").textContent = "";
+      dlg.showModal();
+    };
+    document.querySelectorAll("[data-cerrar]").forEach(b =>
+      b.addEventListener("click", () => b.closest("dialog").close()));
+
+    document.getElementById("form-nuevo").addEventListener("submit", async e => {
+      e.preventDefault();
+      const nombre = document.getElementById("a-nombre").value;
+      const r = await enviar("/usuarios", {
+        username: document.getElementById("a-user").value,
+        nombre,
+        clave: document.getElementById("a-clave").value,
+        rol: document.querySelector('input[name="rol"]:checked').value,
       });
-      if (!r.ok) { const e = await r.json(); alert(e.detail); return; }
-      ["a-user", "a-nombre", "a-clave"].forEach(id => document.getElementById(id).value = "");
+      if (!r.ok) { document.getElementById("a-error").textContent = r.datos.detail; return; }
+      dlg.close();
+      document.getElementById("form-nuevo").reset();
+      aviso("Usuario creado", { texto: `${nombre} ya puede entrar.`, tipo: "exito" });
       cargar();
-    }
+    });
 
     async function alternar(id) {
-      const r = await fetch(`/usuarios/${id}/alternar`, { method: "POST" });
-      if (!r.ok) { const e = await r.json(); alert(e.detail); return; }
+      const r = await enviar(`/usuarios/${id}/alternar`);
+      if (!r.ok) { aviso("No se pudo cambiar", { texto: r.datos.detail, tipo: "error" }); return; }
+      aviso(r.datos.activo ? "Usuario activado" : "Usuario desactivado", { tipo: "exito" });
       cargar();
     }
 
-    cargar();
+    montarMarco("usuarios").then(cargar);
   </script>
 </body>
 </html>
