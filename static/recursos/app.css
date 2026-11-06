@@ -259,6 +259,10 @@ dialog.hoja::backdrop { background: rgba(22, 32, 42, .45); }
 /* ---------- Celular ---------- */
 @media (max-width: 760px) {
   .nav-sup, .usuario-nombre { display: none; }
+  .usuario-caja { gap: 8px; }
+  .en-vivo { font-size: 0; gap: 0; padding: 6px; }
+  .logo { min-width: 0; }
+  .logo-texto { overflow: hidden; text-overflow: ellipsis; }
   .btn-cuenta { padding: 4px; }
   .barra-sup-in { height: 54px; gap: 12px; }
   .contenido { padding: 18px 16px 100px; }
@@ -310,3 +314,49 @@ dialog.hoja::backdrop { background: rgba(22, 32, 42, .45); }
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;
 }
 .nota { font-size: 14px; color: var(--tinta-suave); margin: -6px 0 0; }
+
+/* ---------- Gráficos ---------- */
+:root { --graf-entrada: #1F6FA8; --graf-salida: #C0532E; --graf-linea: #1F6FA8; }
+.tarjeta-graf {
+  background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio);
+  padding: 18px 18px 12px; margin-bottom: 16px;
+}
+.tarjeta-graf-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.tarjeta-graf h2 { font-size: 18px; font-weight: 600; }
+.tarjeta-graf .sub { margin: 2px 0 0; font-size: 14px; color: var(--tinta-suave); }
+.leyenda { display: flex; gap: 14px; font-size: 14px; color: var(--tinta-suave); }
+.leyenda span { display: flex; align-items: center; gap: 6px; }
+.clave-color { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.clave-color.entrada { background: var(--graf-entrada); }
+.clave-color.salida { background: var(--graf-salida); }
+.clave-color.minimo { height: 2px; width: 14px; background: var(--alerta); border-radius: 0; }
+
+.graf { position: relative; width: 100%; touch-action: pan-y; }
+.graf svg { display: block; overflow: visible; }
+.graf-guia { stroke: #E6EAEE; stroke-width: 1; }
+.graf-cero { stroke: #B9C2CB; stroke-width: 1; }
+.graf-eje { font-size: 12px; fill: var(--tinta-suave); font-family: var(--fuente); }
+.graf-valor { font-size: 13px; font-weight: 600; fill: var(--tinta); font-family: var(--fuente); }
+.graf-entrada { fill: var(--graf-entrada); }
+.graf-salida { fill: var(--graf-salida); }
+.graf-zona { fill: transparent; cursor: pointer; }
+.graf-zona.activa { fill: rgba(22, 32, 42, .05); }
+.graf-zona-libre { fill: transparent; cursor: crosshair; }
+.graf-linea { fill: none; stroke: var(--graf-linea); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graf-area { fill: var(--graf-linea); opacity: .1; }
+.graf-minimo { stroke: var(--alerta); stroke-width: 1.5; }
+.graf-punto { fill: var(--graf-linea); stroke: var(--superficie); stroke-width: 2; }
+.graf-cruz { stroke: #B9C2CB; stroke-width: 1; }
+.graf-tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 130px;
+  background: var(--superficie); border: 1px solid var(--linea); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(22, 32, 42, .16); padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 2px; font-size: 14px;
+}
+.graf-tip span { display: flex; align-items: center; gap: 6px; color: var(--tinta-suave); }
+
+.ver-tabla { margin-top: 6px; font-size: 14px; }
+.ver-tabla summary { cursor: pointer; color: var(--marca); font-weight: 600; padding: 6px 0; }
+.ver-tabla table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.ver-tabla th, .ver-tabla td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--linea); }
+.ver-tabla th { color: var(--tinta-suave); font-weight: 600; }

@@ -52,6 +52,7 @@ function nivel(stock, minimo) {
 
 // ---------- Marco de la página: barra superior y navegación ----------
 const ICONOS = {
+  resumen: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>',
   inventario: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
   historial: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   reportes: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5"/><path d="M12 18h.01"/>',
@@ -67,6 +68,7 @@ async function montarMarco(actual) {
   const yo = await (await api("/me")).json();
 
   const enlaces = [
+    { id: "resumen", url: "/resumen", texto: "Resumen" },
     { id: "inventario", url: "/", texto: "Inventario" },
     { id: "historial", url: "/historial", texto: "Historial" },
     { id: "reportes", url: "/reportes", texto: "Stock bajo" },
@@ -211,7 +213,9 @@ async function actualizarInsignia(total) {
 }
 
 // ---------- Tiempo real ----------
-function conectarEnVivo(alMensaje, alConectar) {
+// alConectar carga los datos: enseguida la primera vez y de nuevo tras cada reconexión
+function conectarEnVivo(alMensaje, alConectar, reconexion = false) {
+  if (!reconexion && alConectar) alConectar();
   const protocolo = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${protocolo}://${location.host}/ws`);
   const estado = () => document.getElementById("en-vivo");
@@ -219,7 +223,7 @@ function conectarEnVivo(alMensaje, alConectar) {
   ws.onopen = () => {
     const e = estado();
     if (e) { e.textContent = "En vivo"; e.classList.add("conectado"); }
-    alConectar && alConectar();
+    if (reconexion && alConectar) alConectar();
   };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
@@ -230,7 +234,7 @@ function conectarEnVivo(alMensaje, alConectar) {
     const e = estado();
     if (e) { e.textContent = "Reconectando"; e.classList.remove("conectado"); }
     fetch("/me").then(r => { if (r.status === 401) location.href = "/login"; });
-    setTimeout(() => conectarEnVivo(alMensaje, alConectar), 2000);
+    setTimeout(() => conectarEnVivo(alMensaje, alConectar, true), 2000);
   };
 }
 

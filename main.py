@@ -236,6 +236,13 @@ def pagina_reportes(request: Request, db: Session = Depends(get_db)):
     return pagina("reportes.html")
 
 
+@app.get("/resumen")
+def pagina_resumen(request: Request, db: Session = Depends(get_db)):
+    if not usuario_desde_token(db, request.cookies.get(COOKIE)):
+        return RedirectResponse("/login")
+    return pagina("resumen.html")
+
+
 @app.get("/admin")
 def pagina_admin(request: Request, db: Session = Depends(get_db)):
     usuario = usuario_desde_token(db, request.cookies.get(COOKIE))
@@ -446,6 +453,38 @@ async def registrar_movimiento(
     }
 
 
+@app.get("/productos/{producto_id}/detalle")
+def detalle_producto(
+    producto_id: int, db: Session = Depends(get_db),
+    _: Usuario = Depends(usuario_actual),
+):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    movimientos = db.scalars(
+        select(Movimiento).where(Movimiento.producto_id == producto_id)
+        .order_by(Movimiento.fecha, Movimiento.id)
+    ).all()
+
+    # Stock acumulado después de cada movimiento (últimos 200 puntos)
+    serie, stock = [], 0
+    for m in movimientos:
+        stock += m.cantidad
+        serie.append({"fecha": m.fecha.isoformat(timespec="minutes"), "stock": stock})
+    return {
+        "id": producto.id, "codigo": producto.codigo, "nombre": producto.nombre,
+        "tipo": producto.tipo, "unidad": producto.unidad,
+        "stock": stock, "stock_minimo": producto.stock_minimo,
+        "estado": estado_stock(stock, producto.stock_minimo),
+        "serie": serie[-200:],
+        "ultimos": [
+            {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
+             "motivo": m.motivo, "usuario": m.usuario}
+            for m in reversed(movimientos[-5:])
+        ],
+    }
+
+
 @app.get("/movimientos")
 def listar_movimientos(
     limite: int = 200, db: Session = Depends(get_db),
@@ -507,4 +546,61 @@ def reporte_stock_bajo(
         "agotados": sum(1 for x in productos if x["estado"] == "agotado"),
         "bajos": sum(1 for x in productos if x["estado"] == "bajo"),
         "productos": productos,
+    }
+
+
+@app.get("/reportes/resumen")
+def reporte_resumen(
+    dias: int = 14, db: Session = Depends(get_db),
+    _: Usuario = Depends(usuario_actual),
+):
+    dias = max(1, min(dias, 90))
+    hoy = datetime.now().date()
+    desde = hoy - timedelta(days=dias - 1)
+    es_entrada = case((Movimiento.cantidad > 0, 1), else_=0)
+    es_salida = case((Movimiento.cantidad < 0, 1), else_=0)
+
+    # Cantidad de movimientos por día (no se suman cantidades: cada producto tiene su unidad)
+    dia = func.date(Movimiento.fecha)
+    filas = db.execute(
+        select(dia, func.sum(es_entrada), func.sum(es_salida))
+        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()))
+        .group_by(dia)
+    ).all()
+    conteo = {f: (e or 0, s or 0) for f, e, s in filas}
+    por_dia = []
+    for i in range(dias):
+        d = desde + timedelta(days=i)
+        e, s_ = conteo.get(d.isoformat(), (0, 0))
+        por_dia.append({"fecha": d.isoformat(), "entradas": e, "salidas": s_})
+
+    # Productos con más movimientos en los últimos 30 días
+    hace_30 = datetime.now() - timedelta(days=30)
+    activos = db.execute(
+        select(Producto.codigo, Producto.nombre, func.count(Movimiento.id).label("n"),
+               func.sum(es_entrada), func.sum(es_salida))
+        .join(Movimiento, Movimiento.producto_id == Producto.id)
+        .where(Movimiento.fecha >= hace_30)
+        .group_by(Producto.id)
+        .order_by(func.count(Movimiento.id).desc())
+        .limit(5)
+    ).all()
+
+    _consulta, _stock, estado = consulta_stock()
+    reponer = db.scalar(
+        select(func.count()).select_from(_consulta.where(estado != "ok").subquery())
+    )
+    total_productos = db.scalar(select(func.count(Producto.id)))
+    ultimos_7 = por_dia[-7:]
+    return {
+        "por_dia": por_dia,
+        "hoy": {"entradas": por_dia[-1]["entradas"], "salidas": por_dia[-1]["salidas"]},
+        "semana": {"entradas": sum(d["entradas"] for d in ultimos_7),
+                   "salidas": sum(d["salidas"] for d in ultimos_7)},
+        "reponer": reponer,
+        "total_productos": total_productos,
+        "activos": [
+            {"codigo": c, "nombre": n, "movimientos": total, "entradas": e, "salidas": s_}
+            for c, n, total, e, s_ in activos
+        ],
     }

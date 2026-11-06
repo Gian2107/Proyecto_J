@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Resumen</title>
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .cifras { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .cifra-caja {
+      background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio);
+      padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit;
+    }
+    .cifra-caja .etq { font-size: 14px; color: var(--tinta-suave); font-weight: 500; }
+    .cifra-caja .cifra { font-size: 40px; }
+    .cifra-caja .det { font-size: 14px; color: var(--tinta-suave); display: flex; gap: 12px; flex-wrap: wrap; }
+    .cifra-caja .det span { display: flex; align-items: center; gap: 6px; }
+    .cifra-caja.principal .cifra { font-size: 56px; }
+    a.cifra-caja:hover { border-color: var(--tinta-suave); }
+    .cifra-caja.alerta { background: var(--alerta-claro); border-color: #F0CF8F; }
+    .cifra-caja.alerta .cifra { color: #8A5500; }
+
+    .dos-col { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .activos { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }
+    .activo-cab { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; margin-bottom: 6px; }
+    .activo-cab strong { font-weight: 600; }
+    .activo-cab span { color: var(--tinta-suave); white-space: nowrap; }
+    .apilada { display: flex; gap: 2px; height: 10px; }
+    .apilada i { display: block; height: 100%; }
+    .apilada i:first-child { border-radius: 4px 0 0 4px; }
+    .apilada i:last-child { border-radius: 0 4px 4px 0; }
+    .apilada i:only-child { border-radius: 4px; }
+
+    @media (max-width: 900px) { .dos-col { grid-template-columns: 1fr; } }
+    @media (max-width: 760px) {
+      .cifras { grid-template-columns: 1fr 1fr; }
+      .cifra-caja.principal { grid-column: 1 / -1; }
+      .cifra-caja .cifra { font-size: 34px; }
+      .cifra-caja.principal .cifra { font-size: 48px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Resumen</h1>
+        <p id="saludo">Cómo se movió el almacén</p>
+      </div>
+      <div class="chips" role="group" aria-label="Periodo">
+        <button class="chip" data-dias="7" aria-pressed="false">7 días</button>
+        <button class="chip" data-dias="14" aria-pressed="true">14 días</button>
+        <button class="chip" data-dias="30" aria-pressed="false">30 días</button>
+      </div>
+    </div>
+
+    <div class="cifras">
+      <div class="cifra-caja principal">
+        <span class="etq">Movimientos de hoy</span>
+        <span class="cifra" id="k-hoy">–</span>
+        <span class="det" id="k-hoy-det"></span>
+      </div>
+      <div class="cifra-caja">
+        <span class="etq">Últimos 7 días</span>
+        <span class="cifra" id="k-semana">–</span>
+        <span class="det" id="k-semana-det"></span>
+      </div>
+      <a class="cifra-caja" id="k-reponer-caja" href="/reportes">
+        <span class="etq">Productos por reponer</span>
+        <span class="cifra" id="k-reponer">–</span>
+        <span class="det" id="k-reponer-det"></span>
+      </a>
+    </div>
+
+    <div class="dos-col">
+      <section class="tarjeta-graf">
+        <div class="tarjeta-graf-cab">
+          <div>
+            <h2>Movimientos por día</h2>
+            <p class="sub">Entradas hacia arriba, salidas hacia abajo</p>
+          </div>
+          <div class="leyenda">
+            <span><i class="clave-color entrada"></i>Entradas</span>
+            <span><i class="clave-color salida"></i>Salidas</span>
+          </div>
+        </div>
+        <div id="graf-dias"></div>
+        <details class="ver-tabla">
+          <summary>Ver como tabla</summary>
+          <table><thead><tr><th>Día</th><th>Entradas</th><th>Salidas</th></tr></thead><tbody id="tabla-dias"></tbody></table>
+        </details>
+      </section>
+
+      <section class="tarjeta-graf">
+        <div class="tarjeta-graf-cab">
+          <div>
+            <h2>Más movidos</h2>
+            <p class="sub">Productos con más movimientos en 30 días</p>
+          </div>
+        </div>
+        <div class="leyenda" style="margin-bottom:10px">
+          <span><i class="clave-color entrada"></i>Entradas</span>
+          <span><i class="clave-color salida"></i>Salidas</span>
+        </div>
+        <div class="activos" id="activos"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/recursos/app.js"></script>
+  <script src="/recursos/graficos.js"></script>
+  <script>
+    let dias = 14;
+    let grafico = null;
+    const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    const detalle = d => `
+      <span><i class="clave-color entrada"></i>${plural(d.entradas, "entrada", "entradas")}</span>
+      <span><i class="clave-color salida"></i>${plural(d.salidas, "salida", "salidas")}</span>`;
+
+    async function cargar() {
+      const r = await (await api("/reportes/resumen?dias=" + dias)).json();
+
+      document.getElementById("k-hoy").textContent = r.hoy.entradas + r.hoy.salidas;
+      document.getElementById("k-hoy-det").innerHTML = detalle(r.hoy);
+      document.getElementById("k-semana").textContent = r.semana.entradas + r.semana.salidas;
+      document.getElementById("k-semana-det").innerHTML = detalle(r.semana);
+      document.getElementById("k-reponer").textContent = r.reponer;
+      document.getElementById("k-reponer-det").textContent = r.reponer
+        ? `de ${plural(r.total_productos, "producto", "productos")}. Ver cuáles`
+        : `Los ${r.total_productos} productos están sobre el mínimo`;
+      document.getElementById("k-reponer-caja").classList.toggle("alerta", r.reponer > 0);
+
+      graficoMovimientos(document.getElementById("graf-dias"), r.por_dia);
+      document.getElementById("tabla-dias").innerHTML = r.por_dia.slice().reverse().map(d =>
+        `<tr><td>${fechaLarga(aFecha(d.fecha))}</td><td>${d.entradas}</td><td>${d.salidas}</td></tr>`).join("");
+
+      const maxMov = Math.max(1, ...r.activos.map(a => a.movimientos));
+      document.getElementById("activos").innerHTML = r.activos.length ? r.activos.map(a => `
+        <div title="${plural(a.entradas, "entrada", "entradas")} y ${plural(a.salidas, "salida", "salidas")}">
+          <div class="activo-cab"><strong>${esc(a.nombre)}</strong><span>${plural(a.movimientos, "movimiento", "movimientos")}</span></div>
+          <div class="apilada" style="width:${a.movimientos / maxMov * 100}%">
+            ${a.entradas ? `<i style="flex:${a.entradas};background:var(--graf-entrada)"></i>` : ""}
+            ${a.salidas ? `<i style="flex:${a.salidas};background:var(--graf-salida)"></i>` : ""}
+          </div>
+        </div>`).join("")
+        : `<div class="vacio"><strong>Sin movimientos recientes</strong>Aquí verás los productos que más se usan.</div>`;
+    }
+
+    document.querySelectorAll("[data-dias]").forEach(b => b.addEventListener("click", () => {
+      dias = Number(b.dataset.dias);
+      document.querySelectorAll("[data-dias]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      cargar();
+    }));
+
+    montarMarco("resumen").then(yo => {
+      const h = new Date().getHours();
+      const saludo = h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
+      document.getElementById("saludo").textContent = `${saludo}, ${yo.nombre.split(" ")[0]}. Así se movió el almacén.`;
+      conectarEnVivo(m => m.evento !== "alerta_stock" && cargar(), cargar);
+    });
+  </script>
+</body>
+</html>

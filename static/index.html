@@ -13,6 +13,29 @@
     .p-stock { display: flex; flex-direction: column; gap: 6px; }
     .p-stock .p-linea { justify-content: space-between; }
     .p-min { font-size: 13px; color: var(--tinta-suave); }
+    .p-nombre-btn {
+      background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left;
+      cursor: pointer; text-decoration: underline; text-decoration-color: transparent;
+      text-underline-offset: 3px; transition: text-decoration-color .15s;
+    }
+    .p-nombre-btn:hover { text-decoration-color: currentColor; }
+    dialog.hoja.ancha { width: min(680px, calc(100% - 32px)); }
+    .ficha { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+    .ficha-cab { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .ficha-cerrar {
+      background: none; border: none; font-size: 26px; line-height: 1; cursor: pointer;
+      color: var(--tinta-suave); padding: 4px 8px; border-radius: 6px;
+    }
+    .ficha-cerrar:hover { background: var(--fondo); }
+    .ficha-datos { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
+    .ficha-datos .etq { display: block; font-size: 13px; color: var(--tinta-suave); }
+    .ficha-datos .cifra { font-size: 44px; }
+    .ficha-movs { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--linea); }
+    .ficha-movs li { display: flex; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--linea); font-size: 15px; }
+    .ficha-movs .cant { font-family: var(--fuente-cifra); font-weight: 700; font-size: 18px; min-width: 64px; }
+    .ficha-movs .mas { color: var(--entrada); } .ficha-movs .menos { color: var(--salida); }
+    .ficha-movs .quien { margin-left: auto; font-size: 13px; color: var(--tinta-suave); text-align: right; }
+    .ficha h3 { font-size: 15px; font-weight: 600; }
     .p-tipo { padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; font-size: 12px; }
     .p-acciones { display: flex; gap: 8px; }
     .p-acciones .btn { flex: 1; }
@@ -85,6 +108,11 @@
     </form>
   </dialog>
 
+  <!-- Ficha del producto -->
+  <dialog id="dlg-ficha" class="hoja ancha">
+    <div class="ficha" id="ficha"></div>
+  </dialog>
+
   <!-- Nuevo producto (solo administrador) -->
   <dialog id="dlg-nuevo" class="hoja">
     <form id="form-nuevo">
@@ -112,6 +140,7 @@
   </dialog>
 
   <script src="/recursos/app.js"></script>
+  <script src="/recursos/graficos.js"></script>
   <script>
     const MOTIVOS = {
       entrada: ["compra", "producción terminada", "ajuste"],
@@ -168,7 +197,7 @@
         <article class="fila producto estado-${p.estado}">
           <div class="p-info">
             <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span></span>
-            <span class="p-nombre">${esc(p.nombre)}</span>
+            <button class="p-nombre p-nombre-btn" onclick="abrirFicha(${p.id})" title="Ver ficha del producto">${esc(p.nombre)}</button>
           </div>
           <div class="p-stock">
             <div class="p-linea">
@@ -254,6 +283,57 @@
 
     document.querySelectorAll("[data-cerrar]").forEach(b =>
       b.addEventListener("click", () => b.closest("dialog").close()));
+
+    // ---------- Ficha del producto ----------
+    const dlgFicha = document.getElementById("dlg-ficha");
+
+    async function abrirFicha(id) {
+      const d = await (await api(`/productos/${id}/detalle`)).json();
+      const u = esc(d.unidad);
+      document.getElementById("ficha").innerHTML = `
+        <div class="ficha-cab">
+          <div>
+            <span class="p-linea codigo"><span>${esc(d.codigo)}</span><span class="p-tipo">${d.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span>
+              ${d.estado !== "ok" ? `<span class="pastilla ${d.estado}">${NOMBRE_ESTADO[d.estado]}</span>` : ""}</span>
+            <h2 style="margin-top:4px">${esc(d.nombre)}</h2>
+          </div>
+          <button class="ficha-cerrar" aria-label="Cerrar" data-cerrar>×</button>
+        </div>
+        <div class="ficha-datos">
+          <div><span class="etq">Stock actual</span><span class="cifra">${num(d.stock)}</span><span class="unidad">${u}</span></div>
+          <div><span class="etq">Mínimo</span><span class="cifra" style="font-size:28px">${num(d.stock_minimo)}</span><span class="unidad">${u}</span></div>
+        </div>
+        <section>
+          <div class="tarjeta-graf-cab" style="margin-bottom:6px">
+            <h3>Cómo ha cambiado el stock</h3>
+            <div class="leyenda">
+              <span><i class="clave-color entrada"></i>Stock</span>
+              ${d.stock_minimo > 0 ? '<span><i class="clave-color minimo"></i>Mínimo</span>' : ""}
+            </div>
+          </div>
+          <div id="graf-stock"></div>
+        </section>
+        <section>
+          <h3 style="margin-bottom:6px">Últimos movimientos</h3>
+          ${d.ultimos.length ? `<ul class="ficha-movs">${d.ultimos.map(m => `
+            <li><span class="cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}</span>
+              <span class="m-motivo">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}</span>
+              <span class="quien">${esc(m.fecha)}<br>${esc(m.usuario)}</span></li>`).join("")}</ul>`
+            : '<p class="tenue">Todavía no tiene movimientos.</p>'}
+        </section>
+        <div class="hoja-acciones">
+          <button class="btn btn-entrada" data-mov="entrada">+ Entrada</button>
+          <button class="btn btn-salida" data-mov="salida" ${d.stock <= 0 ? "disabled" : ""}>− Salida</button>
+        </div>`;
+      const ficha = document.getElementById("ficha");
+      ficha.querySelector("[data-cerrar]").onclick = () => dlgFicha.close();
+      ficha.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => {
+        dlgFicha.close();
+        abrirMov(id, b.dataset.mov);
+      });
+      dlgFicha.showModal();
+      graficoStock(document.getElementById("graf-stock"), d.serie, d.stock_minimo, d.unidad);
+    }
 
     // ---------- Nuevo producto ----------
     const dlgNuevo = document.getElementById("dlg-nuevo");
