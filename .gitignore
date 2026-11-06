@@ -8,3 +8,6 @@ __pycache__/
 
 # Configuración local de Claude
 .claude/
+
+# Copias de seguridad locales
+respaldos/

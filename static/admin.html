@@ -14,6 +14,9 @@
     .u-nombre { font-weight: 600; }
     .u-info { display: flex; flex-direction: column; min-width: 0; }
     .inactivo { color: var(--tinta-suave); }
+    .respaldo-caja { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 18px; }
+    .respaldo-caja.viejo { background: var(--alerta-claro); border-color: #F0CF8F; }
+    .respaldo-carpeta { font-size: 13px; word-break: break-all; }
     .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
     .u-accion { display: flex; gap: 8px; }
@@ -42,6 +45,15 @@
       </div>
       <button class="btn" id="btn-nuevo">+ Nuevo usuario</button>
     </div>
+
+    <section class="tarjeta-graf respaldo-caja" id="respaldo-caja">
+      <div>
+        <h2>Copias de seguridad</h2>
+        <p class="sub" id="respaldo-texto">Revisando…</p>
+        <p class="sub respaldo-carpeta" id="respaldo-carpeta"></p>
+      </div>
+      <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
+    </section>
 
     <div class="lista usuarios">
       <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
@@ -176,7 +188,36 @@
       cargar();
     }
 
-    montarMarco("usuarios").then(cargar);
+    // ---------- Copias de seguridad ----------
+    function dibujarRespaldo(r) {
+      const texto = document.getElementById("respaldo-texto");
+      const viejo = !r.ultimo || r.horas > 30;
+      texto.textContent = r.ultimo
+        ? `Última copia: ${r.ultimo}. Hay ${r.cantidad} ${r.cantidad === 1 ? "copia guardada" : "copias guardadas"}; se hace una por día y se conservan las últimas 30.`
+        : "Todavía no hay ninguna copia. Haz la primera ahora.";
+      if (r.ultimo && r.horas > 30) texto.textContent += " La copia automática está atrasada.";
+      document.getElementById("respaldo-carpeta").textContent = "Carpeta: " + r.carpeta;
+      document.getElementById("respaldo-caja").classList.toggle("viejo", viejo);
+    }
+
+    async function cargarRespaldo() {
+      const r = await api("/respaldos");
+      if (r.ok) dibujarRespaldo(await r.json());
+    }
+
+    document.getElementById("btn-respaldar").onclick = async () => {
+      const b = document.getElementById("btn-respaldar");
+      b.disabled = true;
+      b.textContent = "Copiando…";
+      const r = await enviar("/respaldos");
+      b.disabled = false;
+      b.textContent = "Hacer copia ahora";
+      if (!r.ok) { aviso("No se pudo hacer la copia", { texto: r.datos.detail, tipo: "error", ms: 8000 }); return; }
+      dibujarRespaldo(r.datos);
+      aviso("Copia de seguridad guardada", { tipo: "exito" });
+    };
+
+    montarMarco("usuarios").then(() => { cargar(); cargarRespaldo(); });
   </script>
 </body>
 </html>

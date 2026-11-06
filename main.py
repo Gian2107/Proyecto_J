@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from sqlalchemy.orm import Session
 from database import Base, engine, SessionLocal
 from models import Producto, Movimiento, Usuario, Sesion
 from seguridad import hashear_clave, verificar_clave, nuevo_token
+import respaldo
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -23,7 +26,28 @@ BLOQUEO = timedelta(minutes=10)
 
 Base.metadata.create_all(engine)
 
-app = FastAPI()
+
+
+async def respaldos_periodicos():
+    """Revisa cada hora si toca hacer la copia diaria de la base de datos."""
+    while True:
+        try:
+            ruta = await asyncio.to_thread(respaldo.respaldar_si_toca)
+            if ruta:
+                print(f"Respaldo guardado en {ruta}")
+        except Exception as e:
+            print(f"No se pudo hacer el respaldo: {e}")
+        await asyncio.sleep(3600)
+
+
+@asynccontextmanager
+async def ciclo_de_vida(_app: FastAPI):
+    tarea = asyncio.create_task(respaldos_periodicos())
+    yield
+    tarea.cancel()
+
+
+app = FastAPI(lifespan=ciclo_de_vida)
 app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")
 
 
@@ -365,6 +389,32 @@ def alternar_usuario(
     usuario.activo = not usuario.activo
     db.commit()
     return {"activo": usuario.activo}
+
+
+# ---------- Respaldos (solo administrador) ----------
+def estado_respaldos() -> dict:
+    lista = respaldo.copias()
+    ultimo = respaldo.ultimo_respaldo()
+    return {
+        "carpeta": str(respaldo.carpeta_respaldos()),
+        "cantidad": len(lista),
+        "ultimo": ultimo.strftime("%d/%m/%Y %H:%M") if ultimo else None,
+        "horas": round((datetime.now() - ultimo).total_seconds() / 3600, 1) if ultimo else None,
+    }
+
+
+@app.get("/respaldos")
+def ver_respaldos(_: Usuario = Depends(solo_admin)):
+    return estado_respaldos()
+
+
+@app.post("/respaldos")
+async def respaldar_ahora(_: Usuario = Depends(solo_admin)):
+    try:
+        await asyncio.to_thread(respaldo.hacer_respaldo)
+    except Exception as e:
+        raise HTTPException(500, f"No se pudo hacer el respaldo: {e}")
+    return estado_respaldos()
 
 
 # ---------- Productos y movimientos ----------

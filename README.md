@@ -1,0 +1,83 @@
+# Inventario Jomatur
+
+App web para controlar el stock de insumos y productos terminados: entradas y salidas en tiempo real, alertas de stock bajo, historial, resumen con gráficos y usuarios con roles. Funciona en computadora y celular.
+
+Hecha con Python (FastAPI) y una base de datos SQLite (`inventario.db`).
+
+## Instalar en una PC nueva
+
+Requisitos: Windows con [Python 3](https://www.python.org/downloads/) instalado.
+
+1. Copia la carpeta del proyecto (o descárgala de GitHub).
+2. Abre PowerShell en esa carpeta y crea el entorno de Python:
+
+   ```powershell
+   python -m venv venv
+   .\venv\Scripts\python.exe -m pip install -r requirements.txt
+   ```
+
+3. Si es una instalación desde cero, crea el primer administrador:
+
+   ```powershell
+   .\venv\Scripts\python.exe crear_admin.py
+   ```
+
+   Si estás pasando la app a otra PC, en vez de esto copia tu `inventario.db` (o la copia de seguridad más reciente, renombrada a `inventario.db`) dentro de la carpeta.
+
+## Usar la app
+
+Haz doble clic en **`iniciar_servidor.bat`**. Se abre una ventana que muestra las direcciones:
+
+- En la misma PC: http://localhost:8000
+- Desde celulares conectados al mismo Wi-Fi: `http://<IP de la PC>:8000` (la ventana muestra la IP exacta).
+
+La ventana debe quedar abierta mientras se use la app. La primera vez, Windows puede preguntar si permite el acceso en la red: elige **Permitir** en redes privadas, o los celulares no podrán conectarse.
+
+### Que arranque solo con Windows
+
+Doble clic en **`activar_inicio_automatico.bat`**. Desde entonces el servidor se abre minimizado cada vez que inicias sesión en la PC. Para quitarlo, usa `desactivar_inicio_automatico.bat`.
+
+## Copias de seguridad
+
+Todos los datos están en `inventario.db`. Ese archivo **no** se sube a GitHub, así que la app lo respalda sola:
+
+- Mientras el servidor está encendido, hace una copia cada 24 horas.
+- Las copias se guardan en `OneDrive\Respaldos Inventario Jomatur` (si la PC no tiene OneDrive, en la carpeta `respaldos` del proyecto). Al estar en OneDrive quedan a salvo aunque falle el disco.
+- Se conservan las últimas 30 copias; las más viejas se borran solas.
+- El administrador ve la fecha de la última copia en la página **Usuarios** y puede hacer una al momento con **Hacer copia ahora**.
+
+También se puede hacer una copia a mano:
+
+```powershell
+.\venv\Scripts\python.exe respaldo.py
+```
+
+Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define la variable de entorno `INVENTARIO_RESPALDOS` con la ruta deseada.
+
+### Recuperar una copia
+
+1. Cierra la ventana del servidor.
+2. Renombra el `inventario.db` actual (por ejemplo, a `inventario_dañado.db`) para no perderlo.
+3. Copia el respaldo elegido a la carpeta del proyecto y renómbralo a `inventario.db`.
+4. Vuelve a abrir `iniciar_servidor.bat`.
+
+## Contraseñas
+
+- Cada persona cambia la suya tocando su nombre, arriba a la derecha.
+- El administrador puede ponerle una nueva a cualquiera desde **Usuarios**.
+- Si nadie puede entrar como administrador:
+
+  ```powershell
+  .\venv\Scripts\python.exe resetear_clave.py
+  ```
+
+## Archivos principales
+
+| Archivo | Para qué sirve |
+|---|---|
+| `main.py` | El servidor: páginas, API y avisos en tiempo real |
+| `models.py` / `database.py` | Tablas y conexión a la base de datos |
+| `respaldo.py` | Copias de seguridad |
+| `seguridad.py` | Cifrado de contraseñas |
+| `static/` | Las pantallas (HTML) y `static/recursos/` con estilos, funciones y gráficos compartidos |
+| `crear_admin.py` / `resetear_clave.py` | Crear el primer administrador / recuperar el acceso |

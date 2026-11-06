@@ -1,0 +1,10 @@
+# Librerías que necesita la app. Instalar con:
+#   .\venv\Scripts\python.exe -m pip install -r requirements.txt
+fastapi==0.162.0
+uvicorn==0.54.0
+websockets==17.3
+SQLAlchemy==2.1.6
+pydantic==2.14.1
+
+# Solo para pruebas automáticas (TestClient de FastAPI)
+httpx2==2.16.0
