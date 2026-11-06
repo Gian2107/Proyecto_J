@@ -3,59 +3,301 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Iniciar sesión</title>
-  <link rel="stylesheet" href="/recursos/app.css">
+  <meta name="theme-color" content="#0B0D24">
+  <title>Iniciar sesión · Inventario Jomatur</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
   <style>
-    body { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-    .entrar { width: min(380px, 100%); }
-    .entrar .logo { margin-bottom: 28px; }
-    .entrar .logo-marca { width: 44px; height: 44px; font-size: 28px; border-radius: 10px; }
-    .entrar .logo-texto { font-size: 20px; }
-    .caja {
-      background: var(--superficie); border: 1px solid var(--linea); border-radius: 14px;
-      padding: 26px; display: flex; flex-direction: column; gap: 16px;
+    :root {
+      --noche: #0B0D24;
+      --noche-2: #14173A;
+      --violeta: #8B5CF6;
+      --azul: #3B82F6;
+      --cian: #38BDF8;
+      --texto: #EEF0FF;
+      --texto-suave: #A3A8D4;
+      --vidrio: rgba(255, 255, 255, .07);
+      --borde-vidrio: rgba(255, 255, 255, .16);
+      --campo: rgba(10, 12, 40, .55);
+      --error: #FF8A8A;
+      --degradado: linear-gradient(100deg, var(--violeta) 0%, #6D7CF8 45%, var(--azul) 70%, var(--cian) 100%);
     }
-    .caja h1 { font-size: 24px; font-weight: 600; }
-    .caja p { margin: -10px 0 4px; color: var(--tinta-suave); }
-    .caja .btn { min-height: 48px; margin-top: 4px; }
-    .ayuda { text-align: center; font-size: 14px; color: var(--tinta-suave); margin-top: 16px; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font-family: "Barlow", system-ui, "Segoe UI", Arial, sans-serif; color: var(--texto);
+      background: var(--noche); overflow: hidden;
+    }
+    [hidden] { display: none !important; }
+
+    /* ---------- Fondo: el almacén desenfocado detrás del vidrio ---------- */
+    .escena { position: fixed; inset: 0; overflow: hidden; }
+    .luz { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .55; }
+    .luz.a { width: 520px; height: 520px; background: #5B3FD9; left: -120px; top: -160px; }
+    .luz.b { width: 460px; height: 460px; background: #1E5FD8; right: -120px; bottom: -160px; }
+    .luz.c { width: 300px; height: 300px; background: #7C3AED; right: 22%; top: 8%; opacity: .3; }
+
+    .tablero {
+      position: absolute; inset: 6vh 5vw; display: grid; gap: 18px;
+      grid-template-columns: 200px repeat(4, 1fr); grid-template-rows: 90px 1fr 1fr;
+      filter: blur(6px) saturate(1.3); opacity: .75; transform: scale(1.02);
+    }
+    .bloque { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); border-radius: 18px; }
+    .lateral { grid-row: 1 / -1; padding: 22px 18px; display: flex; flex-direction: column; gap: 16px; }
+    .lateral i { height: 14px; border-radius: 7px; background: rgba(255, 255, 255, .14); }
+    .lateral i:first-child { height: 34px; background: linear-gradient(90deg, #4F46E5, #2563EB); }
+    .tile { display: flex; align-items: center; gap: 14px; padding: 0 18px; }
+    .tile b { width: 46px; height: 46px; border-radius: 12px; flex: none; }
+    .tile span { flex: 1; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .14); }
+    .area { grid-column: 2 / 4; padding: 18px; }
+    .area svg, .barras svg { width: 100%; height: 100%; }
+    .dona { display: grid; place-items: center; }
+    .dona i {
+      width: 58%; aspect-ratio: 1; border-radius: 50%;
+      background: conic-gradient(var(--violeta) 0 62%, var(--azul) 62% 84%, rgba(255,255,255,.1) 84%);
+      -webkit-mask: radial-gradient(circle, transparent 54%, #000 55%); mask: radial-gradient(circle, transparent 54%, #000 55%);
+    }
+    .barras { padding: 18px; display: flex; align-items: flex-end; gap: 12px; }
+    .barras i {
+      flex: 1; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--cian), var(--azul));
+      animation: subir 6s ease-in-out infinite alternate;
+    }
+    .filas { grid-column: 2 / 6; padding: 18px; display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+    .filas i { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, .12); }
+    .filas i:nth-child(odd) { width: 80%; } .filas i:nth-child(3n) { width: 60%; }
+    @keyframes subir { from { transform: scaleY(.55); } to { transform: scaleY(1); } }
+    .barras i { transform-origin: bottom; }
+    .velo { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(11, 13, 36, .25), rgba(11, 13, 36, .8)); }
+
+    /* ---------- Tarjeta de vidrio ---------- */
+    main { position: relative; min-height: 100%; display: grid; place-items: center; padding: 24px 16px; overflow-y: auto; }
+    .vidrio {
+      width: min(400px, 100%); padding: 38px 34px 30px; border-radius: 28px;
+      background: linear-gradient(160deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .04));
+      border: 1px solid var(--borde-vidrio);
+      -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+      box-shadow: 0 30px 80px rgba(3, 4, 20, .55), inset 0 1px 0 rgba(255, 255, 255, .18);
+      animation: entrar .6s cubic-bezier(.2, .8, .2, 1) both;
+    }
+    @keyframes entrar { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+
+    .marca { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 30px; }
+    .marca svg { width: 76px; height: 76px; filter: drop-shadow(0 10px 24px rgba(99, 102, 241, .55)); }
+    .marca h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .02em; }
+    .marca p { margin: -6px 0 0; color: var(--texto-suave); font-size: 15px; }
+
+    form { display: flex; flex-direction: column; gap: 14px; }
+    .campo { position: relative; display: block; }
+    .campo .icono {
+      position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
+      color: var(--texto-suave); pointer-events: none; transition: color .2s;
+    }
+    .campo input {
+      width: 100%; height: 54px; padding: 0 52px 0 48px; border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, .1); background: var(--campo); color: var(--texto);
+      font: inherit; font-size: 16px; outline: none; transition: border-color .2s, box-shadow .2s;
+    }
+    .campo input::placeholder { color: #7D82B0; }
+    .campo input:focus { border-color: rgba(139, 92, 246, .8); box-shadow: 0 0 0 4px rgba(139, 92, 246, .22); }
+    .campo:focus-within .icono { color: #C4B5FD; }
+    .campo input:-webkit-autofill {
+      -webkit-text-fill-color: var(--texto); caret-color: var(--texto);
+      -webkit-box-shadow: 0 0 0 1000px #15173F inset; transition: background-color 9999s;
+    }
+    .ojo {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      width: 40px; height: 40px; border: none; border-radius: 10px; background: none;
+      color: var(--texto-suave); cursor: pointer; display: grid; place-items: center;
+    }
+    .ojo:hover { background: rgba(255, 255, 255, .08); color: var(--texto); }
+    .visualmente-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    .nota { min-height: 20px; margin: -2px 2px 0; font-size: 14px; color: var(--texto-suave); }
+    .nota.error { color: var(--error); }
+
+    .entrar {
+      position: relative; height: 54px; margin-top: 6px; border: none; border-radius: 999px;
+      background: var(--degradado); background-size: 160% 100%; background-position: 0 0;
+      color: #fff; font: inherit; font-size: 17px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      box-shadow: 0 12px 30px rgba(79, 70, 229, .45); transition: background-position .4s, transform .15s, box-shadow .2s;
+    }
+    .entrar:hover { background-position: 100% 0; box-shadow: 0 14px 36px rgba(59, 130, 246, .5); }
+    .entrar:hover .flecha { transform: translateX(4px); }
+    .entrar:active { transform: scale(.985); }
+    .entrar:disabled { cursor: wait; }
+    .flecha { transition: transform .2s; }
+    .girando {
+      width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, .35);
+      border-top-color: #fff; animation: girar .8s linear infinite;
+    }
+    @keyframes girar { to { transform: rotate(360deg); } }
+    .sacudir { animation: sacudir .4s; }
+    @keyframes sacudir { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+
+    .ayuda { margin: 22px 0 0; text-align: center; font-size: 14px; color: var(--texto-suave); }
+    :focus-visible { outline: 3px solid #C4B5FD; outline-offset: 2px; }
+    .campo input:focus-visible { outline: none; }
+
+    @media (max-width: 760px) {
+      .tablero { grid-template-columns: 1fr 1fr; grid-template-rows: 80px 80px 1fr 1fr; inset: 4vh 4vw; }
+      .lateral, .dona { display: none; }
+      .area { grid-column: 1 / -1; }
+      .barras { grid-column: 1 / -1; }
+      .filas { display: none; }
+      .vidrio { padding: 32px 22px 24px; border-radius: 24px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .vidrio, .barras i { animation: none; }
+      .entrar, .flecha, .campo input { transition: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="entrar">
-    <span class="logo"><span class="logo-marca">J</span><span class="logo-texto">Inventario Jomatur</span></span>
-    <form class="caja" id="form">
-      <h1>Iniciar sesión</h1>
-      <p>Entra con el usuario que te dio el administrador.</p>
-      <label class="campo"><span>Usuario</span>
-        <input id="username" autocomplete="username" autocapitalize="none" autofocus required></label>
-      <label class="campo"><span>Contraseña</span>
-        <input id="clave" type="password" autocomplete="current-password" required></label>
-      <p class="error-form" id="error" role="alert"></p>
-      <button class="btn" id="btn">Entrar</button>
-    </form>
-    <p class="ayuda">¿Olvidaste tu contraseña? Pide al administrador que la cambie.</p>
+  <div class="escena" aria-hidden="true">
+    <div class="luz a"></div><div class="luz b"></div><div class="luz c"></div>
+    <div class="tablero">
+      <div class="bloque lateral"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="bloque tile"><b style="background:#8B5CF6"></b><span></span></div>
+      <div class="bloque tile"><b style="background:#3B82F6"></b><span></span></div>
+      <div class="bloque tile"><b style="background:#14B8A6"></b><span></span></div>
+      <div class="bloque tile"><b style="background:#F59E0B"></b><span></span></div>
+      <div class="bloque area">
+        <svg viewBox="0 0 400 160" preserveAspectRatio="none">
+          <defs><linearGradient id="g-area" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="#8B5CF6" stop-opacity=".9"/><stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+          </linearGradient></defs>
+          <path d="M0 120 C40 100 60 130 100 95 S160 40 200 70 260 120 300 60 360 30 400 50 V160 H0Z" fill="url(#g-area)"/>
+        </svg>
+      </div>
+      <div class="bloque dona"><i></i></div>
+      <div class="bloque barras">
+        <i style="height:35%"></i><i style="height:55%;animation-delay:-1s"></i><i style="height:45%;animation-delay:-2s"></i>
+        <i style="height:75%;animation-delay:-3s"></i><i style="height:95%;animation-delay:-4s"></i>
+      </div>
+      <div class="bloque filas"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div class="velo"></div>
   </div>
 
+  <main>
+    <section class="vidrio" id="tarjeta">
+      <div class="marca">
+        <!-- Marca: una J formada por un estante y su soporte -->
+        <svg viewBox="0 0 80 80" aria-hidden="true">
+          <defs>
+            <linearGradient id="g-marca" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#38BDF8"/>
+            </linearGradient>
+          </defs>
+          <path d="M26 14h36a6 6 0 0 1 0 12H56v26c0 13-9 22-22 22-11 0-19-7-21-17a6 6 0 0 1 11.8-2.3C26 59 29 62 34 62c6 0 10-4 10-10V26H26a6 6 0 0 1 0-12z" fill="url(#g-marca)"/>
+          <rect x="30" y="1" width="13" height="12" rx="3" fill="#fff" opacity=".92"/>
+        </svg>
+        <h1>Jomatur</h1>
+        <p>Inventario</p>
+      </div>
+
+      <form id="form" novalidate>
+        <label class="campo">
+          <span class="visualmente-oculto">Usuario</span>
+          <svg class="icono" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.2 4.2-6.5 8-6.5s7 2.3 8 6.5"/></svg>
+          <input id="username" placeholder="Usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="campo">
+          <span class="visualmente-oculto">Contraseña</span>
+          <svg class="icono" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+          <input id="clave" type="password" placeholder="Contraseña" autocomplete="current-password" required>
+          <button type="button" class="ojo" id="ojo" aria-label="Mostrar contraseña" aria-pressed="false">
+            <svg id="ojo-icono" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
+          </button>
+        </label>
+        <p class="nota" id="nota" role="alert"></p>
+        <button class="entrar" id="btn">
+          <span id="btn-texto">Entrar</span>
+          <svg class="flecha" id="btn-flecha" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <p class="ayuda">¿Olvidaste tu contraseña? Pide al administrador que te ponga una nueva.</p>
+    </section>
+  </main>
+
   <script>
-    document.getElementById("form").addEventListener("submit", async e => {
+    const $ = id => document.getElementById(id);
+    const OJO_ABIERTO = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+    const OJO_CERRADO = '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.8 8.3 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>';
+    $("ojo-icono").innerHTML = OJO_CERRADO;
+
+    // Recordar el último usuario en este dispositivo
+    try {
+      const guardado = localStorage.getItem("ultimo_usuario");
+      if (guardado) $("username").value = guardado;
+    } catch (_) {}
+    ($("username").value ? $("clave") : $("username")).focus();
+
+    $("ojo").onclick = () => {
+      const ver = $("clave").type === "password";
+      $("clave").type = ver ? "text" : "password";
+      $("ojo-icono").innerHTML = ver ? OJO_ABIERTO : OJO_CERRADO;
+      $("ojo").setAttribute("aria-pressed", ver);
+      $("ojo").setAttribute("aria-label", ver ? "Ocultar contraseña" : "Mostrar contraseña");
+      $("clave").focus();
+    };
+
+    function nota(texto, esError) {
+      $("nota").textContent = texto;
+      $("nota").classList.toggle("error", !!esError);
+    }
+
+    // Aviso de mayúsculas activadas
+    $("clave").addEventListener("keyup", e => {
+      if (!e.getModifierState) return;
+      const mayus = e.getModifierState("CapsLock");
+      if (mayus) nota("Las mayúsculas están activadas.");
+      else if ($("nota").textContent.startsWith("Las mayúsculas")) nota("");
+    });
+
+    function cargando(si) {
+      $("btn").disabled = si;
+      $("btn-texto").textContent = si ? "Entrando" : "Entrar";
+      $("btn-flecha").outerHTML = si
+        ? '<span class="girando" id="btn-flecha" aria-hidden="true"></span>'
+        : '<svg class="flecha" id="btn-flecha" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>';
+    }
+
+    function fallar(texto) {
+      nota(texto, true);
+      const t = $("tarjeta");
+      t.classList.remove("sacudir");
+      void t.offsetWidth;
+      t.classList.add("sacudir");
+    }
+
+    $("form").addEventListener("submit", async e => {
       e.preventDefault();
-      const btn = document.getElementById("btn");
-      btn.disabled = true;
-      btn.textContent = "Entrando…";
-      const r = await fetch("/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: document.getElementById("username").value,
-          clave: document.getElementById("clave").value
-        })
-      });
-      if (r.ok) { location.href = "/"; return; }
-      const d = await r.json();
-      document.getElementById("error").textContent = d.detail;
-      btn.disabled = false;
-      btn.textContent = "Entrar";
+      const username = $("username").value.trim();
+      const clave = $("clave").value;
+      if (!username) { fallar("Escribe tu usuario."); $("username").focus(); return; }
+      if (!clave) { fallar("Escribe tu contraseña."); $("clave").focus(); return; }
+
+      cargando(true);
+      try {
+        const r = await fetch("/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, clave }),
+        });
+        if (r.ok) {
+          try { localStorage.setItem("ultimo_usuario", username); } catch (_) {}
+          location.href = "/";
+          return;
+        }
+        const d = await r.json().catch(() => ({}));
+        fallar(d.detail || "No se pudo iniciar sesión.");
+        $("clave").select();
+      } catch (_) {
+        fallar("No hay conexión con el servidor. Revisa que esté encendido.");
+      }
+      cargando(false);
     });
   </script>
 </body>
