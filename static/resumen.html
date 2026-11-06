@@ -8,7 +8,7 @@
   <style>
     .cifras { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; margin-bottom: 16px; }
     .cifra-caja {
-      background: var(--superficie); border: 1px solid var(--linea); border-radius: var(--radio);
+      border-radius: var(--radio);
       padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit;
     }
     .cifra-caja .etq { font-size: 14px; color: var(--tinta-suave); font-weight: 500; }
@@ -17,8 +17,8 @@
     .cifra-caja .det span { display: flex; align-items: center; gap: 6px; }
     .cifra-caja.principal .cifra { font-size: 56px; }
     a.cifra-caja:hover { border-color: var(--tinta-suave); }
-    .cifra-caja.alerta { background: var(--alerta-claro); border-color: #F0CF8F; }
-    .cifra-caja.alerta .cifra { color: #8A5500; }
+    .cifra-caja.alerta { background: var(--alerta-claro); border-color: var(--alerta-borde); }
+    .cifra-caja.alerta .cifra { color: var(--alerta-texto); }
 
     .dos-col { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
     .activos { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }

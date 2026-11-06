@@ -39,15 +39,17 @@
     .p-tipo { padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; font-size: 12px; }
     .p-acciones { display: flex; gap: 8px; }
     .p-acciones .btn { flex: 1; }
-    .estado-bajo { background: #FFFBF2; }
-    .estado-agotado { background: #FEF6F5; }
+    .estado-bajo { background: rgba(251, 191, 36, .05); }
+    .estado-agotado { background: rgba(248, 113, 113, .06); }
     .estado-agotado .cifra { color: var(--salida); }
-    .estado-bajo .cifra { color: #A86800; }
+    .estado-bajo .cifra { color: var(--alerta-texto); }
 
     @media (max-width: 760px) {
       .producto { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
-      .producto + .producto { border-top-width: 6px; border-top-color: var(--fondo); }
+      .producto + .producto { border-top-color: rgba(255, 255, 255, .1); }
       .p-acciones .btn { min-height: 48px; }
+      dialog.hoja.ancha { width: 100%; }
+      .ficha { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
     }
   </style>
 </head>

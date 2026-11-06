@@ -158,6 +158,11 @@ function graficoStock(caja, serie, minimo, unidad) {
     }
     linea += `H${X(t1)}`;
     const ultimo = puntos[puntos.length - 1];
+    // Si el valor final queda cerca de la línea del mínimo, cada etiqueta va a un lado
+    const cerca = minimo > 0 && Math.abs(Y(ultimo.v) - Y(minimo)) < 18;
+    const arriba = ultimo.v >= minimo;
+    const yEtq = cerca ? (arriba ? Y(minimo) - 12 : Y(minimo) + 18) : Y(ultimo.v) + 4;
+    const yMin = cerca ? (arriba ? Y(minimo) + 16 : Y(minimo) - 6) : Y(minimo) + 4;
 
     let s = "";
     for (const v of [0, max / 2, max]) {
@@ -167,11 +172,10 @@ function graficoStock(caja, serie, minimo, unidad) {
     s += `<path d="${linea}V${Y(0)}H${X(t0)}Z" class="graf-area"/>`;
     if (minimo > 0) {
       s += `<line x1="${m.izq}" x2="${W - m.der}" y1="${Y(minimo)}" y2="${Y(minimo)}" class="graf-minimo"/>`;
-      s += `<text x="${W - m.der + 6}" y="${Y(minimo) + 4}" class="graf-eje">Mínimo</text>`;
+      s += `<text x="${W - m.der + 6}" y="${yMin}" class="graf-eje">Mínimo</text>`;
     }
     s += `<path d="${linea}" class="graf-linea"/>`;
     s += `<circle cx="${X(t1)}" cy="${Y(ultimo.v)}" r="4" class="graf-punto"/>`;
-    const yEtq = Math.abs(Y(ultimo.v) - Y(minimo)) < 14 ? Y(ultimo.v) - 10 : Y(ultimo.v) + 4;
     s += `<text x="${W - m.der + 6}" y="${yEtq}" class="graf-valor">${num(ultimo.v)}</text>`;
     s += `<text x="${m.izq}" y="${H - 6}" class="graf-eje">${fechaCorta(puntos[0].f)}</text>`;
     s += `<text x="${X(t1)}" y="${H - 6}" class="graf-eje" text-anchor="end">Hoy</text>`;

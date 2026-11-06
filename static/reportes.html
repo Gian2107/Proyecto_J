@@ -12,7 +12,7 @@
     .r-stock { display: flex; flex-direction: column; gap: 6px; }
     .r-stock .cifra { font-size: 28px; }
     .estado-agotado .r-stock .cifra { color: var(--salida); }
-    .estado-bajo .r-stock .cifra { color: #A86800; }
+    .estado-bajo .r-stock .cifra { color: var(--alerta-texto); }
     .r-falta strong { font-family: var(--fuente-cifra); font-size: 22px; }
     .r-fecha { font-size: 14px; color: var(--tinta-suave); }
     .r-etq { display: none; font-size: 13px; color: var(--tinta-suave); }
@@ -27,7 +27,7 @@
       .r-info { grid-area: info; } .r-stock { grid-area: stock; }
       .r-falta { grid-area: falta; } .r-fecha { grid-area: fecha; font-size: 13px; }
       .r-etq { display: block; }
-      .rep-fila + .rep-fila { border-top-width: 6px; border-top-color: var(--fondo); }
+      .rep-fila + .rep-fila { border-top-color: rgba(255, 255, 255, .1); }
     }
   </style>
 </head>
