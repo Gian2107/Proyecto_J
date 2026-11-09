@@ -244,6 +244,17 @@ class EstadoActivo(BaseModel):
     activo: bool
 
 
+class LineaConteo(BaseModel):
+    producto_id: int
+    contado: float
+    esperado: float  # stock que mostraba el sistema cuando se contó
+
+
+class Conteo(BaseModel):
+    lineas: list[LineaConteo]
+    nota: str = ""
+
+
 # Solo los movimientos no anulados cuentan para el stock y los reportes
 VIGENTE = Movimiento.anulado.is_(False)
 VENTANA_ANULAR = timedelta(minutes=30)
@@ -333,6 +344,16 @@ def pagina_resumen(request: Request, db: Session = Depends(get_db)):
     if not usuario_desde_token(db, request.cookies.get(COOKIE)):
         return RedirectResponse("/login")
     return pagina("resumen.html")
+
+
+@app.get("/conteo")
+def pagina_conteo(request: Request, db: Session = Depends(get_db)):
+    usuario = usuario_desde_token(db, request.cookies.get(COOKIE))
+    if not usuario:
+        return RedirectResponse("/login")
+    if usuario.rol != "admin":
+        return RedirectResponse("/")
+    return pagina("conteo.html")
 
 
 @app.get("/admin")
@@ -667,6 +688,67 @@ async def anular_movimiento(
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
     return {"producto": producto.nombre, "unidad": producto.unidad,
             "stock_anterior": stock_actual, "stock_actual": nuevo_stock}
+
+
+@app.post("/conteo")
+async def aplicar_conteo(
+    datos: Conteo, db: Session = Depends(get_db),
+    usuario: Usuario = Depends(solo_admin),
+):
+    """Ajusta el stock de cada producto contado para que coincida con lo que hay en el almacén."""
+    if not datos.lineas:
+        raise HTTPException(400, "No hay productos contados")
+    ids = [l.producto_id for l in datos.lineas]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(400, "Hay productos repetidos en el conteo")
+
+    productos = {}
+    for l in datos.lineas:
+        p = db.get(Producto, l.producto_id)
+        if not p:
+            raise HTTPException(404, "Uno de los productos ya no existe. Recarga la página.")
+        if not p.activo:
+            raise HTTPException(400, f"{p.nombre} está desactivado y no se puede ajustar")
+        if l.contado < 0:
+            raise HTTPException(400, f"La cantidad contada de {p.nombre} no puede ser negativa")
+        productos[l.producto_id] = p
+
+    # Si hubo entradas o salidas mientras se contaba, no se ajusta a ciegas
+    actuales = {i: calcular_stock(db, i) for i in ids}
+    cambios = [
+        {"producto_id": l.producto_id, "nombre": productos[l.producto_id].nombre,
+         "esperado": l.esperado, "actual": actuales[l.producto_id]}
+        for l in datos.lineas if abs(actuales[l.producto_id] - l.esperado) > 1e-9
+    ]
+    if cambios:
+        raise HTTPException(409, {
+            "mensaje": "Mientras contabas hubo movimientos en algunos productos. "
+                       "Revisa esas cantidades y vuelve a aplicar.",
+            "cambios": cambios,
+        })
+
+    nota = datos.nota.strip()
+    motivo = ("ajuste por conteo físico" + (f": {nota}" if nota else ""))[:100]
+    ajustes = []
+    for l in datos.lineas:
+        diferencia = l.contado - actuales[l.producto_id]
+        if abs(diferencia) < 1e-9:
+            continue
+        db.add(Movimiento(
+            producto_id=l.producto_id, cantidad=diferencia, motivo=motivo,
+            usuario=usuario.nombre, usuario_id=usuario.id,
+        ))
+        ajustes.append((productos[l.producto_id], actuales[l.producto_id], l.contado, diferencia))
+    db.commit()
+
+    for p, antes, ahora, _dif in ajustes:
+        await avisar_cambio_stock(p, antes, ahora)
+    return {
+        "contados": len(datos.lineas),
+        "ajustados": len(ajustes),
+        "ajustes": [{"nombre": p.nombre, "unidad": p.unidad, "antes": antes, "ahora": ahora,
+                     "diferencia": dif} for p, antes, ahora, dif in ajustes],
+    }
 
 
 @app.get("/productos/{producto_id}/detalle")

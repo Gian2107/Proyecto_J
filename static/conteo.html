@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conteo físico</title>
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .conteo .lista-cab, .linea { grid-template-columns: minmax(0, 1fr) 130px 170px 150px; }
+    .l-nombre { font-weight: 600; }
+    .l-sistema { font-size: 15px; }
+    .l-sistema .cifra, .l-dif .cifra { font-size: 24px; }
+    .l-contado input {
+      text-align: center; font-family: var(--fuente-cifra); font-size: 22px; font-weight: 700;
+      -moz-appearance: textfield; appearance: textfield;
+    }
+    .l-contado input::-webkit-inner-spin-button, .l-contado input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .l-dif { font-size: 14px; color: var(--tinta-suave); }
+    .l-dif.sobra .cifra { color: var(--entrada); }
+    .l-dif.falta .cifra { color: var(--salida); }
+    .l-dif.igual { color: var(--entrada); }
+    .linea.contada { background: rgba(255, 255, 255, .025); }
+    .linea.cambio { background: var(--alerta-claro); }
+    .l-aviso { grid-column: 1 / -1; margin-top: -6px; font-size: 14px; color: var(--alerta-texto); }
+    .l-etq { display: none; font-size: 13px; color: var(--tinta-suave); }
+
+    .barra-conteo {
+      position: sticky; bottom: 16px; z-index: 10; margin-top: 16px;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between;
+      padding: 14px 18px; border-radius: var(--radio); border: 1px solid var(--linea);
+      background: rgba(22, 26, 62, .88); -webkit-backdrop-filter: var(--vidrio-blur); backdrop-filter: var(--vidrio-blur);
+      box-shadow: 0 12px 30px rgba(3, 4, 20, .5);
+    }
+    .progreso { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
+    .progreso .nivel { height: 8px; }
+    .progreso .nivel i { background: var(--degradado); }
+    .barra-conteo .acciones { display: flex; gap: 8px; }
+
+    .borrador {
+      display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between;
+      padding: 12px 16px; margin-bottom: 14px; border-radius: var(--radio);
+      background: var(--marca-claro); border: 1px solid rgba(167, 139, 250, .35);
+    }
+
+    .revision { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; border-top: 1px solid var(--linea); }
+    .revision li { display: flex; gap: 10px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--linea); }
+    .revision .nombre { flex: 1; min-width: 0; }
+    .revision .de-a { color: var(--tinta-suave); font-size: 14px; white-space: nowrap; }
+    .revision .ajuste { font-family: var(--fuente-cifra); font-weight: 700; font-size: 20px; min-width: 70px; text-align: right; }
+    .revision .mas { color: var(--entrada); } .revision .menos { color: var(--salida); }
+
+    @media (max-width: 760px) {
+      .linea {
+        grid-template-columns: 1fr 1fr; gap: 10px 12px; padding: 16px;
+        grid-template-areas: "info info" "sistema contado" "dif dif";
+      }
+      .l-info { grid-area: info; } .l-sistema { grid-area: sistema; }
+      .l-contado { grid-area: contado; } .l-dif { grid-area: dif; }
+      .l-etq { display: block; }
+      .barra-conteo { bottom: 92px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Conteo físico</h1>
+        <p>Cuenta lo que hay en el almacén y escribe la cantidad. Al final se ajusta el sistema.</p>
+      </div>
+      <a class="btn btn-sec" href="/">Volver al inventario</a>
+    </div>
+
+    <div class="borrador" id="borrador" hidden>
+      <span id="borrador-texto"></span>
+      <button class="btn btn-sec" id="btn-descartar">Empezar de nuevo</button>
+    </div>
+
+    <div class="filtros">
+      <label class="buscador">
+        <span class="visualmente-oculto">Buscar</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="buscar" type="search" placeholder="Buscar por código o nombre" autocomplete="off">
+      </label>
+      <div class="chips" role="group" aria-label="Mostrar">
+        <button class="chip" data-ver="todos" aria-pressed="true">Todos</button>
+        <button class="chip" data-ver="pendientes" aria-pressed="false">Sin contar</button>
+        <button class="chip" data-ver="diferencias" aria-pressed="false">Con diferencia</button>
+      </div>
+    </div>
+
+    <div class="lista conteo">
+      <div class="lista-cab"><span>Producto</span><span>En el sistema</span><span>Contado</span><span>Diferencia</span></div>
+      <div id="lista"></div>
+    </div>
+
+    <div class="barra-conteo">
+      <div class="progreso">
+        <span id="progreso-texto"></span>
+        <div class="nivel"><i id="progreso-barra" style="width:0%"></i></div>
+      </div>
+      <div class="acciones">
+        <button class="btn" id="btn-revisar" disabled>Revisar y aplicar</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Revisión antes de aplicar -->
+  <dialog id="dlg-revisar" class="hoja">
+    <form id="form-revisar">
+      <h2>Revisar el conteo</h2>
+      <p class="hoja-sub" id="rev-texto"></p>
+      <ul class="revision" id="rev-lista"></ul>
+      <label class="campo"><span>Nota (opcional)</span>
+        <input id="rev-nota" maxlength="60" placeholder="Ej.: conteo de fin de mes"></label>
+      <p class="error-form" id="rev-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Seguir contando</button>
+        <button type="submit" class="btn" id="rev-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const CLAVE = "conteo_borrador";
+    let productos = [];
+    let contados = {};   // producto_id -> cantidad contada (texto tal cual se escribió)
+    let esperados = {};  // producto_id -> stock del sistema cuando se contó
+    let cambiados = {};  // producto_id -> stock nuevo, si cambió mientras se contaba
+    let ver = "todos";
+    let inicio = null;
+
+    // ---------- Borrador en este dispositivo ----------
+    function guardarBorrador() {
+      try {
+        if (!Object.keys(contados).length) { localStorage.removeItem(CLAVE); return; }
+        localStorage.setItem(CLAVE, JSON.stringify({ inicio, contados, esperados }));
+      } catch (_) {}
+    }
+
+    function leerBorrador() {
+      try { return JSON.parse(localStorage.getItem(CLAVE) || "null"); } catch (_) { return null; }
+    }
+
+    // ---------- Datos ----------
+    async function cargar() {
+      productos = (await (await api("/productos")).json()).filter(p => p.activo);
+      // Un producto contado cuyo stock cambió desde que se contó queda marcado para revisar
+      cambiados = {};
+      for (const p of productos) {
+        if (p.id in contados && Math.abs(esperados[p.id] - p.stock) > 1e-9) cambiados[p.id] = p.stock;
+      }
+      // Al redibujar no se pierde el campo en el que se está escribiendo
+      const enfocado = document.activeElement?.dataset?.contar;
+      dibujar();
+      if (enfocado) document.querySelector(`[data-contar="${enfocado}"]`)?.focus();
+    }
+
+    const valor = id => contados[id] === undefined || contados[id] === "" ? null : Number(contados[id]);
+    const diferencia = p => valor(p.id) === null ? null : valor(p.id) - (esperados[p.id] ?? p.stock);
+
+    function dibujar() {
+      const texto = $("buscar").value.toLowerCase();
+      const visibles = productos.filter(p => {
+        const d = diferencia(p);
+        const pasa = ver === "todos" ? true
+          : ver === "pendientes" ? valor(p.id) === null
+          : d !== null && Math.abs(d) > 1e-9;
+        return pasa && (p.codigo + " " + p.nombre).toLowerCase().includes(texto);
+      });
+
+      const lista = $("lista");
+      if (!visibles.length) {
+        lista.innerHTML = `<div class="vacio"><strong>${
+          ver === "pendientes" ? "Ya contaste todo" : ver === "diferencias" ? "Sin diferencias por ahora" : "Ningún producto coincide"}</strong>${
+          ver === "pendientes" ? "Revisa y aplica el conteo." : ""}</div>`;
+      } else {
+        lista.innerHTML = visibles.map(p => {
+          const esperado = esperados[p.id] ?? p.stock;
+          return `
+          <div class="fila linea ${valor(p.id) !== null ? "contada" : ""} ${p.id in cambiados ? "cambio" : ""}" data-id="${p.id}">
+            <div class="l-info"><span class="codigo">${esc(p.codigo)}</span><br><span class="l-nombre">${esc(p.nombre)}</span></div>
+            <div class="l-sistema"><span class="l-etq">En el sistema</span><span class="cifra">${num(esperado)}</span><span class="unidad">${esc(p.unidad)}</span></div>
+            <label class="l-contado"><span class="l-etq">Contado</span>
+              <input type="number" inputmode="decimal" min="0" step="any" placeholder="—"
+                     value="${contados[p.id] ?? ""}" data-contar="${p.id}" aria-label="Cantidad contada de ${esc(p.nombre)}"></label>
+            <div class="l-dif" id="dif-${p.id}">${textoDiferencia(p)}</div>
+            ${p.id in cambiados ? `<div class="l-aviso">Mientras contabas cambió: ahora el sistema tiene ${num(cambiados[p.id])} ${esc(p.unidad)}.
+              Vuelve a contarlo o confirma tu cantidad escribiéndola de nuevo.</div>` : ""}
+          </div>`;
+        }).join("");
+      }
+      actualizarProgreso();
+    }
+
+    function textoDiferencia(p) {
+      const d = diferencia(p);
+      if (d === null) return '<span class="l-etq">Diferencia</span>Sin contar';
+      if (Math.abs(d) < 1e-9) return '<span class="l-etq">Diferencia</span><span class="igual">✓ Coincide</span>';
+      return `<span class="l-etq">Diferencia</span><span class="cifra">${d > 0 ? "+" : "−"}${num(Math.abs(d))}</span> ${esc(p.unidad)} ${d > 0 ? "de más" : "de menos"}`;
+    }
+
+    function actualizarProgreso() {
+      const hechos = productos.filter(p => valor(p.id) !== null);
+      const conDif = hechos.filter(p => Math.abs(diferencia(p)) > 1e-9).length;
+      const total = productos.length;
+      $("progreso-texto").innerHTML = `<strong>${hechos.length} de ${total}</strong> contados` +
+        (conDif ? `, ${conDif} con diferencia` : hechos.length ? ", todos coinciden" : "");
+      $("progreso-barra").style.width = total ? (hechos.length / total * 100) + "%" : "0%";
+      const pendientesCambio = Object.keys(cambiados).length;
+      $("btn-revisar").disabled = !hechos.length || pendientesCambio > 0;
+      $("btn-revisar").title = pendientesCambio ? "Primero revisa los productos marcados en ámbar" : "";
+    }
+
+    // Escribir una cantidad
+    $("lista").addEventListener("input", e => {
+      const input = e.target.closest("[data-contar]");
+      if (!input) return;
+      const id = Number(input.dataset.contar);
+      const p = productos.find(x => x.id === id);
+      if (!inicio) inicio = new Date().toISOString();
+      if (input.value === "") {
+        delete contados[id]; delete esperados[id];
+      } else {
+        contados[id] = input.value;
+        // Si el stock cambió, al escribir de nuevo se toma el valor actual del sistema
+        if (!(id in esperados) || id in cambiados) {
+          esperados[id] = p.stock;
+          if (id in cambiados) { delete cambiados[id]; dibujar(); setTimeout(() => document.querySelector(`[data-contar="${id}"]`)?.focus(), 0); }
+        }
+      }
+      const fila = input.closest(".linea");
+      fila.classList.toggle("contada", input.value !== "");
+      $("dif-" + id).innerHTML = textoDiferencia(p);
+      guardarBorrador();
+      actualizarProgreso();
+    });
+
+    // Enter pasa al siguiente producto, como en una planilla
+    $("lista").addEventListener("keydown", e => {
+      if (e.key !== "Enter" || !e.target.matches("[data-contar]")) return;
+      e.preventDefault();
+      const todos = [...document.querySelectorAll("[data-contar]")];
+      const sig = todos[todos.indexOf(e.target) + 1];
+      if (sig) sig.focus(); else e.target.blur();
+    });
+
+    $("buscar").addEventListener("input", dibujar);
+    document.querySelectorAll("[data-ver]").forEach(b => b.addEventListener("click", () => {
+      ver = b.dataset.ver;
+      document.querySelectorAll("[data-ver]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      dibujar();
+    }));
+
+    $("btn-descartar").onclick = () => {
+      contados = {}; esperados = {}; cambiados = {}; inicio = null;
+      guardarBorrador();
+      $("borrador").hidden = true;
+      dibujar();
+    };
+
+    // ---------- Revisar y aplicar ----------
+    const dlg = $("dlg-revisar");
+
+    $("btn-revisar").onclick = () => {
+      const hechos = productos.filter(p => valor(p.id) !== null);
+      const conDif = hechos.filter(p => Math.abs(diferencia(p)) > 1e-9);
+      $("rev-texto").textContent = conDif.length
+        ? `Contaste ${hechos.length} ${hechos.length === 1 ? "producto" : "productos"}. Estos ${conDif.length} se van a ajustar; cada ajuste queda en el historial.`
+        : `Contaste ${hechos.length} ${hechos.length === 1 ? "producto" : "productos"} y todos coinciden con el sistema. No hace falta ajustar nada.`;
+      $("rev-lista").innerHTML = conDif.map(p => {
+        const d = diferencia(p);
+        return `<li><span class="nombre">${esc(p.nombre)}</span>
+          <span class="de-a">${num(esperados[p.id])} → ${num(valor(p.id))} ${esc(p.unidad)}</span>
+          <span class="ajuste ${d > 0 ? "mas" : "menos"}">${d > 0 ? "+" : "−"}${num(Math.abs(d))}</span></li>`;
+      }).join("");
+      $("rev-lista").hidden = !conDif.length;
+      $("rev-ok").textContent = conDif.length
+        ? `Aplicar ${conDif.length} ${conDif.length === 1 ? "ajuste" : "ajustes"}` : "Terminar conteo";
+      $("rev-error").textContent = "";
+      dlg.showModal();
+    };
+
+    $("form-revisar").addEventListener("submit", async e => {
+      e.preventDefault();
+      const lineas = productos.filter(p => valor(p.id) !== null)
+        .map(p => ({ producto_id: p.id, contado: valor(p.id), esperado: esperados[p.id] }));
+      $("rev-ok").disabled = true;
+      const r = await enviar("/conteo", { lineas, nota: $("rev-nota").value });
+      $("rev-ok").disabled = false;
+      if (!r.ok) {
+        const d = r.datos.detail;
+        if (d && d.cambios) {
+          // Alguien registró movimientos mientras se contaba: marcar esos productos
+          dlg.close();
+          d.cambios.forEach(c => { cambiados[c.producto_id] = c.actual; });
+          await cargar();
+          aviso("Hay productos para revisar", { texto: d.mensaje, tipo: "alerta", ms: 9000 });
+          return;
+        }
+        $("rev-error").textContent = typeof d === "string" ? d : "No se pudo aplicar el conteo";
+        return;
+      }
+      dlg.close();
+      contados = {}; esperados = {}; cambiados = {}; inicio = null;
+      guardarBorrador();
+      $("borrador").hidden = true;
+      aviso("Conteo aplicado", {
+        texto: r.datos.ajustados
+          ? `Se ajustaron ${r.datos.ajustados} de ${r.datos.contados} productos contados. Están en el historial.`
+          : `Los ${r.datos.contados} productos contados coincidían con el sistema.`,
+        tipo: "exito", ms: 7000 });
+      await cargar();
+    });
+
+    document.querySelectorAll("[data-cerrar]").forEach(b =>
+      b.addEventListener("click", () => b.closest("dialog").close()));
+
+    // ---------- Inicio ----------
+    const borrador = leerBorrador();
+    if (borrador && Object.keys(borrador.contados || {}).length) {
+      contados = borrador.contados; esperados = borrador.esperados || {}; inicio = borrador.inicio;
+      const f = new Date(inicio);
+      $("borrador-texto").textContent =
+        `Retomando el conteo empezado el ${f.toLocaleDateString("es")} a las ${f.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}` +
+        ` (${Object.keys(contados).length} productos contados).`;
+      $("borrador").hidden = false;
+    }
+
+    // En vivo: si alguien mueve stock, se recalcula qué productos cambiaron
+    montarMarco("inventario").then(() => conectarEnVivo(m => m.evento !== "alerta_stock" && cargar(), cargar));
+  </script>
+</body>
+</html>

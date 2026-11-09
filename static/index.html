@@ -71,7 +71,10 @@
         <h1>Inventario</h1>
         <p id="resumen-texto">Cargando productos</p>
       </div>
-      <button id="btn-nuevo" class="btn" hidden>+ Nuevo producto</button>
+      <div class="chips">
+        <a id="btn-conteo" class="btn btn-sec" href="/conteo" hidden>Conteo físico</a>
+        <button id="btn-nuevo" class="btn" hidden>+ Nuevo producto</button>
+      </div>
     </div>
 
     <a id="aviso-stock" class="franja-alerta" href="/reportes" hidden></a>
@@ -513,7 +516,10 @@
 
     montarMarco("inventario").then(yo => {
       esAdmin = yo.rol === "admin";
-      if (esAdmin) document.getElementById("btn-nuevo").hidden = false;
+      if (esAdmin) {
+        document.getElementById("btn-nuevo").hidden = false;
+        document.getElementById("btn-conteo").hidden = false;
+      }
       conectarEnVivo(m => m.evento === "alerta_stock" ? alertaStock(m) : cargar(), cargar);
     });
   </script>
