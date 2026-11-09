@@ -45,6 +45,8 @@
     .btn-editar:hover { color: var(--tinta); background: rgba(255, 255, 255, .08); border-color: var(--linea); }
     .ficha-botones { display: flex; gap: 6px; align-items: center; }
     .ficha-botones .btn { min-height: 38px; padding: 0 14px; }
+    .producto.inactivo > :not(.p-acciones) { opacity: .5; }
+    .pastilla.desactivado { background: rgba(255, 255, 255, .1); color: var(--tinta); }
     .p-acciones { display: flex; gap: 8px; }
     .p-acciones .btn { flex: 1; }
     .estado-bajo { background: rgba(251, 191, 36, .05); }
@@ -84,6 +86,7 @@
         <button class="chip" data-filtro="todos" aria-pressed="true">Todos <span class="cuenta" data-cuenta="todos"></span></button>
         <button class="chip" data-filtro="bajo" aria-pressed="false">Stock bajo <span class="cuenta" data-cuenta="bajo"></span></button>
         <button class="chip" data-filtro="agotado" aria-pressed="false">Agotados <span class="cuenta" data-cuenta="agotado"></span></button>
+        <button class="chip" data-filtro="desactivados" aria-pressed="false" id="chip-desactivados" hidden>Desactivados <span class="cuenta" data-cuenta="desactivados"></span></button>
       </div>
     </div>
 
@@ -122,6 +125,20 @@
   <!-- Ficha del producto -->
   <dialog id="dlg-ficha" class="hoja ancha">
     <div class="ficha" id="ficha"></div>
+  </dialog>
+
+  <!-- Desactivar / reactivar (solo administrador) -->
+  <dialog id="dlg-activo" class="hoja">
+    <form id="form-activo">
+      <h2 id="act-titulo"></h2>
+      <p class="hoja-sub" id="act-texto"></p>
+      <div class="prevista" id="act-aviso" hidden></div>
+      <p class="error-form" id="act-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="act-ok"></button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Nuevo producto o edición (solo administrador) -->
@@ -173,14 +190,19 @@
     }
 
     function dibujar() {
-      const cuenta = e => productos.filter(p => p.estado === e).length;
+      const activos = productos.filter(p => p.activo);
+      const inactivos = productos.filter(p => !p.activo);
+      const cuenta = e => activos.filter(p => p.estado === e).length;
       const agotados = cuenta("agotado"), bajos = cuenta("bajo");
 
-      document.querySelector('[data-cuenta="todos"]').textContent = productos.length;
+      document.querySelector('[data-cuenta="todos"]').textContent = activos.length;
       document.querySelector('[data-cuenta="bajo"]').textContent = bajos;
       document.querySelector('[data-cuenta="agotado"]').textContent = agotados;
+      document.querySelector('[data-cuenta="desactivados"]').textContent = inactivos.length;
+      document.getElementById("chip-desactivados").hidden = !esAdmin || (!inactivos.length && filtro !== "desactivados");
       document.getElementById("resumen-texto").textContent =
-        productos.length === 1 ? "1 producto registrado" : `${productos.length} productos registrados`;
+        (activos.length === 1 ? "1 producto activo" : `${activos.length} productos activos`) +
+        (inactivos.length ? `, ${inactivos.length} desactivado${inactivos.length > 1 ? "s" : ""}` : "");
       actualizarInsignia(agotados + bajos);
 
       const franja = document.getElementById("aviso-stock");
@@ -195,13 +217,16 @@
       }
 
       const texto = document.getElementById("buscar").value.toLowerCase();
-      const visibles = productos.filter(p =>
-        (filtro === "todos" || p.estado === filtro) &&
+      const base = filtro === "desactivados" ? inactivos : activos;
+      const visibles = base.filter(p =>
+        (filtro === "todos" || filtro === "desactivados" || p.estado === filtro) &&
         (p.codigo + " " + p.nombre).toLowerCase().includes(texto));
 
       const lista = document.getElementById("lista");
       if (!visibles.length) {
-        lista.innerHTML = productos.length
+        lista.innerHTML = filtro === "desactivados" && !texto
+          ? `<div class="vacio"><strong>No hay productos desactivados</strong>Desactiva desde la ficha los productos que ya no uses.</div>`
+          : productos.length
           ? `<div class="vacio"><strong>Ningún producto coincide</strong>Prueba con otro nombre o quita el filtro.</div>`
           : `<div class="vacio"><strong>Todavía no hay productos</strong>${
               document.getElementById("btn-nuevo").hidden
@@ -210,7 +235,7 @@
         return;
       }
       lista.innerHTML = visibles.map(p => `
-        <article class="fila producto estado-${p.estado}">
+        <article class="fila producto ${p.activo ? "estado-" + p.estado : "inactivo"}">
           <div class="p-info">
             <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span></span>
             <span class="p-titulo">
@@ -221,14 +246,16 @@
           <div class="p-stock">
             <div class="p-linea">
               <span><span class="cifra">${num(p.stock)}</span><span class="unidad">${esc(p.unidad)}</span></span>
-              ${p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
+              ${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
+                : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
             </div>
             <div class="nivel" role="img" aria-label="Nivel de stock"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
             <span class="p-min">Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>
           </div>
-          <div class="p-acciones">
+          <div class="p-acciones">${p.activo ? `
             <button class="btn btn-entrada" onclick="abrirMov(${p.id}, 'entrada')">+ Entrada</button>
-            <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${p.stock <= 0 ? "disabled" : ""}>− Salida</button>
+            <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${p.stock <= 0 ? "disabled" : ""}>− Salida</button>`
+            : `<button class="btn btn-sec" onclick="abrirActivo(${p.id})">Reactivar</button>`}
           </div>
         </article>`).join("");
     }
@@ -313,11 +340,13 @@
         <div class="ficha-cab">
           <div>
             <span class="p-linea codigo"><span>${esc(d.codigo)}</span><span class="p-tipo">${d.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span>
-              ${d.estado !== "ok" ? `<span class="pastilla ${d.estado}">${NOMBRE_ESTADO[d.estado]}</span>` : ""}</span>
+              ${!d.activo ? '<span class="pastilla desactivado">Desactivado</span>'
+                : d.estado !== "ok" ? `<span class="pastilla ${d.estado}">${NOMBRE_ESTADO[d.estado]}</span>` : ""}</span>
             <h2 style="margin-top:4px">${esc(d.nombre)}</h2>
           </div>
           <div class="ficha-botones">
-            ${esAdmin ? `<button class="btn btn-sec" data-editar>${LAPIZ} Editar</button>` : ""}
+            ${esAdmin ? `<button class="btn btn-sec" data-editar>${LAPIZ} Editar</button>
+              <button class="btn btn-sec" data-activo>${d.activo ? "Desactivar" : "Reactivar"}</button>` : ""}
             <button class="ficha-cerrar" aria-label="Cerrar" data-cerrar>×</button>
           </div>
         </div>
@@ -343,14 +372,16 @@
               <span class="quien">${esc(m.fecha)}<br>${esc(m.usuario)}</span></li>`).join("")}</ul>`
             : '<p class="tenue">Todavía no tiene movimientos.</p>'}
         </section>
-        <div class="hoja-acciones">
+        ${d.activo ? `<div class="hoja-acciones">
           <button class="btn btn-entrada" data-mov="entrada">+ Entrada</button>
           <button class="btn btn-salida" data-mov="salida" ${d.stock <= 0 ? "disabled" : ""}>− Salida</button>
-        </div>`;
+        </div>` : '<p class="tenue">Este producto está desactivado: no se pueden registrar entradas ni salidas.</p>'}`;
       const ficha = document.getElementById("ficha");
       ficha.querySelector("[data-cerrar]").onclick = () => dlgFicha.close();
       const editar = ficha.querySelector("[data-editar]");
       if (editar) editar.onclick = () => { dlgFicha.close(); abrirEditar(id); };
+      const activo = ficha.querySelector("[data-activo]");
+      if (activo) activo.onclick = () => { dlgFicha.close(); abrirActivo(id); };
       ficha.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => {
         dlgFicha.close();
         abrirMov(id, b.dataset.mov);
@@ -358,6 +389,44 @@
       dlgFicha.showModal();
       graficoStock(document.getElementById("graf-stock"), d.serie, d.stock_minimo, d.unidad);
     }
+
+    // ---------- Desactivar / reactivar ----------
+    const dlgActivo = document.getElementById("dlg-activo");
+    let cambiandoActivo = null;
+
+    function abrirActivo(id) {
+      const p = productos.find(x => x.id === id);
+      cambiandoActivo = p;
+      const desactivar = p.activo;
+      const conStock = desactivar && p.stock > 0;
+      document.getElementById("act-titulo").textContent = (desactivar ? "Desactivar " : "Reactivar ") + p.nombre;
+      document.getElementById("act-texto").textContent = desactivar
+        ? "Dejará de aparecer en el inventario y en los reportes, y no se podrán registrar entradas ni salidas. Su historial se conserva y puedes reactivarlo cuando quieras."
+        : "Volverá a aparecer en el inventario y en los reportes, y se podrán registrar entradas y salidas.";
+      const aviso_ = document.getElementById("act-aviso");
+      aviso_.hidden = !conStock;
+      aviso_.className = "prevista bajo";
+      aviso_.innerHTML = conStock
+        ? `<span>Todavía hay <strong>${num(p.stock)} ${esc(p.unidad)}</strong>. Registra la salida o un ajuste hasta dejarlo en 0 antes de desactivarlo.</span>` : "";
+      const ok = document.getElementById("act-ok");
+      ok.textContent = desactivar ? "Desactivar" : "Reactivar";
+      ok.className = "btn " + (desactivar ? "btn-salida" : "");
+      ok.disabled = conStock;
+      document.getElementById("act-error").textContent = "";
+      dlgActivo.showModal();
+    }
+
+    document.getElementById("form-activo").addEventListener("submit", async e => {
+      e.preventDefault();
+      const p = cambiandoActivo;
+      const r = await enviar(`/productos/${p.id}/activo`, { activo: !p.activo });
+      if (!r.ok) { document.getElementById("act-error").textContent = r.datos.detail; return; }
+      dlgActivo.close();
+      aviso(r.datos.activo ? "Producto reactivado" : "Producto desactivado", {
+        texto: r.datos.activo ? `${p.nombre} vuelve a estar en el inventario.`
+                              : `${p.nombre} ya no aparece en el inventario. Lo encuentras en "Desactivados".`,
+        tipo: "exito" });
+    });
 
     // ---------- Nuevo producto / editar producto ----------
     const dlgNuevo = document.getElementById("dlg-nuevo");

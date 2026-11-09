@@ -13,6 +13,8 @@ class Producto(Base):
     tipo: Mapped[str] = mapped_column(String(30), default="insumo")
     unidad: Mapped[str] = mapped_column(String(20), default="unidad")
     stock_minimo: Mapped[float] = mapped_column(default=0)
+    # Un producto desactivado no se muestra ni recibe movimientos, pero conserva su historial
+    activo: Mapped[bool] = mapped_column(default=True)
 
 
 class Movimiento(Base):

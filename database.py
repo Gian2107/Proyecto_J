@@ -22,6 +22,9 @@ class Base(DeclarativeBase):
 # Columnas agregadas después de la primera versión. create_all no modifica
 # tablas que ya existen, así que se agregan a mano en bases antiguas.
 COLUMNAS_NUEVAS = {
+    "productos": {
+        "activo": "BOOLEAN NOT NULL DEFAULT 1",
+    },
     "movimientos": {
         "usuario_id": "INTEGER",
         "anulado": "BOOLEAN NOT NULL DEFAULT 0",

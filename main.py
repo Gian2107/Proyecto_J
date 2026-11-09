@@ -219,6 +219,10 @@ class Anulacion(BaseModel):
     motivo: str
 
 
+class EstadoActivo(BaseModel):
+    activo: bool
+
+
 # Solo los movimientos no anulados cuentan para el stock y los reportes
 VIGENTE = Movimiento.anulado.is_(False)
 VENTANA_ANULAR = timedelta(minutes=30)
@@ -469,7 +473,8 @@ async def crear_producto(
     limpio = limpiar_producto(datos)
     existe = db.scalar(select(Producto).where(Producto.codigo == limpio["codigo"]))
     if existe:
-        raise HTTPException(400, "Ya existe un producto con ese código")
+        extra = " (está desactivado; puedes reactivarlo)" if not existe.activo else ""
+        raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {existe.nombre}{extra}")
     producto = Producto(**limpio)
     db.add(producto)
     db.commit()
@@ -499,6 +504,25 @@ async def editar_producto(
     return {"id": producto.id, **limpio}
 
 
+@app.post("/productos/{producto_id}/activo")
+async def cambiar_activo(
+    producto_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
+    _: Usuario = Depends(solo_admin),
+):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    if not datos.activo:
+        stock = calcular_stock(db, producto_id)
+        if stock > 0:
+            raise HTTPException(400, f"Todavía hay {stock:g} {producto.unidad} de {producto.nombre}. "
+                                     "Registra la salida o un ajuste hasta dejarlo en 0 antes de desactivarlo.")
+    producto.activo = datos.activo
+    db.commit()
+    await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
+    return {"id": producto.id, "activo": producto.activo}
+
+
 @app.get("/productos")
 def listar_productos(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
     consulta, _stock, _estado = consulta_stock()
@@ -512,6 +536,7 @@ def listar_productos(db: Session = Depends(get_db), _: Usuario = Depends(usuario
             "stock": stock,
             "stock_minimo": p.stock_minimo,
             "estado": estado,
+            "activo": p.activo,
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
@@ -525,6 +550,8 @@ async def registrar_movimiento(
     producto = db.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
+    if not producto.activo:
+        raise HTTPException(400, f"{producto.nombre} está desactivado. Reactívalo para registrar movimientos.")
     if datos.cantidad == 0:
         raise HTTPException(400, "La cantidad no puede ser cero")
 
@@ -628,6 +655,7 @@ def detalle_producto(
         "tipo": producto.tipo, "unidad": producto.unidad,
         "stock": stock, "stock_minimo": producto.stock_minimo,
         "estado": estado_stock(stock, producto.stock_minimo),
+        "activo": producto.activo,
         "serie": serie[-200:],
         "ultimos": [
             {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
@@ -678,7 +706,7 @@ def reporte_stock_bajo(
     _: Usuario = Depends(usuario_actual),
 ):
     consulta, stock, estado = consulta_stock()
-    consulta = consulta.where(estado != "ok")
+    consulta = consulta.where(estado != "ok", Producto.activo.is_(True))
     if tipo:
         consulta = consulta.where(Producto.tipo == tipo)
     # Primero los agotados, luego los que están más lejos de su mínimo
@@ -749,9 +777,10 @@ def reporte_resumen(
 
     _consulta, _stock, estado = consulta_stock()
     reponer = db.scalar(
-        select(func.count()).select_from(_consulta.where(estado != "ok").subquery())
+        select(func.count()).select_from(
+            _consulta.where(estado != "ok", Producto.activo.is_(True)).subquery())
     )
-    total_productos = db.scalar(select(func.count(Producto.id)))
+    total_productos = db.scalar(select(func.count(Producto.id)).where(Producto.activo.is_(True)))
     ultimos_7 = por_dia[-7:]
     return {
         "por_dia": por_dia,
