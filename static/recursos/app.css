@@ -72,10 +72,12 @@ a { color: var(--marca); }
   display: flex; align-items: center; gap: 24px;
 }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--tinta); }
-.logo-marca { width: 34px; height: 34px; flex: none; filter: drop-shadow(0 4px 12px rgba(99, 102, 241, .5)); }
+/* El logo es un JPG con fondo negro: el filtro #sin-fondo (en app.js) vuelve transparente lo oscuro */
+.logo-marca { height: 38px; width: auto; flex: none; filter: url(#sin-fondo); }
 .logo-texto { font-weight: 600; font-size: 18px; white-space: nowrap; }
 .nav-sup { display: flex; gap: 4px; height: 100%; align-items: center; }
 .nav-sup a {
+  white-space: nowrap;
   display: flex; align-items: center; gap: 6px; padding: 0 14px; height: 38px; border-radius: 999px;
   color: var(--tinta-suave); text-decoration: none; font-weight: 500; transition: background .15s, color .15s;
 }
@@ -356,13 +358,18 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
 .ver-tabla th, .ver-tabla td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--linea); }
 .ver-tabla th { color: var(--tinta-suave); font-weight: 600; }
 
+/* Pantallas medianas: solo el logo, para que el menú quepa en una línea */
+@media (min-width: 761px) and (max-width: 1060px) {
+  .logo-texto { display: none; }
+}
+
 /* ---------- Celular ---------- */
 @media (max-width: 760px) {
   .nav-sup, .usuario-nombre { display: none; }
   .usuario-caja { gap: 8px; }
   .en-vivo { font-size: 0; gap: 0; padding: 6px; }
   .logo { min-width: 0; }
-  .logo-texto { overflow: hidden; text-overflow: ellipsis; }
+  .logo-texto { white-space: normal; font-size: 14px; line-height: 1.15; max-width: 110px; }
   .btn-cuenta { padding: 4px; }
   .barra-sup-in { height: 56px; gap: 12px; }
   .contenido { padding: 20px 16px 104px; }

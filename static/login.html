@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0B0D24">
-  <title>Iniciar sesión · Inventario Jomatur</title>
+  <title>Iniciar sesión · Technological Solution</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
   <style>
@@ -82,8 +82,9 @@
     @keyframes entrar { from { opacity: 0; transform: translateY(18px) scale(.98); } }
 
     .marca { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 30px; }
-    .marca svg { width: 76px; height: 76px; filter: drop-shadow(0 10px 24px rgba(99, 102, 241, .55)); }
-    .marca h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .02em; }
+    /* JPG con fondo negro: el filtro #sin-fondo vuelve transparente lo oscuro */
+    .marca img { width: min(250px, 80%); height: auto; filter: url(#sin-fondo); }
+    .marca h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .02em; text-align: center; }
     .marca p { margin: -6px 0 0; color: var(--texto-suave); font-size: 15px; }
 
     form { display: flex; flex-direction: column; gap: 14px; }
@@ -183,17 +184,14 @@
   <main>
     <section class="vidrio" id="tarjeta">
       <div class="marca">
-        <!-- Marca: una J formada por un estante y su soporte -->
-        <svg viewBox="0 0 80 80" aria-hidden="true">
-          <defs>
-            <linearGradient id="g-marca" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#38BDF8"/>
-            </linearGradient>
-          </defs>
-          <path d="M26 14h36a6 6 0 0 1 0 12H56v26c0 13-9 22-22 22-11 0-19-7-21-17a6 6 0 0 1 11.8-2.3C26 59 29 62 34 62c6 0 10-4 10-10V26H26a6 6 0 0 1 0-12z" fill="url(#g-marca)"/>
-          <rect x="30" y="1" width="13" height="12" rx="3" fill="#fff" opacity=".92"/>
+        <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+          <filter id="sin-fondo" color-interpolation-filters="sRGB">
+            <!-- Lo oscuro se vuelve transparente: alfa según el brillo del píxel -->
+            <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  1.25 1.25 1.25 0 -0.14"/>
+          </filter>
         </svg>
-        <h1>Jomatur</h1>
+        <img src="/recursos/logo-gva.jpg" alt="GVA" width="250" height="83">
+        <h1>Technological Solution</h1>
         <p>Inventario</p>
       </div>
 

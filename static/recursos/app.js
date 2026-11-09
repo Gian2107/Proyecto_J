@@ -64,13 +64,13 @@ const ICONOS = {
   buscar: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
 };
 
-// Marca: una J con una caja apoyada sobre el estante (la misma del inicio de sesión)
-const LOGO = `<svg class="logo-marca" viewBox="0 0 80 80" aria-hidden="true">
-  <defs><linearGradient id="g-logo" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#C084FC"/><stop offset=".5" stop-color="#818CF8"/><stop offset="1" stop-color="#38BDF8"/>
-  </linearGradient></defs>
-  <path d="M26 14h36a6 6 0 0 1 0 12H56v26c0 13-9 22-22 22-11 0-19-7-21-17a6 6 0 0 1 11.8-2.3C26 59 29 62 34 62c6 0 10-4 10-10V26H26a6 6 0 0 1 0-12z" fill="url(#g-logo)"/>
-  <rect x="30" y="1" width="13" height="12" rx="3" fill="#fff" opacity=".92"/>
+// Marca GVA (la misma del inicio de sesión). El filtro quita el fondo negro del JPG.
+const LOGO = `<img class="logo-marca" src="/recursos/logo-gva.jpg" alt="GVA" width="112" height="37">`;
+const FILTRO_LOGO = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="sin-fondo" color-interpolation-filters="sRGB">
+    <!-- Lo oscuro se vuelve transparente: alfa según el brillo del píxel -->
+    <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  1.25 1.25 1.25 0 -0.14"/>
+  </filter>
 </svg>`;
 
 const icono = (nombre, tam = 22) =>
@@ -99,7 +99,7 @@ async function montarMarco(actual) {
   cab.className = "barra-sup";
   cab.innerHTML = `
     <div class="barra-sup-in">
-      <a class="logo" href="/resumen">${LOGO}<span class="logo-texto">Inventario Jomatur</span></a>
+      <a class="logo" href="/resumen">${LOGO}<span class="logo-texto">Technological Solution</span></a>
       <nav class="nav-sup" aria-label="Secciones">${enlaces.map(e => enlace(e, false)).join("")}</nav>
       <div class="usuario-caja">
         <span class="en-vivo" id="en-vivo" hidden>Conectando</span>
@@ -111,6 +111,7 @@ async function montarMarco(actual) {
       </div>
     </div>`;
   document.body.prepend(cab);
+  document.body.insertAdjacentHTML("beforeend", FILTRO_LOGO);
 
   const inf = document.createElement("nav");
   inf.className = "nav-inf";
