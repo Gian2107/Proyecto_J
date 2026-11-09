@@ -1,5 +1,5 @@
 /* Estilos compartidos por todas las páginas: tema oscuro con paneles de vidrio */
-@import url("https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&family=Orbitron:wght@600;700&display=swap");
 
 :root {
   color-scheme: dark;
@@ -28,6 +28,9 @@
   --vidrio-blur: blur(18px) saturate(1.3);
   --fuente: "Barlow", system-ui, "Segoe UI", Arial, sans-serif;
   --fuente-cifra: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
+  --fuente-marca: "Orbitron", "Barlow", system-ui, sans-serif;
+  /* Cromado como el metal del logo, con un toque azul abajo */
+  --cromado: linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 42%, #94A3B8 52%, #DBEAFE 70%, #7DD3FC 100%);
 }
 
 * { box-sizing: border-box; }
@@ -73,8 +76,17 @@ a { color: var(--marca); }
 }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--tinta); }
 /* El logo es un JPG con fondo negro: el filtro #sin-fondo (en app.js) vuelve transparente lo oscuro */
-.logo-marca { height: 38px; width: auto; flex: none; filter: url(#sin-fondo); }
-.logo-texto { font-weight: 600; font-size: 18px; white-space: nowrap; }
+.logo-marca {
+  height: 40px; width: auto; flex: none;
+  filter: url(#sin-fondo) brightness(1.2) contrast(1.15)
+          drop-shadow(0 0 6px rgba(56, 189, 248, .55)) drop-shadow(0 1px 2px rgba(0, 0, 0, .7));
+}
+.logo-texto {
+  font-family: var(--fuente-marca); font-weight: 700; font-size: 14px; letter-spacing: .08em;
+  text-transform: uppercase; white-space: nowrap;
+  background: var(--cromado); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, .35));
+}
 .nav-sup { display: flex; gap: 4px; height: 100%; align-items: center; }
 .nav-sup a {
   white-space: nowrap;
@@ -359,7 +371,7 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
 .ver-tabla th { color: var(--tinta-suave); font-weight: 600; }
 
 /* Pantallas medianas: solo el logo, para que el menú quepa en una línea */
-@media (min-width: 761px) and (max-width: 1060px) {
+@media (min-width: 761px) and (max-width: 1200px) {
   .logo-texto { display: none; }
 }
 
@@ -369,7 +381,9 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
   .usuario-caja { gap: 8px; }
   .en-vivo { font-size: 0; gap: 0; padding: 6px; }
   .logo { min-width: 0; }
-  .logo-texto { white-space: normal; font-size: 14px; line-height: 1.15; max-width: 110px; }
+  .logo-texto { white-space: normal; font-size: 9.5px; letter-spacing: .01em; line-height: 1.3; }
+  .logo-marca { height: 34px; }
+  .usuario-caja > * { flex: none; }
   .btn-cuenta { padding: 4px; }
   .barra-sup-in { height: 56px; gap: 12px; }
   .contenido { padding: 20px 16px 104px; }
