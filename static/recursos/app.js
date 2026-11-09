@@ -65,7 +65,7 @@ const ICONOS = {
 };
 
 // Marca GVA (la misma del inicio de sesión). El filtro quita el fondo negro del JPG.
-const LOGO = `<img class="logo-marca" src="/recursos/logo-gva.jpg" alt="GVA" width="112" height="37">`;
+const LOGO = `<span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="127" height="42"></span>`;
 const FILTRO_LOGO = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="sin-fondo" color-interpolation-filters="sRGB">
     <!-- Lo oscuro se vuelve transparente: alfa según el brillo del píxel -->
@@ -99,7 +99,7 @@ async function montarMarco(actual) {
   cab.className = "barra-sup";
   cab.innerHTML = `
     <div class="barra-sup-in">
-      <a class="logo" href="/resumen">${LOGO}<span class="logo-texto">Technological Solution</span></a>
+      <a class="logo" href="/resumen">${LOGO}<span class="logo-texto nombre-marca">Technological Solution</span></a>
       <nav class="nav-sup" aria-label="Secciones">${enlaces.map(e => enlace(e, false)).join("")}</nav>
       <div class="usuario-caja">
         <span class="en-vivo" id="en-vivo" hidden>Conectando</span>

@@ -7,6 +7,7 @@
   <title>Iniciar sesión · Technological Solution</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@700&family=Orbitron:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/recursos/marca.css">
   <style>
     :root {
       --noche: #0B0D24;
@@ -82,26 +83,9 @@
     @keyframes entrar { from { opacity: 0; transform: translateY(18px) scale(.98); } }
 
     .marca { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-bottom: 30px; }
-    /* JPG con fondo negro: el filtro #sin-fondo vuelve transparente lo oscuro */
-    .marca-logo { position: relative; display: grid; place-items: center; width: 100%; }
-    /* Luz suave detrás del logo para que resalte sobre el vidrio */
-    .marca-logo::before {
-      content: ""; position: absolute; inset: -18% 8%; border-radius: 50%;
-      background: radial-gradient(closest-side, rgba(59, 130, 246, .45), rgba(139, 92, 246, .18) 60%, transparent);
-      filter: blur(6px);
-    }
-    .marca img {
-      position: relative; width: min(260px, 82%); height: auto;
-      filter: url(#sin-fondo) brightness(1.2) contrast(1.15)
-              drop-shadow(0 0 12px rgba(56, 189, 248, .6)) drop-shadow(0 2px 4px rgba(0, 0, 0, .7));
-    }
-    .marca h1 {
-      margin: 0; font-family: "Orbitron", "Barlow", sans-serif; font-size: 16px; font-weight: 700;
-      letter-spacing: .1em; text-transform: uppercase; text-align: center;
-      background: linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 42%, #94A3B8 52%, #DBEAFE 70%, #7DD3FC 100%);
-      -webkit-background-clip: text; background-clip: text; color: transparent;
-      filter: drop-shadow(0 0 8px rgba(56, 189, 248, .4));
-    }
+    /* Logo y nombre: estilos compartidos en /recursos/marca.css */
+    .marca .marca-gva { --alto-logo: 84px; }
+    .marca h1 { margin: 0; font-size: 16px; letter-spacing: .1em; text-align: center; }
     .marca p { margin: -6px 0 0; color: var(--texto-suave); font-size: 15px; }
 
     form { display: flex; flex-direction: column; gap: 14px; }
@@ -207,8 +191,8 @@
             <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  1.25 1.25 1.25 0 -0.14"/>
           </filter>
         </svg>
-        <div class="marca-logo"><img src="/recursos/logo-gva.jpg" alt="GVA" width="260" height="86"></div>
-        <h1>Technological Solution</h1>
+        <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="254" height="84"></span>
+        <h1 class="nombre-marca">Technological Solution</h1>
         <p>Inventario</p>
       </div>
 
