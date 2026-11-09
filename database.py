@@ -17,3 +17,32 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
 class Base(DeclarativeBase):
     pass
+
+
+# Columnas agregadas después de la primera versión. create_all no modifica
+# tablas que ya existen, así que se agregan a mano en bases antiguas.
+COLUMNAS_NUEVAS = {
+    "movimientos": {
+        "usuario_id": "INTEGER",
+        "anulado": "BOOLEAN NOT NULL DEFAULT 0",
+        "anulado_por": "VARCHAR(100)",
+        "anulado_motivo": "VARCHAR(200)",
+        "anulado_fecha": "DATETIME",
+    },
+}
+
+
+def columnas_faltantes() -> list[tuple[str, str, str]]:
+    faltan = []
+    with engine.connect() as con:
+        for tabla, columnas in COLUMNAS_NUEVAS.items():
+            existentes = {fila[1] for fila in con.exec_driver_sql(f"PRAGMA table_info({tabla})")}
+            faltan += [(tabla, col, tipo) for col, tipo in columnas.items() if col not in existentes]
+    return faltan
+
+
+def actualizar_esquema():
+    faltan = columnas_faltantes()
+    with engine.begin() as con:
+        for tabla, col, tipo in faltan:
+            con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")

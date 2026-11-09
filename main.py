@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from database import Base, engine, SessionLocal
+from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
 from models import Producto, Movimiento, Usuario, Sesion
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
@@ -25,7 +25,10 @@ MAX_INTENTOS = 5
 BLOQUEO = timedelta(minutes=10)
 
 Base.metadata.create_all(engine)
-
+if columnas_faltantes():
+    # Antes de modificar la base se guarda una copia, por si algo sale mal
+    print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo())
+    actualizar_esquema()
 
 
 async def respaldos_periodicos():
@@ -212,10 +215,28 @@ class MovimientoNuevo(BaseModel):
     motivo: str
 
 
+class Anulacion(BaseModel):
+    motivo: str
+
+
+# Solo los movimientos no anulados cuentan para el stock y los reportes
+VIGENTE = Movimiento.anulado.is_(False)
+VENTANA_ANULAR = timedelta(minutes=30)
+
+
+def puede_anular(m: Movimiento, usuario: Usuario) -> bool:
+    """El admin anula cualquiera; un operario solo los suyos de los últimos 30 minutos."""
+    if m.anulado:
+        return False
+    if usuario.rol == "admin":
+        return True
+    return m.usuario_id == usuario.id and datetime.now() - m.fecha <= VENTANA_ANULAR
+
+
 def calcular_stock(db: Session, producto_id: int) -> float:
     return db.scalar(
         select(func.coalesce(func.sum(Movimiento.cantidad), 0))
-        .where(Movimiento.producto_id == producto_id)
+        .where(Movimiento.producto_id == producto_id, VIGENTE)
     )
 
 
@@ -227,6 +248,7 @@ def consulta_stock():
             func.sum(Movimiento.cantidad).label("stock"),
             func.max(Movimiento.fecha).label("ultimo"),
         )
+        .where(VIGENTE)
         .group_by(Movimiento.producto_id)
         .subquery()
     )
@@ -512,25 +534,33 @@ async def registrar_movimiento(
 
     db.add(Movimiento(
         producto_id=producto_id, cantidad=datos.cantidad,
-        motivo=datos.motivo, usuario=usuario.nombre,
+        motivo=datos.motivo, usuario=usuario.nombre, usuario_id=usuario.id,
     ))
     db.commit()
 
     nuevo_stock = stock_actual + datos.cantidad
+    await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
+    return {
+        "producto": producto.nombre,
+        "stock_anterior": stock_actual,
+        "stock_actual": nuevo_stock,
+    }
+
+
+async def avisar_cambio_stock(producto: Producto, antes_stock: float, nuevo_stock: float):
     await gestor.avisar({
         "evento": "stock_cambiado",
-        "producto_id": producto_id,
+        "producto_id": producto.id,
         "stock": nuevo_stock,
     })
-
     # Avisar solo cuando el producto empeora de estado (ok -> bajo -> agotado)
     orden = {"ok": 0, "bajo": 1, "agotado": 2}
-    antes = estado_stock(stock_actual, producto.stock_minimo)
+    antes = estado_stock(antes_stock, producto.stock_minimo)
     ahora = estado_stock(nuevo_stock, producto.stock_minimo)
     if orden[ahora] > orden[antes]:
         await gestor.avisar({
             "evento": "alerta_stock",
-            "producto_id": producto_id,
+            "producto_id": producto.id,
             "codigo": producto.codigo,
             "producto": producto.nombre,
             "estado": ahora,
@@ -538,11 +568,41 @@ async def registrar_movimiento(
             "stock_minimo": producto.stock_minimo,
             "unidad": producto.unidad,
         })
-    return {
-        "producto": producto.nombre,
-        "stock_anterior": stock_actual,
-        "stock_actual": nuevo_stock,
-    }
+
+
+@app.post("/movimientos/{movimiento_id}/anular")
+async def anular_movimiento(
+    movimiento_id: int, datos: Anulacion, db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_actual),
+):
+    m = db.get(Movimiento, movimiento_id)
+    if not m:
+        raise HTTPException(404, "Movimiento no encontrado")
+    if m.anulado:
+        raise HTTPException(400, "Este movimiento ya fue anulado")
+    if not puede_anular(m, usuario):
+        raise HTTPException(403, "Solo puedes anular tus propios movimientos de los últimos "
+                                 "30 minutos. Pide al administrador que lo anule.")
+    motivo = datos.motivo.strip()
+    if len(motivo) < 3:
+        raise HTTPException(400, "Escribe por qué se anula el movimiento")
+
+    producto = db.get(Producto, m.producto_id)
+    stock_actual = calcular_stock(db, producto.id)
+    nuevo_stock = stock_actual - m.cantidad
+    if nuevo_stock < 0:
+        raise HTTPException(400, f"No se puede anular: el stock de {producto.nombre} quedaría en "
+                                 f"{nuevo_stock:g} {producto.unidad}, porque parte de esa entrada "
+                                 "ya salió. Anula primero esas salidas.")
+
+    m.anulado = True
+    m.anulado_por = usuario.nombre
+    m.anulado_motivo = motivo[:200]
+    m.anulado_fecha = datetime.now()
+    db.commit()
+    await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
+    return {"producto": producto.nombre, "unidad": producto.unidad,
+            "stock_anterior": stock_actual, "stock_actual": nuevo_stock}
 
 
 @app.get("/productos/{producto_id}/detalle")
@@ -554,7 +614,7 @@ def detalle_producto(
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
     movimientos = db.scalars(
-        select(Movimiento).where(Movimiento.producto_id == producto_id)
+        select(Movimiento).where(Movimiento.producto_id == producto_id, VIGENTE)
         .order_by(Movimiento.fecha, Movimiento.id)
     ).all()
 
@@ -580,16 +640,19 @@ def detalle_producto(
 @app.get("/movimientos")
 def listar_movimientos(
     limite: int = 200, db: Session = Depends(get_db),
-    _: Usuario = Depends(usuario_actual),
+    usuario: Usuario = Depends(usuario_actual),
 ):
     filas = db.execute(
         select(Movimiento, Producto)
         .join(Producto, Producto.id == Movimiento.producto_id)
-        .order_by(Movimiento.fecha.desc())
+        .order_by(Movimiento.fecha.desc(), Movimiento.id.desc())
         .limit(limite)
     ).all()
+    consulta, _stock, _estado = consulta_stock()
+    stocks = {p.id: stock for p, stock, _u, _e in db.execute(consulta).all()}
     return [
         {
+            "id": m.id,
             "fecha": m.fecha.strftime("%d/%m/%Y %H:%M"),
             "codigo": p.codigo,
             "producto": p.nombre,
@@ -597,6 +660,12 @@ def listar_movimientos(
             "unidad": p.unidad,
             "motivo": m.motivo,
             "usuario": m.usuario,
+            "stock_producto": stocks.get(p.id, 0),
+            "anulado": m.anulado,
+            "anulado_por": m.anulado_por,
+            "anulado_motivo": m.anulado_motivo,
+            "anulado_fecha": m.anulado_fecha.strftime("%d/%m/%Y %H:%M") if m.anulado_fecha else None,
+            "puede_anular": puede_anular(m, usuario),
         }
         for m, p in filas
     ]
@@ -656,7 +725,7 @@ def reporte_resumen(
     dia = func.date(Movimiento.fecha)
     filas = db.execute(
         select(dia, func.sum(es_entrada), func.sum(es_salida))
-        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()))
+        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()), VIGENTE)
         .group_by(dia)
     ).all()
     conteo = {f: (e or 0, s or 0) for f, e, s in filas}
@@ -672,7 +741,7 @@ def reporte_resumen(
         select(Producto.codigo, Producto.nombre, func.count(Movimiento.id).label("n"),
                func.sum(es_entrada), func.sum(es_salida))
         .join(Movimiento, Movimiento.producto_id == Producto.id)
-        .where(Movimiento.fecha >= hace_30)
+        .where(Movimiento.fecha >= hace_30, VIGENTE)
         .group_by(Producto.id)
         .order_by(func.count(Movimiento.id).desc())
         .limit(5)

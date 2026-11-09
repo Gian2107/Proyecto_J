@@ -6,7 +6,7 @@
   <title>Historial</title>
   <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    .movs .lista-cab, .mov { grid-template-columns: 130px minmax(0, 1fr) 130px 180px 140px; }
+    .movs .lista-cab, .mov { grid-template-columns: 130px minmax(0, 1fr) 120px 170px 120px 92px; }
     .m-fecha { font-size: 14px; color: var(--tinta-suave); }
     .m-nombre { font-weight: 600; }
     .m-cant { font-family: var(--fuente-cifra); font-weight: 700; font-size: 22px; }
@@ -15,22 +15,42 @@
     .m-cant .unidad { font-family: var(--fuente); font-weight: 400; }
     .m-motivo::first-letter { text-transform: uppercase; }
     .m-usuario { font-size: 14px; color: var(--tinta-suave); }
+    .m-acc { display: flex; justify-content: flex-end; }
+    .btn-anular { min-height: 34px; padding: 0 12px; font-size: 14px; }
+
+    /* Movimiento anulado: se conserva, pero apagado y tachado */
+    .mov.anulada > :not(.m-anulacion) { opacity: .5; }
+    .mov.anulada .m-cant { text-decoration: line-through; text-decoration-thickness: 2px; }
+    .m-anulacion {
+      grid-column: 1 / -1; margin-top: -6px; font-size: 13px; color: var(--tinta-suave);
+      display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+    }
+    .pastilla.anulado { background: rgba(255, 255, 255, .1); color: var(--tinta); }
+
+    .anular-detalle {
+      padding: 12px 14px; border-radius: var(--radio-chico); border: 1px solid var(--linea);
+      background: rgba(255, 255, 255, .04); display: flex; gap: 12px; align-items: baseline;
+    }
+    .anular-detalle .cifra { font-size: 26px; }
+    .anular-detalle .mas { color: var(--entrada); } .anular-detalle .menos { color: var(--salida); }
 
     @media (max-width: 760px) {
       .mov {
         grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 14px 16px;
-        grid-template-areas: "prod cant" "motivo cant" "pie pie";
+        grid-template-areas: "prod cant" "motivo cant" "pie acc";
       }
       .mov .m-prod { grid-area: prod; }
       .mov .m-cant { grid-area: cant; align-self: center; }
       .mov .m-motivo { grid-area: motivo; font-size: 14px; }
-      .mov .m-pie { grid-area: pie; display: flex; gap: 8px; font-size: 13px; color: var(--tinta-suave); margin-top: 4px; }
+      .mov .m-pie { grid-area: pie; display: flex; gap: 8px; font-size: 13px; color: var(--tinta-suave); margin-top: 4px; align-self: center; }
+      .mov .m-acc { grid-area: acc; margin-top: 6px; }
+      .mov .m-anulacion { margin-top: 8px; }
       .mov .m-fecha, .mov .m-usuario { font-size: 13px; }
     }
     @media (min-width: 761px) {
       .m-pie { display: contents; }
       .m-fecha { order: 1; } .m-prod { order: 2; } .m-cant { order: 3; }
-      .m-motivo { order: 4; } .m-usuario { order: 5; }
+      .m-motivo { order: 4; } .m-usuario { order: 5; } .m-acc { order: 6; } .m-anulacion { order: 7; }
     }
   </style>
 </head>
@@ -54,19 +74,49 @@
         <button class="chip" data-filtro="todos" aria-pressed="true">Todos</button>
         <button class="chip" data-filtro="entradas" aria-pressed="false">Entradas</button>
         <button class="chip" data-filtro="salidas" aria-pressed="false">Salidas</button>
+        <button class="chip" data-filtro="anulados" aria-pressed="false">Anulados</button>
       </div>
     </div>
 
     <div class="lista movs">
-      <div class="lista-cab"><span>Fecha</span><span>Producto</span><span>Cantidad</span><span>Motivo</span><span>Registró</span></div>
+      <div class="lista-cab"><span>Fecha</span><span>Producto</span><span>Cantidad</span><span>Motivo</span><span>Registró</span><span></span></div>
       <div id="lista"></div>
     </div>
   </main>
+
+  <!-- Anular un movimiento -->
+  <dialog id="dlg-anular" class="hoja">
+    <form id="form-anular">
+      <h2>Anular movimiento</h2>
+      <p class="hoja-sub">Quedará en el historial como anulado y dejará de contar para el stock.</p>
+      <div class="anular-detalle" id="anular-detalle"></div>
+      <fieldset>
+        <legend>¿Por qué se anula?</legend>
+        <div class="chips" id="anular-motivos">
+          <label class="chip"><input type="radio" name="motivo-anular" value="Cantidad equivocada" checked>Cantidad equivocada</label>
+          <label class="chip"><input type="radio" name="motivo-anular" value="Producto equivocado">Producto equivocado</label>
+          <label class="chip"><input type="radio" name="motivo-anular" value="Se registró dos veces">Se registró dos veces</label>
+          <label class="chip"><input type="radio" name="motivo-anular" value="otro">Otro</label>
+        </div>
+      </fieldset>
+      <label class="campo" id="anular-otro-caja" hidden>
+        <span>Explica el motivo</span>
+        <input id="anular-otro" maxlength="200" placeholder="Ej.: era una devolución, no una venta">
+      </label>
+      <div class="prevista" id="anular-prevista"></div>
+      <p class="error-form" id="anular-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-salida" id="anular-ok">Anular movimiento</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/recursos/app.js"></script>
   <script>
     let movimientos = [];
     let filtro = "todos";
+    let anulando = null;
 
     async function cargar() {
       movimientos = await (await api("/movimientos?limite=500")).json();
@@ -75,29 +125,40 @@
 
     function filtrados() {
       const f = document.getElementById("buscar").value.toLowerCase();
-      return movimientos.filter(m =>
-        (filtro === "todos" || (filtro === "entradas" ? m.cantidad > 0 : m.cantidad < 0)) &&
-        (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario).toLowerCase().includes(f));
+      return movimientos.filter(m => {
+        const pasa = filtro === "todos" ? true
+          : filtro === "anulados" ? m.anulado
+          : !m.anulado && (filtro === "entradas" ? m.cantidad > 0 : m.cantidad < 0);
+        return pasa && (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario).toLowerCase().includes(f);
+      });
     }
+
+    const cantidadTexto = m => `${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}`;
 
     function dibujar() {
       const lista = filtrados();
       const caja = document.getElementById("lista");
       if (!lista.length) {
-        caja.innerHTML = movimientos.length
-          ? `<div class="vacio"><strong>Ningún movimiento coincide</strong>Prueba con otra búsqueda o quita el filtro.</div>`
-          : `<div class="vacio"><strong>Aún no hay movimientos</strong>Las entradas y salidas que registres aparecerán aquí.</div>`;
+        caja.innerHTML = filtro === "anulados" && !document.getElementById("buscar").value
+          ? `<div class="vacio"><strong>No hay movimientos anulados</strong>Cuando se anule uno, aparecerá aquí.</div>`
+          : movimientos.length
+            ? `<div class="vacio"><strong>Ningún movimiento coincide</strong>Prueba con otra búsqueda o quita el filtro.</div>`
+            : `<div class="vacio"><strong>Aún no hay movimientos</strong>Las entradas y salidas que registres aparecerán aquí.</div>`;
         return;
       }
       caja.innerHTML = lista.map(m => `
-        <div class="fila mov">
+        <div class="fila mov ${m.anulado ? "anulada" : ""}">
           <div class="m-pie">
             <span class="m-fecha">${esc(m.fecha)}</span>
             <span class="m-usuario">${esc(m.usuario)}</span>
           </div>
           <div class="m-prod"><span class="m-nombre">${esc(m.producto)}</span> <span class="codigo">${esc(m.codigo)}</span></div>
-          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}<span class="unidad">${esc(m.unidad)}</span></span>
+          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.unidad)}</span></span>
           <span class="m-motivo">${esc(m.motivo)}</span>
+          <span class="m-acc">${m.puede_anular
+            ? `<button class="btn btn-sec btn-anular" onclick="abrirAnular(${m.id})">Anular</button>` : ""}</span>
+          ${m.anulado ? `<div class="m-anulacion"><span class="pastilla anulado">Anulado</span>
+            <span>por ${esc(m.anulado_por)} el ${esc(m.anulado_fecha)}: ${esc(m.anulado_motivo)}</span></div>` : ""}
         </div>`).join("");
     }
 
@@ -108,9 +169,72 @@
       dibujar();
     }));
 
+    // ---------- Anular ----------
+    const dlgAnular = document.getElementById("dlg-anular");
+    const formAnular = document.getElementById("form-anular");
+    const $ = id => document.getElementById(id);
+
+    function motivoElegido() {
+      const valor = document.querySelector('input[name="motivo-anular"]:checked').value;
+      return valor === "otro" ? $("anular-otro").value.trim() : valor;
+    }
+
+    function preverAnulacion() {
+      const m = anulando;
+      const queda = m.stock_producto - m.cantidad;
+      const u = esc(m.unidad);
+      const caja = $("anular-prevista");
+      caja.className = "prevista " + (queda < 0 ? "error" : "");
+      caja.innerHTML = queda < 0
+        ? `<span>No se puede anular: el stock quedaría en ${num(queda)} ${u}, porque parte de esa entrada ya salió.</span>`
+        : `<span>El stock de ${esc(m.producto)} pasará de</span><span class="cifra">${num(m.stock_producto)}</span>
+           <span>a</span><span class="cifra">${num(queda)}</span><span>${u}</span>`;
+      const otro = document.querySelector('input[name="motivo-anular"]:checked').value === "otro";
+      $("anular-otro-caja").hidden = !otro;
+      $("anular-ok").disabled = queda < 0 || motivoElegido().length < 3;
+    }
+
+    function abrirAnular(id) {
+      anulando = movimientos.find(m => m.id === id);
+      const m = anulando;
+      formAnular.reset();
+      $("anular-error").textContent = "";
+      $("anular-detalle").innerHTML = `
+        <span class="cifra ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}</span>
+        <span>${esc(m.unidad)} de <strong>${esc(m.producto)}</strong><br>
+          <span class="tenue" style="font-size:14px">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}, ${esc(m.fecha)}, por ${esc(m.usuario)}</span></span>`;
+      preverAnulacion();
+      dlgAnular.showModal();
+    }
+
+    formAnular.addEventListener("input", preverAnulacion);
+    formAnular.addEventListener("change", e => {
+      preverAnulacion();
+      if (e.target.value === "otro") $("anular-otro").focus();
+    });
+
+    formAnular.addEventListener("submit", async e => {
+      e.preventDefault();
+      const m = anulando;
+      $("anular-ok").disabled = true;
+      const r = await enviar(`/movimientos/${m.id}/anular`, { motivo: motivoElegido() });
+      if (!r.ok) {
+        $("anular-error").textContent = r.datos.detail;
+        $("anular-ok").disabled = false;
+        return;
+      }
+      dlgAnular.close();
+      aviso("Movimiento anulado", {
+        texto: `Ahora hay ${num(r.datos.stock_actual)} ${r.datos.unidad} de ${r.datos.producto}.`, tipo: "exito" });
+    });
+
+    document.querySelectorAll("[data-cerrar]").forEach(b =>
+      b.addEventListener("click", () => b.closest("dialog").close()));
+
     document.getElementById("btn-exportar").onclick = () => descargarCSV("historial.csv",
-      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario"],
-      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario]));
+      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario", "Estado", "Anulado por", "Motivo de anulación"],
+      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario,
+                            m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
 
     montarMarco("historial").then(() => conectarEnVivo(cargar, cargar));
   </script>

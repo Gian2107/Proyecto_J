@@ -24,6 +24,13 @@ class Movimiento(Base):
     motivo: Mapped[str] = mapped_column(String(100))
     usuario: Mapped[str] = mapped_column(String(100))
     fecha: Mapped[datetime] = mapped_column(default=datetime.now)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), default=None)
+    # Un movimiento anulado se conserva en el historial pero no cuenta para el stock
+    anulado: Mapped[bool] = mapped_column(default=False)
+    anulado_por: Mapped[str | None] = mapped_column(String(100), default=None)
+    anulado_motivo: Mapped[str | None] = mapped_column(String(200), default=None)
+    anulado_fecha: Mapped[datetime | None] = mapped_column(default=None)
+
 
 class Usuario(Base):
     __tablename__ = "usuarios"
