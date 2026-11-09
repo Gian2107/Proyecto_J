@@ -117,8 +117,12 @@
       <span><i class="clave-color entrada"></i>${plural(d.entradas, "entrada", "entradas")}</span>
       <span><i class="clave-color salida"></i>${plural(d.salidas, "salida", "salidas")}</span>`;
 
+    let pedido = 0; // solo vale la respuesta de la última consulta
+
     async function cargar() {
+      const mio = ++pedido;
       const r = await (await api("/reportes/resumen?dias=" + dias)).json();
+      if (mio !== pedido) return;
 
       document.getElementById("k-hoy").textContent = r.hoy.entradas + r.hoy.salidas;
       document.getElementById("k-hoy-det").innerHTML = detalle(r.hoy);

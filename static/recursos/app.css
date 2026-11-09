@@ -47,6 +47,7 @@ body::before {
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 a { color: var(--marca); }
 [hidden] { display: none !important; }
+.visualmente-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tenue { color: var(--tinta-suave); }
 ::selection { background: rgba(139, 92, 246, .45); }
 

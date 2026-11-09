@@ -246,7 +246,7 @@ function conectarEnVivo(alMensaje, alConectar, reconexion = false) {
   ws.onclose = () => {
     const e = estado();
     if (e) { e.textContent = "Reconectando"; e.classList.remove("conectado"); }
-    fetch("/me").then(r => { if (r.status === 401) location.href = "/login"; });
+    fetch("/me").then(r => { if (r.status === 401) location.href = "/login"; }).catch(() => {});
     setTimeout(() => conectarEnVivo(alMensaje, alConectar, true), 2000);
   };
 }

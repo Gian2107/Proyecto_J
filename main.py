@@ -1,6 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from fastapi import (
@@ -704,18 +704,29 @@ def detalle_producto(
 
 @app.get("/movimientos")
 def listar_movimientos(
-    limite: int = 200, db: Session = Depends(get_db),
-    usuario: Usuario = Depends(usuario_actual),
+    desde: date | None = None, hasta: date | None = None, limite: int = 2000,
+    db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual),
 ):
-    filas = db.execute(
+    """Movimientos entre dos fechas (ambas incluidas), del más reciente al más antiguo."""
+    if desde and hasta and desde > hasta:
+        raise HTTPException(400, "La fecha inicial no puede ser posterior a la final")
+    limite = max(1, min(limite, 5000))
+    consulta = (
         select(Movimiento, Producto)
         .join(Producto, Producto.id == Movimiento.producto_id)
         .order_by(Movimiento.fecha.desc(), Movimiento.id.desc())
-        .limit(limite)
-    ).all()
-    consulta, _stock, _estado = consulta_stock()
-    stocks = {p.id: stock for p, stock, _u, _e in db.execute(consulta).all()}
-    return [
+    )
+    if desde:
+        consulta = consulta.where(Movimiento.fecha >= datetime.combine(desde, time.min))
+    if hasta:
+        consulta = consulta.where(Movimiento.fecha < datetime.combine(hasta + timedelta(days=1), time.min))
+    # Se pide uno de más para saber si quedaron movimientos fuera del límite
+    filas = db.execute(consulta.limit(limite + 1)).all()
+    truncado = len(filas) > limite
+    filas = filas[:limite]
+    consulta_s, _stock, _estado = consulta_stock()
+    stocks = {p.id: stock for p, stock, _u, _e in db.execute(consulta_s).all()}
+    return {"truncado": truncado, "limite": limite, "movimientos": [
         {
             "id": m.id,
             "fecha": m.fecha.strftime("%d/%m/%Y %H:%M"),
@@ -733,7 +744,7 @@ def listar_movimientos(
             "puede_anular": puede_anular(m, usuario),
         }
         for m, p in filas
-    ]
+    ]}
 
 
 # ---------- Reportes ----------

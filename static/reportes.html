@@ -70,9 +70,14 @@
     let reporte = { agotados: 0, bajos: 0, productos: [] };
     let tipo = "";
 
+    let pedido = 0; // solo vale la respuesta de la última consulta
+
     async function cargar() {
+      const mio = ++pedido;
       const r = await api("/reportes/stock-bajo" + (tipo ? "?tipo=" + encodeURIComponent(tipo) : ""));
-      reporte = await r.json();
+      const datos = await r.json();
+      if (mio !== pedido) return;
+      reporte = datos;
       document.getElementById("n-agotados").textContent = reporte.agotados;
       document.getElementById("n-bajos").textContent = reporte.bajos;
       dibujar();

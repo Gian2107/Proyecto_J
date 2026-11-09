@@ -16,6 +16,12 @@
     .m-motivo::first-letter { text-transform: uppercase; }
     .m-usuario { font-size: 14px; color: var(--tinta-suave); }
     .m-acc { display: flex; justify-content: flex-end; }
+    .periodo { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .rango { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .rango input { width: auto; min-height: 40px; border-radius: 999px; padding: 0 14px; color-scheme: dark; }
+    .periodo-texto { margin: 0 0 14px; color: var(--tinta-suave); font-size: 15px; }
+    .periodo-texto strong { color: var(--tinta); font-weight: 600; }
+    .periodo-texto .aviso-limite { color: var(--alerta-texto); }
     .btn-anular { min-height: 34px; padding: 0 12px; font-size: 14px; }
 
     /* Movimiento anulado: se conserva, pero apagado y tachado */
@@ -63,6 +69,22 @@
       </div>
       <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
     </div>
+
+    <div class="periodo" role="group" aria-label="Período">
+      <div class="chips">
+        <button class="chip" data-periodo="hoy" aria-pressed="false">Hoy</button>
+        <button class="chip" data-periodo="7" aria-pressed="false">7 días</button>
+        <button class="chip" data-periodo="30" aria-pressed="true">30 días</button>
+        <button class="chip" data-periodo="mes" aria-pressed="false">Este mes</button>
+        <button class="chip" data-periodo="elegir" aria-pressed="false">Elegir fechas</button>
+      </div>
+      <div class="rango" id="rango" hidden>
+        <label><span class="visualmente-oculto">Desde</span><input type="date" id="desde" aria-label="Desde"></label>
+        <span class="tenue">a</span>
+        <label><span class="visualmente-oculto">Hasta</span><input type="date" id="hasta" aria-label="Hasta"></label>
+      </div>
+    </div>
+    <p class="periodo-texto" id="periodo-texto">Cargando…</p>
 
     <div class="filtros">
       <label class="buscador">
@@ -114,13 +136,78 @@
 
   <script src="/recursos/app.js"></script>
   <script>
+    const $ = id => document.getElementById(id);
     let movimientos = [];
     let filtro = "todos";
     let anulando = null;
+    let truncado = false;
+
+    // ---------- Período ----------
+    const iso = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+    const corta = s => { const [a, m, d] = s.split("-"); return `${d}/${m}/${a}`; };
+
+    function rangoDe(periodo) {
+      const hoy = new Date();
+      const hace = n => { const f = new Date(); f.setDate(f.getDate() - (n - 1)); return f; };
+      if (periodo === "hoy") return [iso(hoy), iso(hoy)];
+      if (periodo === "7") return [iso(hace(7)), iso(hoy)];
+      if (periodo === "30") return [iso(hace(30)), iso(hoy)];
+      if (periodo === "mes") return [iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), iso(hoy)];
+      return [$("desde").value, $("hasta").value];
+    }
+
+    let periodo = "30";
+    function elegirPeriodo(p) {
+      periodo = p;
+      document.querySelectorAll("[data-periodo]").forEach(b => b.setAttribute("aria-pressed", b.dataset.periodo === p));
+      $("rango").hidden = p !== "elegir";
+      if (p === "elegir" && !$("desde").value) {
+        // Al abrir "Elegir fechas" se parte del período que se estaba viendo
+        const [d, h] = rangoDe("30");
+        $("desde").value = d; $("hasta").value = h;
+      }
+      cargar();
+    }
+    document.querySelectorAll("[data-periodo]").forEach(b => b.addEventListener("click", () => elegirPeriodo(b.dataset.periodo)));
+    ["desde", "hasta"].forEach(id => document.getElementById(id).addEventListener("change", () => cargar()));
+
+    let pedido = 0; // solo vale la respuesta de la última consulta
 
     async function cargar() {
-      movimientos = await (await api("/movimientos?limite=500")).json();
+      const mio = ++pedido;
+      const [desde, hasta] = rangoDe(periodo);
+      if (desde && hasta && desde > hasta) {
+        $("periodo-texto").innerHTML = '<span class="aviso-limite">La fecha inicial es posterior a la final.</span>';
+        return;
+      }
+      const q = new URLSearchParams();
+      if (desde) q.set("desde", desde);
+      if (hasta) q.set("hasta", hasta);
+      const r = await api("/movimientos?" + q);
+      const d = await r.json();
+      if (mio !== pedido) return; // llegó tarde: ya hay una consulta más nueva
+      if (!r.ok) { $("periodo-texto").textContent = d.detail; return; }
+      movimientos = d.movimientos;
+      truncado = d.truncado;
       dibujar();
+    }
+
+    function textoPeriodo(lista) {
+      const [desde, hasta] = rangoDe(periodo);
+      const vigentes = lista.filter(m => !m.anulado);
+      const entradas = vigentes.filter(m => m.cantidad > 0).length;
+      const salidas = vigentes.length - entradas;
+      const rango = !desde && !hasta ? "en total"
+        : !desde ? `hasta el ${corta(hasta)}`
+        : !hasta ? `desde el ${corta(desde)}`
+        : desde === hasta ? `el ${corta(desde)}` : `del ${corta(desde)} al ${corta(hasta)}`;
+      const n = lista.length;
+      let t = `<strong>${n} ${n === 1 ? "movimiento" : "movimientos"}</strong> ${rango}`;
+      if (n) t += `: ${entradas} ${entradas === 1 ? "entrada" : "entradas"} y ${salidas} ${salidas === 1 ? "salida" : "salidas"}`;
+      const anulados = n - vigentes.length;
+      if (anulados) t += `, ${anulados} ${anulados === 1 ? "anulado" : "anulados"}`;
+      if (truncado) t += `. <span class="aviso-limite">Hay más movimientos de los que se muestran: elige un período más corto.</span>`;
+      return t;
     }
 
     function filtrados() {
@@ -137,13 +224,14 @@
 
     function dibujar() {
       const lista = filtrados();
+      $("periodo-texto").innerHTML = textoPeriodo(lista);
       const caja = document.getElementById("lista");
       if (!lista.length) {
         caja.innerHTML = filtro === "anulados" && !document.getElementById("buscar").value
           ? `<div class="vacio"><strong>No hay movimientos anulados</strong>Cuando se anule uno, aparecerá aquí.</div>`
           : movimientos.length
             ? `<div class="vacio"><strong>Ningún movimiento coincide</strong>Prueba con otra búsqueda o quita el filtro.</div>`
-            : `<div class="vacio"><strong>Aún no hay movimientos</strong>Las entradas y salidas que registres aparecerán aquí.</div>`;
+            : `<div class="vacio"><strong>No hay movimientos en este período</strong>Elige otro período o más días.</div>`;
         return;
       }
       caja.innerHTML = lista.map(m => `
@@ -172,7 +260,6 @@
     // ---------- Anular ----------
     const dlgAnular = document.getElementById("dlg-anular");
     const formAnular = document.getElementById("form-anular");
-    const $ = id => document.getElementById(id);
 
     function motivoElegido() {
       const valor = document.querySelector('input[name="motivo-anular"]:checked').value;
@@ -231,7 +318,8 @@
     document.querySelectorAll("[data-cerrar]").forEach(b =>
       b.addEventListener("click", () => b.closest("dialog").close()));
 
-    document.getElementById("btn-exportar").onclick = () => descargarCSV("historial.csv",
+    document.getElementById("btn-exportar").onclick = () => descargarCSV(
+      `historial_${rangoDe(periodo).join("_a_")}.csv`,
       ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Usuario", "Estado", "Anulado por", "Motivo de anulación"],
       filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.usuario,
                             m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
