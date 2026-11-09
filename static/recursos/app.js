@@ -12,10 +12,14 @@ async function api(url, opciones) {
   return r;
 }
 
-// POST con JSON. Devuelve { ok, datos } y datos.detail trae el mensaje de error
+// Envía JSON (POST por defecto). Devuelve { ok, datos } y datos.detail trae el mensaje de error
 async function enviar(url, datos) {
+  return enviarJSON(url, datos, "POST");
+}
+
+async function enviarJSON(url, datos, metodo) {
   const r = await api(url, {
-    method: "POST",
+    method: metodo,
     headers: { "Content-Type": "application/json" },
     body: datos === undefined ? undefined : JSON.stringify(datos),
   });
@@ -236,7 +240,7 @@ function conectarEnVivo(alMensaje, alConectar, reconexion = false) {
   };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
-    if (m.evento === "stock_cambiado" || m.evento === "producto_nuevo") actualizarInsignia();
+    if (["stock_cambiado", "producto_nuevo", "producto_editado"].includes(m.evento)) actualizarInsignia();
     alMensaje(m);
   };
   ws.onclose = () => {

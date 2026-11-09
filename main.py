@@ -186,6 +186,27 @@ class ProductoNuevo(BaseModel):
     stock_minimo: float = 0
 
 
+TIPOS_PRODUCTO = ("insumo", "terminado")
+
+
+def limpiar_producto(datos: ProductoNuevo) -> dict:
+    """Quita espacios y revisa los datos de un producto antes de guardarlo."""
+    limpio = {
+        "codigo": datos.codigo.strip().upper(),
+        "nombre": datos.nombre.strip(),
+        "tipo": datos.tipo,
+        "unidad": datos.unidad.strip() or "unidad",
+        "stock_minimo": datos.stock_minimo,
+    }
+    if not limpio["codigo"] or not limpio["nombre"]:
+        raise HTTPException(400, "El código y el nombre son obligatorios")
+    if limpio["tipo"] not in TIPOS_PRODUCTO:
+        raise HTTPException(400, "El tipo debe ser insumo o producto terminado")
+    if limpio["stock_minimo"] < 0:
+        raise HTTPException(400, "El stock mínimo no puede ser negativo")
+    return limpio
+
+
 class MovimientoNuevo(BaseModel):
     cantidad: float
     motivo: str
@@ -423,16 +444,37 @@ async def crear_producto(
     datos: ProductoNuevo, db: Session = Depends(get_db),
     _: Usuario = Depends(solo_admin),
 ):
-    existe = db.scalar(select(Producto).where(Producto.codigo == datos.codigo))
+    limpio = limpiar_producto(datos)
+    existe = db.scalar(select(Producto).where(Producto.codigo == limpio["codigo"]))
     if existe:
         raise HTTPException(400, "Ya existe un producto con ese código")
-    producto = Producto(**datos.model_dump())
+    producto = Producto(**limpio)
     db.add(producto)
     db.commit()
     db.refresh(producto)
     await gestor.avisar({"evento": "producto_nuevo", "producto_id": producto.id})
     return {"id": producto.id, "codigo": producto.codigo,
             "nombre": producto.nombre, "stock": 0}
+
+
+@app.put("/productos/{producto_id}")
+async def editar_producto(
+    producto_id: int, datos: ProductoNuevo, db: Session = Depends(get_db),
+    _: Usuario = Depends(solo_admin),
+):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    limpio = limpiar_producto(datos)
+    otro = db.scalar(select(Producto).where(
+        Producto.codigo == limpio["codigo"], Producto.id != producto_id))
+    if otro:
+        raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {otro.nombre}")
+    for campo, valor in limpio.items():
+        setattr(producto, campo, valor)
+    db.commit()
+    await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
+    return {"id": producto.id, **limpio}
 
 
 @app.get("/productos")

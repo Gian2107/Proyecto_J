@@ -37,6 +37,14 @@
     .ficha-movs .quien { margin-left: auto; font-size: 13px; color: var(--tinta-suave); text-align: right; }
     .ficha h3 { font-size: 15px; font-weight: 600; }
     .p-tipo { padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; font-size: 12px; }
+    .p-titulo { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .btn-editar {
+      flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0;
+      border: 1px solid transparent; border-radius: 8px; background: none; color: var(--tinta-suave); cursor: pointer;
+    }
+    .btn-editar:hover { color: var(--tinta); background: rgba(255, 255, 255, .08); border-color: var(--linea); }
+    .ficha-botones { display: flex; gap: 6px; align-items: center; }
+    .ficha-botones .btn { min-height: 38px; padding: 0 14px; }
     .p-acciones { display: flex; gap: 8px; }
     .p-acciones .btn { flex: 1; }
     .estado-bajo { background: rgba(251, 191, 36, .05); }
@@ -48,6 +56,7 @@
       .producto { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
       .producto + .producto { border-top-color: rgba(255, 255, 255, .1); }
       .p-acciones .btn { min-height: 48px; }
+      .btn-editar { width: 40px; height: 40px; margin: -6px 0; }
       dialog.hoja.ancha { width: 100%; }
       .ficha { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
     }
@@ -115,10 +124,11 @@
     <div class="ficha" id="ficha"></div>
   </dialog>
 
-  <!-- Nuevo producto (solo administrador) -->
+  <!-- Nuevo producto o edición (solo administrador) -->
   <dialog id="dlg-nuevo" class="hoja">
     <form id="form-nuevo">
-      <h2>Nuevo producto</h2>
+      <h2 id="n-titulo">Nuevo producto</h2>
+      <p class="hoja-sub" id="n-sub" hidden></p>
       <div class="rejilla-2">
         <label class="campo"><span>Código</span><input id="n-codigo" placeholder="INS-002" required></label>
         <label class="campo"><span>Tipo</span>
@@ -133,10 +143,11 @@
         <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
       </div>
+      <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
         <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
-        <button type="submit" class="btn">Guardar producto</button>
+        <button type="submit" class="btn" id="n-ok">Guardar producto</button>
       </div>
     </form>
   </dialog>
@@ -151,6 +162,9 @@
     let productos = [];
     let filtro = "todos";
     let mov = null; // { producto, tipo }
+    let esAdmin = false;
+    let editando = null; // producto que se está editando, o null si es nuevo
+    const LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
 
     // ---------- Lista ----------
     async function cargar() {
@@ -199,7 +213,10 @@
         <article class="fila producto estado-${p.estado}">
           <div class="p-info">
             <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span></span>
-            <button class="p-nombre p-nombre-btn" onclick="abrirFicha(${p.id})" title="Ver ficha del producto">${esc(p.nombre)}</button>
+            <span class="p-titulo">
+              <button class="p-nombre p-nombre-btn" onclick="abrirFicha(${p.id})" title="Ver ficha del producto">${esc(p.nombre)}</button>
+              ${esAdmin ? `<button class="btn-editar" onclick="abrirEditar(${p.id})" title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${LAPIZ}</button>` : ""}
+            </span>
           </div>
           <div class="p-stock">
             <div class="p-linea">
@@ -299,7 +316,10 @@
               ${d.estado !== "ok" ? `<span class="pastilla ${d.estado}">${NOMBRE_ESTADO[d.estado]}</span>` : ""}</span>
             <h2 style="margin-top:4px">${esc(d.nombre)}</h2>
           </div>
-          <button class="ficha-cerrar" aria-label="Cerrar" data-cerrar>×</button>
+          <div class="ficha-botones">
+            ${esAdmin ? `<button class="btn btn-sec" data-editar>${LAPIZ} Editar</button>` : ""}
+            <button class="ficha-cerrar" aria-label="Cerrar" data-cerrar>×</button>
+          </div>
         </div>
         <div class="ficha-datos">
           <div><span class="etq">Stock actual</span><span class="cifra">${num(d.stock)}</span><span class="unidad">${u}</span></div>
@@ -329,6 +349,8 @@
         </div>`;
       const ficha = document.getElementById("ficha");
       ficha.querySelector("[data-cerrar]").onclick = () => dlgFicha.close();
+      const editar = ficha.querySelector("[data-editar]");
+      if (editar) editar.onclick = () => { dlgFicha.close(); abrirEditar(id); };
       ficha.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => {
         dlgFicha.close();
         abrirMov(id, b.dataset.mov);
@@ -337,27 +359,76 @@
       graficoStock(document.getElementById("graf-stock"), d.serie, d.stock_minimo, d.unidad);
     }
 
-    // ---------- Nuevo producto ----------
+    // ---------- Nuevo producto / editar producto ----------
     const dlgNuevo = document.getElementById("dlg-nuevo");
-    document.getElementById("btn-nuevo").onclick = () => {
-      document.getElementById("n-error").textContent = "";
-      dlgNuevo.showModal();
-    };
+    const formNuevo = document.getElementById("form-nuevo");
+    const campo = id => document.getElementById(id);
 
-    document.getElementById("form-nuevo").addEventListener("submit", async e => {
+    function abrirProducto(producto) {
+      editando = producto;
+      formNuevo.reset();
+      campo("n-error").textContent = "";
+      campo("n-titulo").textContent = producto ? "Editar producto" : "Nuevo producto";
+      campo("n-sub").hidden = !producto;
+      campo("n-ok").textContent = producto ? "Guardar cambios" : "Guardar producto";
+      if (producto) {
+        campo("n-sub").textContent = `Stock actual: ${num(producto.stock)} ${producto.unidad}. Para cambiarlo usa Entrada o Salida.`;
+        campo("n-codigo").value = producto.codigo;
+        campo("n-nombre").value = producto.nombre;
+        campo("n-tipo").value = producto.tipo;
+        campo("n-unidad").value = producto.unidad;
+        campo("n-minimo").value = producto.stock_minimo;
+      }
+      preverMinimo();
+      dlgNuevo.showModal();
+      (producto ? campo("n-nombre") : campo("n-codigo")).focus();
+    }
+
+    function abrirEditar(id) {
+      abrirProducto(productos.find(p => p.id === id));
+    }
+
+    // Al editar, muestra cómo quedará el producto con el nuevo mínimo
+    function preverMinimo() {
+      const caja = campo("n-prevista");
+      if (!editando) { caja.hidden = true; return; }
+      const minimo = parseFloat(campo("n-minimo").value) || 0;
+      const unidad = campo("n-unidad").value.trim() || "unidad";
+      const estado = editando.stock <= 0 ? "agotado" : editando.stock <= minimo ? "bajo" : "ok";
+      caja.hidden = false;
+      caja.className = "prevista " + (estado === "ok" ? "" : estado);
+      caja.innerHTML = estado === "ok"
+        ? `<span>Con este mínimo el producto queda <strong>sin alerta</strong>.</span>`
+        : estado === "bajo"
+          ? `<span>Con este mínimo quedará en <strong>stock bajo</strong> (hay ${num(editando.stock)} ${esc(unidad)}).</span>`
+          : `<span>El producto está <strong>agotado</strong>.</span>`;
+    }
+    campo("n-minimo").addEventListener("input", preverMinimo);
+    campo("n-unidad").addEventListener("input", preverMinimo);
+
+    campo("btn-nuevo").onclick = () => abrirProducto(null);
+
+    formNuevo.addEventListener("submit", async e => {
       e.preventDefault();
       const datos = {
-        codigo: document.getElementById("n-codigo").value.trim(),
-        nombre: document.getElementById("n-nombre").value.trim(),
-        tipo: document.getElementById("n-tipo").value,
-        unidad: document.getElementById("n-unidad").value.trim() || "unidad",
-        stock_minimo: parseFloat(document.getElementById("n-minimo").value) || 0,
+        codigo: campo("n-codigo").value.trim(),
+        nombre: campo("n-nombre").value.trim(),
+        tipo: campo("n-tipo").value,
+        unidad: campo("n-unidad").value.trim() || "unidad",
+        stock_minimo: parseFloat(campo("n-minimo").value) || 0,
       };
-      const r = await enviar("/productos", datos);
-      if (!r.ok) { document.getElementById("n-error").textContent = r.datos.detail; return; }
+      if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }
+      const ok = campo("n-ok");
+      ok.disabled = true;
+      const r = editando
+        ? await enviarJSON(`/productos/${editando.id}`, datos, "PUT")
+        : await enviar("/productos", datos);
+      ok.disabled = false;
+      if (!r.ok) { campo("n-error").textContent = r.datos.detail; return; }
       dlgNuevo.close();
-      document.getElementById("form-nuevo").reset();
-      aviso("Producto guardado", { texto: `${datos.codigo} ${datos.nombre}`, tipo: "exito" });
+      aviso(editando ? "Cambios guardados" : "Producto guardado",
+        { texto: `${r.datos.codigo} ${r.datos.nombre}`, tipo: "exito" });
+      editando = null;
     });
 
     // ---------- Inicio ----------
@@ -372,7 +443,8 @@
     }
 
     montarMarco("inventario").then(yo => {
-      if (yo.rol === "admin") document.getElementById("btn-nuevo").hidden = false;
+      esAdmin = yo.rol === "admin";
+      if (esAdmin) document.getElementById("btn-nuevo").hidden = false;
       conectarEnVivo(m => m.evento === "alerta_stock" ? alertaStock(m) : cargar(), cargar);
     });
   </script>
