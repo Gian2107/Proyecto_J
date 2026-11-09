@@ -160,6 +160,27 @@ class UsuarioNuevo(BaseModel):
     rol: str = "operario"
 
 
+class UsuarioEditado(BaseModel):
+    username: str
+    nombre: str
+    rol: str
+
+
+ROLES = ("admin", "operario")
+
+
+def limpiar_usuario(username: str, nombre: str, rol: str) -> tuple[str, str]:
+    """Normaliza usuario y nombre y revisa que los datos sean válidos."""
+    username, nombre = username.strip().lower(), nombre.strip()
+    if not username or not nombre:
+        raise HTTPException(400, "Usuario y nombre son obligatorios")
+    if " " in username:
+        raise HTTPException(400, "El usuario para entrar no puede tener espacios")
+    if rol not in ROLES:
+        raise HTTPException(400, "Rol no válido")
+    return username, nombre
+
+
 class ClaveNueva(BaseModel):
     clave: str
 
@@ -392,20 +413,36 @@ def crear_usuario(
     datos: UsuarioNuevo, db: Session = Depends(get_db),
     _: Usuario = Depends(solo_admin),
 ):
-    username = datos.username.strip().lower()
-    if not username or not datos.nombre.strip():
-        raise HTTPException(400, "Usuario y nombre son obligatorios")
+    username, nombre = limpiar_usuario(datos.username, datos.nombre, datos.rol)
     validar_clave(datos.clave)
-    if datos.rol not in ("admin", "operario"):
-        raise HTTPException(400, "Rol no válido")
     if db.scalar(select(Usuario).where(Usuario.username == username)):
         raise HTTPException(400, "Ese usuario ya existe")
     db.add(Usuario(
-        username=username, nombre=datos.nombre.strip(),
+        username=username, nombre=nombre,
         clave_hash=hashear_clave(datos.clave), rol=datos.rol,
     ))
     db.commit()
     return {"ok": True}
+
+
+@app.put("/usuarios/{usuario_id}")
+def editar_usuario(
+    usuario_id: int, datos: UsuarioEditado, db: Session = Depends(get_db),
+    admin: Usuario = Depends(solo_admin),
+):
+    usuario = db.get(Usuario, usuario_id)
+    if not usuario:
+        raise HTTPException(404, "Usuario no encontrado")
+    username, nombre = limpiar_usuario(datos.username, datos.nombre, datos.rol)
+    otro = db.scalar(select(Usuario).where(Usuario.username == username, Usuario.id != usuario_id))
+    if otro:
+        raise HTTPException(400, f"El usuario {username} ya lo usa {otro.nombre}")
+    if usuario.id == admin.id and datos.rol != "admin":
+        raise HTTPException(400, "No puedes quitarte a ti mismo el rol de administrador. "
+                                 "Pídeselo a otro administrador.")
+    usuario.username, usuario.nombre, usuario.rol = username, nombre, datos.rol
+    db.commit()
+    return {"id": usuario.id, "username": username, "nombre": nombre, "rol": datos.rol}
 
 
 @app.post("/usuarios/{usuario_id}/clave")

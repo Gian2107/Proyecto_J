@@ -6,7 +6,7 @@
   <title>Usuarios</title>
   <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 130px 110px 340px; }
+    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 130px 110px 350px; }
     .avatar {
       width: 40px; height: 40px; border-radius: 50%; background: var(--marca-claro); color: var(--marca);
       display: grid; place-items: center; font-weight: 600;
@@ -83,6 +83,27 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-editar" class="hoja">
+    <form id="form-editar">
+      <h2 id="ed-titulo">Editar usuario</h2>
+      <label class="campo"><span>Nombre completo</span><input id="ed-nombre" required></label>
+      <label class="campo"><span>Usuario para entrar</span><input id="ed-user" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <fieldset>
+        <legend>Rol</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="ed-rol" value="operario">Operario</label>
+          <label class="chip"><input type="radio" name="ed-rol" value="admin">Administrador</label>
+        </div>
+      </fieldset>
+      <p class="nota" id="ed-nota"></p>
+      <p class="error-form" id="ed-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="ed-ok">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-clave" class="hoja">
     <form id="form-clave">
       <h2 id="clave-titulo">Cambiar contraseña</h2>
@@ -116,7 +137,8 @@
           <span class="u-rol">${u.rol === "admin" ? "Administrador" : "Operario"}</span>
           <span class="u-estado"><span class="pastilla ${u.activo ? "ok" : "apagado"}">${u.activo ? "Activo" : "Desactivado"}</span></span>
           <span class="u-accion">
-            <button class="btn btn-sec" onclick="abrirClave(${u.id})">Cambiar contraseña</button>
+            <button class="btn btn-sec" onclick="abrirEditar(${u.id})">Editar</button>
+            <button class="btn btn-sec" onclick="abrirClave(${u.id})">Contraseña</button>
             <button class="btn btn-sec" onclick="alternar(${u.id})">${u.activo ? "Desactivar" : "Activar"}</button>
           </span>
         </div>`).join("");
@@ -181,6 +203,61 @@
       aviso("Contraseña guardada", { texto: `Avísale a ${usuarioClave.nombre} su nueva contraseña.`, tipo: "exito" });
     });
 
+    // ---------- Editar usuario ----------
+    const dlgEditar = document.getElementById("dlg-editar");
+    const formEditar = document.getElementById("form-editar");
+    let editandoUsuario = null;
+    let yo = null;
+
+    // Explica lo que cambia según lo que se edite
+    function notaEdicion() {
+      const u = editandoUsuario;
+      const rol = document.querySelector('input[name="ed-rol"]:checked').value;
+      const user = document.getElementById("ed-user").value.trim().toLowerCase();
+      const partes = [];
+      if (user && user !== u.username) partes.push(`Desde ahora entrará con el usuario "${user}" y la misma contraseña.`);
+      if (rol !== u.rol) partes.push(rol === "admin"
+        ? "Podrá crear y editar productos y usuarios, y anular cualquier movimiento."
+        : "Solo podrá registrar entradas y salidas, y anular las suyas de los últimos 30 minutos.");
+      if (document.getElementById("ed-nombre").value.trim() !== u.nombre)
+        partes.push("Los movimientos que ya registró conservan el nombre anterior.");
+      document.getElementById("ed-nota").textContent = partes.join(" ");
+    }
+    formEditar.addEventListener("input", notaEdicion);
+
+    function abrirEditar(id) {
+      const u = lista.find(x => x.id === id);
+      editandoUsuario = u;
+      document.getElementById("ed-titulo").textContent = "Editar a " + u.nombre;
+      document.getElementById("ed-nombre").value = u.nombre;
+      document.getElementById("ed-user").value = u.username;
+      document.querySelector(`input[name="ed-rol"][value="${u.rol}"]`).checked = true;
+      // Nadie puede quitarse a sí mismo el rol de administrador
+      const soyYo = yo && u.username === yo.username;
+      document.querySelector('input[name="ed-rol"][value="operario"]').disabled = soyYo;
+      document.querySelector('input[name="ed-rol"][value="operario"]').closest(".chip").style.opacity = soyYo ? .45 : "";
+      document.getElementById("ed-error").textContent = "";
+      notaEdicion();
+      if (soyYo) document.getElementById("ed-nota").textContent =
+        "Es tu propia cuenta: no puedes quitarte el rol de administrador.";
+      dlgEditar.showModal();
+      document.getElementById("ed-nombre").focus();
+    }
+
+    formEditar.addEventListener("submit", async e => {
+      e.preventDefault();
+      const u = editandoUsuario;
+      const r = await enviarJSON(`/usuarios/${u.id}`, {
+        nombre: document.getElementById("ed-nombre").value,
+        username: document.getElementById("ed-user").value,
+        rol: document.querySelector('input[name="ed-rol"]:checked').value,
+      }, "PUT");
+      if (!r.ok) { document.getElementById("ed-error").textContent = r.datos.detail; return; }
+      dlgEditar.close();
+      aviso("Cambios guardados", { texto: `${r.datos.nombre} (${r.datos.username})`, tipo: "exito" });
+      cargar();
+    });
+
     async function alternar(id) {
       const r = await enviar(`/usuarios/${id}/alternar`);
       if (!r.ok) { aviso("No se pudo cambiar", { texto: r.datos.detail, tipo: "error" }); return; }
@@ -217,7 +294,7 @@
       aviso("Copia de seguridad guardada", { tipo: "exito" });
     };
 
-    montarMarco("usuarios").then(() => { cargar(); cargarRespaldo(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarRespaldo(); });
   </script>
 </body>
 </html>
