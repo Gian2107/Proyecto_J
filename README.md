@@ -71,6 +71,18 @@ Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define 
   .\venv\Scripts\python.exe resetear_clave.py
   ```
 
+## Pruebas automáticas
+
+Antes de poner en uso un cambio, conviene correr las pruebas: revisan en menos de un minuto que todo siga funcionando (inicio de sesión y bloqueos, permisos, productos, entradas y salidas, anulaciones, historial por fechas, conteo físico, reportes, la actualización de bases antiguas y las salidas simultáneas).
+
+Doble clic en **`probar.bat`**, o desde PowerShell:
+
+```powershell
+.env\Scripts\python.exe -m unittest discover -s tests -t tests
+```
+
+Las pruebas usan una base de datos temporal: **nunca tocan `inventario.db`**. Están en la carpeta `tests/`.
+
 ## Archivos principales
 
 | Archivo | Para qué sirve |
@@ -81,3 +93,4 @@ Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define 
 | `seguridad.py` | Cifrado de contraseñas |
 | `static/` | Las pantallas (HTML) y `static/recursos/` con estilos, funciones y gráficos compartidos |
 | `crear_admin.py` / `resetear_clave.py` | Crear el primer administrador / recuperar el acceso |
+| `tests/` y `probar.bat` | Pruebas automáticas |
