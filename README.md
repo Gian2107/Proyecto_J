@@ -78,7 +78,7 @@ Antes de poner en uso un cambio, conviene correr las pruebas: revisan en menos d
 Doble clic en **`probar.bat`**, o desde PowerShell:
 
 ```powershell
-.env\Scripts\python.exe -m unittest discover -s tests -t tests
+..\venv\Scripts\python.exe -m unittest discover -s tests -t tests
 ```
 
 Las pruebas usan una base de datos temporal: **nunca tocan `inventario.db`**. Están en la carpeta `tests/`.
