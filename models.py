@@ -45,6 +45,15 @@ class Usuario(Base):
     activo: Mapped[bool] = mapped_column(default=True)
 
 
+class IntentoFallido(Base):
+    """Intentos de inicio de sesión fallidos; se guardan para que el bloqueo sobreviva a reinicios."""
+    __tablename__ = "intentos_fallidos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(50), index=True)
+    fecha: Mapped[datetime] = mapped_column(default=datetime.now)
+
+
 class Sesion(Base):
     __tablename__ = "sesiones"
 

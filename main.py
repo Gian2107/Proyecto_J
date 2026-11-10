@@ -9,12 +9,14 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
-from sqlalchemy import case, func, select
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
-from models import Producto, Movimiento, Usuario, Sesion
+from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 
@@ -51,6 +53,33 @@ async def ciclo_de_vida(_app: FastAPI):
 
 
 app = FastAPI(lifespan=ciclo_de_vida)
+NOMBRES_CAMPOS = {
+    "cantidad": "la cantidad", "motivo": "el motivo", "stock_minimo": "el stock mínimo",
+    "codigo": "el código", "nombre": "el nombre", "unidad": "la unidad", "tipo": "el tipo",
+    "username": "el usuario", "clave": "la contraseña", "nueva": "la contraseña nueva",
+    "actual": "la contraseña actual", "contado": "la cantidad contada", "nota": "la nota",
+    "desde": "la fecha inicial", "hasta": "la fecha final", "rol": "el rol",
+}
+
+
+@app.exception_handler(RequestValidationError)
+async def datos_no_validos(_request: Request, error: RequestValidationError):
+    """Responde con un mensaje entendible en vez del detalle técnico de la validación."""
+    primero = error.errors()[0] if error.errors() else {}
+    campo = next((str(c) for c in reversed(primero.get("loc", ())) if isinstance(c, str)), "")
+    nombre = NOMBRES_CAMPOS.get(campo, "un dato")
+    tipo = primero.get("type", "")
+    if tipo == "string_too_long":
+        mensaje = f"Revisa {nombre}: es demasiado largo (máximo {primero.get('ctx', {}).get('max_length')} caracteres)."
+    elif tipo in ("less_than_equal", "greater_than_equal", "finite_number"):
+        mensaje = f"Revisa {nombre}: el número no es válido o es demasiado grande."
+    elif tipo == "missing":
+        mensaje = f"Falta {nombre}."
+    else:
+        mensaje = f"Revisa {nombre}: el valor no es válido."
+    return JSONResponse(status_code=422, content={"detail": mensaje})
+
+
 app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")
 
 
@@ -63,15 +92,30 @@ def get_db():
 
 
 # ---------- Autenticación ----------
-intentos_fallidos: dict[str, list[datetime]] = {}
-
-
-def revisar_bloqueo(username: str):
-    ahora = datetime.now()
-    recientes = [t for t in intentos_fallidos.get(username, []) if ahora - t < BLOQUEO]
-    intentos_fallidos[username] = recientes
-    if len(recientes) >= MAX_INTENTOS:
+def revisar_bloqueo(db: Session, username: str):
+    """Bloquea el usuario 10 minutos tras 5 intentos fallidos (guardados en la base)."""
+    recientes = db.scalar(
+        select(func.count(IntentoFallido.id))
+        .where(IntentoFallido.username == username, IntentoFallido.fecha > datetime.now() - BLOQUEO)
+    )
+    if recientes >= MAX_INTENTOS:
         raise HTTPException(429, "Demasiados intentos fallidos. Espera 10 minutos.")
+
+
+def registrar_intento_fallido(db: Session, username: str):
+    db.add(IntentoFallido(username=username[:50]))
+    # Se aprovecha para borrar intentos viejos, que ya no bloquean
+    db.execute(delete(IntentoFallido).where(IntentoFallido.fecha < datetime.now() - timedelta(days=1)))
+    db.commit()
+
+
+def bloquear_escritura(db: Session):
+    """Toma el bloqueo de escritura de SQLite antes de leer el stock.
+
+    Así dos operaciones que cambian stock al mismo tiempo (aunque vengan de dos servidores
+    distintos) se atienden una detrás de otra, y no pueden dejar el stock en negativo.
+    Debe llamarse antes de leer los datos que se van a revisar."""
+    db.execute(text("UPDATE productos SET id = id WHERE 0"))
 
 
 def usuario_desde_token(db: Session, token: str | None) -> Usuario | None:
@@ -148,21 +192,25 @@ async def websocket_endpoint(ws: WebSocket):
 
 
 # ---------- Modelos de datos que recibe la API ----------
+# Límites razonables para cantidades: evitan números absurdos, infinitos o "NaN"
+MAX_CANTIDAD = 1_000_000
+
+
 class Credenciales(BaseModel):
-    username: str
-    clave: str
+    username: str = Field(max_length=50)
+    clave: str = Field(max_length=200)
 
 
 class UsuarioNuevo(BaseModel):
-    username: str
-    nombre: str
-    clave: str
+    username: str = Field(max_length=50)
+    nombre: str = Field(max_length=100)
+    clave: str = Field(max_length=200)
     rol: str = "operario"
 
 
 class UsuarioEditado(BaseModel):
-    username: str
-    nombre: str
+    username: str = Field(max_length=50)
+    nombre: str = Field(max_length=100)
     rol: str
 
 
@@ -182,12 +230,12 @@ def limpiar_usuario(username: str, nombre: str, rol: str) -> tuple[str, str]:
 
 
 class ClaveNueva(BaseModel):
-    clave: str
+    clave: str = Field(max_length=200)
 
 
 class CambioClave(BaseModel):
-    actual: str
-    nueva: str
+    actual: str = Field(max_length=200)
+    nueva: str = Field(max_length=200)
 
 
 def validar_clave(clave: str):
@@ -203,11 +251,11 @@ def cerrar_otras_sesiones(db: Session, usuario_id: int, conservar: str | None = 
 
 
 class ProductoNuevo(BaseModel):
-    codigo: str
-    nombre: str
+    codigo: str = Field(max_length=50)
+    nombre: str = Field(max_length=200)
     tipo: str = "insumo"
-    unidad: str = "unidad"
-    stock_minimo: float = 0
+    unidad: str = Field("unidad", max_length=20)
+    stock_minimo: float = Field(0, allow_inf_nan=False, le=MAX_CANTIDAD)
 
 
 TIPOS_PRODUCTO = ("insumo", "terminado")
@@ -232,12 +280,12 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
 
 
 class MovimientoNuevo(BaseModel):
-    cantidad: float
-    motivo: str
+    cantidad: float = Field(allow_inf_nan=False, ge=-MAX_CANTIDAD, le=MAX_CANTIDAD)
+    motivo: str = Field(max_length=100)
 
 
 class Anulacion(BaseModel):
-    motivo: str
+    motivo: str = Field(max_length=200)
 
 
 class EstadoActivo(BaseModel):
@@ -246,13 +294,13 @@ class EstadoActivo(BaseModel):
 
 class LineaConteo(BaseModel):
     producto_id: int
-    contado: float
-    esperado: float  # stock que mostraba el sistema cuando se contó
+    contado: float = Field(allow_inf_nan=False, le=MAX_CANTIDAD)
+    esperado: float = Field(allow_inf_nan=False)  # stock que mostraba el sistema cuando se contó
 
 
 class Conteo(BaseModel):
-    lineas: list[LineaConteo]
-    nota: str = ""
+    lineas: list[LineaConteo] = Field(max_length=2000)
+    nota: str = Field("", max_length=60)
 
 
 # Solo los movimientos no anulados cuentan para el stock y los reportes
@@ -370,13 +418,15 @@ def pagina_admin(request: Request, db: Session = Depends(get_db)):
 @app.post("/login")
 def login(datos: Credenciales, response: Response, db: Session = Depends(get_db)):
     username = datos.username.strip().lower()
-    revisar_bloqueo(username)
+    revisar_bloqueo(db, username)
     usuario = db.scalar(select(Usuario).where(Usuario.username == username))
     if (not usuario or not usuario.activo
             or not verificar_clave(datos.clave, usuario.clave_hash)):
-        intentos_fallidos.setdefault(username, []).append(datetime.now())
+        registrar_intento_fallido(db, username)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
-    intentos_fallidos.pop(username, None)
+    db.execute(delete(IntentoFallido).where(IntentoFallido.username == username))
+    # Las sesiones vencidas ya no sirven: se borran para que no se acumulen
+    db.execute(delete(Sesion).where(Sesion.creada < datetime.now() - DURACION_SESION))
 
     token = nuevo_token()
     db.add(Sesion(token=token, usuario_id=usuario.id))
@@ -567,6 +617,7 @@ async def cambiar_activo(
     producto_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
     _: Usuario = Depends(solo_admin),
 ):
+    bloquear_escritura(db)
     producto = db.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
@@ -605,21 +656,26 @@ async def registrar_movimiento(
     producto_id: int, datos: MovimientoNuevo, db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_actual),
 ):
+    motivo = datos.motivo.strip()
+    if not motivo:
+        raise HTTPException(400, "Indica el motivo del movimiento")
+    if datos.cantidad == 0:
+        raise HTTPException(400, "La cantidad no puede ser cero")
+    # Desde aquí hasta el commit, nadie más puede cambiar stock
+    bloquear_escritura(db)
     producto = db.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
     if not producto.activo:
         raise HTTPException(400, f"{producto.nombre} está desactivado. Reactívalo para registrar movimientos.")
-    if datos.cantidad == 0:
-        raise HTTPException(400, "La cantidad no puede ser cero")
 
     stock_actual = calcular_stock(db, producto_id)
     if stock_actual + datos.cantidad < 0:
-        raise HTTPException(400, f"Stock insuficiente. Hay {stock_actual}")
+        raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
 
     db.add(Movimiento(
         producto_id=producto_id, cantidad=datos.cantidad,
-        motivo=datos.motivo, usuario=usuario.nombre, usuario_id=usuario.id,
+        motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
     ))
     db.commit()
 
@@ -660,6 +716,8 @@ async def anular_movimiento(
     movimiento_id: int, datos: Anulacion, db: Session = Depends(get_db),
     usuario: Usuario = Depends(usuario_actual),
 ):
+    # Con el bloqueo tomado, dos personas no pueden anular el mismo movimiento a la vez
+    bloquear_escritura(db)
     m = db.get(Movimiento, movimiento_id)
     if not m:
         raise HTTPException(404, "Movimiento no encontrado")
@@ -702,6 +760,7 @@ async def aplicar_conteo(
     if len(ids) != len(set(ids)):
         raise HTTPException(400, "Hay productos repetidos en el conteo")
 
+    bloquear_escritura(db)
     productos = {}
     for l in datos.lineas:
         p = db.get(Producto, l.producto_id)

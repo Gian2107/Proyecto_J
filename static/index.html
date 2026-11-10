@@ -150,7 +150,7 @@
       <h2 id="n-titulo">Nuevo producto</h2>
       <p class="hoja-sub" id="n-sub" hidden></p>
       <div class="rejilla-2">
-        <label class="campo"><span>Código</span><input id="n-codigo" placeholder="INS-002" required></label>
+        <label class="campo"><span>Código</span><input id="n-codigo" placeholder="INS-002" maxlength="50" required></label>
         <label class="campo"><span>Tipo</span>
           <select id="n-tipo">
             <option value="insumo">Insumo</option>
@@ -158,9 +158,9 @@
           </select>
         </label>
       </div>
-      <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Harina de trigo" required></label>
+      <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Harina de trigo" maxlength="200" required></label>
       <div class="rejilla-2">
-        <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro"></label>
+        <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro" maxlength="20"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
       </div>
       <div class="prevista" id="n-prevista" hidden></div>

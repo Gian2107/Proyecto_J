@@ -64,8 +64,8 @@
   <dialog id="dlg-nuevo" class="hoja">
     <form id="form-nuevo">
       <h2>Nuevo usuario</h2>
-      <label class="campo"><span>Nombre completo</span><input id="a-nombre" placeholder="Juan Pérez" required></label>
-      <label class="campo"><span>Usuario para entrar</span><input id="a-user" placeholder="jperez" autocomplete="off" required></label>
+      <label class="campo"><span>Nombre completo</span><input id="a-nombre" placeholder="Juan Pérez" maxlength="100" required></label>
+      <label class="campo"><span>Usuario para entrar</span><input id="a-user" placeholder="jperez" autocomplete="off" maxlength="50" required></label>
       <div id="a-clave-caja"></div>
       <fieldset>
         <legend>Rol</legend>
@@ -86,8 +86,8 @@
   <dialog id="dlg-editar" class="hoja">
     <form id="form-editar">
       <h2 id="ed-titulo">Editar usuario</h2>
-      <label class="campo"><span>Nombre completo</span><input id="ed-nombre" required></label>
-      <label class="campo"><span>Usuario para entrar</span><input id="ed-user" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <label class="campo"><span>Nombre completo</span><input id="ed-nombre" maxlength="100" required></label>
+      <label class="campo"><span>Usuario para entrar</span><input id="ed-user" maxlength="50" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
       <fieldset>
         <legend>Rol</legend>
         <div class="chips">

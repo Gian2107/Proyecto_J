@@ -10,7 +10,8 @@ RUTA_BD = Path(os.environ.get("INVENTARIO_DB", Path(__file__).parent / "inventar
 
 engine = create_engine(
     f"sqlite:///{RUTA_BD}",
-    connect_args={"check_same_thread": False},
+    # timeout: si otra operación tiene el bloqueo de escritura, esperar hasta 15 s en vez de fallar
+    connect_args={"check_same_thread": False, "timeout": 15},
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
 
