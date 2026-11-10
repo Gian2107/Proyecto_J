@@ -16,7 +16,7 @@ from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
-from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido
+from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 
@@ -260,6 +260,27 @@ class ProductoNuevo(BaseModel):
     # None = no se envió: al crear vale 0, al editar se conserva el valor anterior
     costo: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
     precio: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
+    proveedor_id: int | None = None  # proveedor habitual; si no se envía, se conserva
+
+
+class ProveedorNuevo(BaseModel):
+    nombre: str = Field(max_length=120)
+    ruc: str = Field("", max_length=20)
+    telefono: str = Field("", max_length=40)
+    contacto: str = Field("", max_length=100)
+    notas: str = Field("", max_length=300)
+
+
+def proveedor_valido(db: Session, proveedor_id: int | None) -> int | None:
+    """Revisa que el proveedor exista y esté activo (None = sin proveedor)."""
+    if proveedor_id is None:
+        return None
+    proveedor = db.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(400, "Ese proveedor no existe")
+    if not proveedor.activo:
+        raise HTTPException(400, f"{proveedor.nombre} está desactivado")
+    return proveedor.id
 
 
 TIPOS_PRODUCTO = ("insumo", "terminado")
@@ -294,6 +315,8 @@ class MovimientoNuevo(BaseModel):
     motivo: str = Field(max_length=100)
     # Solo para entradas registradas por un administrador: cuánto costó cada unidad
     costo_unitario: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_PRECIO)
+    # Solo en compras. Si no se envía, se usa el proveedor habitual del producto
+    proveedor_id: int | None = None
 
 
 class Anulacion(BaseModel):
@@ -414,6 +437,16 @@ def pagina_resumen(request: Request, db: Session = Depends(get_db)):
     if not usuario_desde_token(db, request.cookies.get(COOKIE)):
         return RedirectResponse("/login")
     return pagina("resumen.html")
+
+
+@app.get("/compras")
+def pagina_proveedores(request: Request, db: Session = Depends(get_db)):
+    usuario = usuario_desde_token(db, request.cookies.get(COOKIE))
+    if not usuario:
+        return RedirectResponse("/login")
+    if usuario.rol != "admin":
+        return RedirectResponse("/")
+    return pagina("proveedores.html")
 
 
 @app.get("/conteo")
@@ -605,6 +638,8 @@ async def crear_producto(
     if existe:
         extra = " (está desactivado; puedes reactivarlo)" if not existe.activo else ""
         raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {existe.nombre}{extra}")
+    if "proveedor_id" in datos.model_fields_set:
+        limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
     producto = Producto(**limpio)
     db.add(producto)
     db.commit()
@@ -627,6 +662,8 @@ async def editar_producto(
         Producto.codigo == limpio["codigo"], Producto.id != producto_id))
     if otro:
         raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {otro.nombre}")
+    if "proveedor_id" in datos.model_fields_set:
+        limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
     for campo, valor in limpio.items():
         setattr(producto, campo, valor)
     db.commit()
@@ -669,6 +706,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "stock_minimo": p.stock_minimo,
             "estado": estado,
             "activo": p.activo,
+            "proveedor_id": p.proveedor_id,
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
@@ -696,6 +734,10 @@ async def registrar_movimiento(
     if stock_actual + datos.cantidad < 0:
         raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
 
+    proveedor_id = None
+    if motivo == "compra" and datos.cantidad > 0:
+        proveedor_id = (proveedor_valido(db, datos.proveedor_id) if "proveedor_id" in datos.model_fields_set
+                        else producto.proveedor_id)
     costo = producto.costo
     if datos.costo_unitario is not None and datos.cantidad > 0 and es_admin(usuario):
         costo = datos.costo_unitario
@@ -705,6 +747,7 @@ async def registrar_movimiento(
         producto_id=producto_id, cantidad=datos.cantidad,
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
         costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
+        proveedor_id=proveedor_id,
     ))
     db.commit()
 
@@ -884,8 +927,9 @@ def listar_movimientos(
         raise HTTPException(400, "La fecha inicial no puede ser posterior a la final")
     limite = max(1, min(limite, 5000))
     consulta = (
-        select(Movimiento, Producto)
+        select(Movimiento, Producto, Proveedor.nombre)
         .join(Producto, Producto.id == Movimiento.producto_id)
+        .outerjoin(Proveedor, Proveedor.id == Movimiento.proveedor_id)
         .order_by(Movimiento.fecha.desc(), Movimiento.id.desc())
     )
     if desde:
@@ -907,6 +951,7 @@ def listar_movimientos(
             "cantidad": m.cantidad,
             "unidad": p.unidad,
             "motivo": m.motivo,
+            "proveedor": proveedor,
             "usuario": m.usuario,
             "stock_producto": stocks.get(p.id, 0),
             "anulado": m.anulado,
@@ -917,8 +962,135 @@ def listar_movimientos(
             **({"valor": round(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
                 "precio_unitario": m.precio_unitario} if es_admin(usuario) else {}),
         }
-        for m, p in filas
+        for m, p, proveedor in filas
     ]}
+
+
+# ---------- Proveedores ----------
+def limpiar_proveedor(datos: ProveedorNuevo) -> dict:
+    limpio = {campo: getattr(datos, campo).strip() for campo in ("nombre", "ruc", "telefono", "contacto", "notas")}
+    if not limpio["nombre"]:
+        raise HTTPException(400, "El nombre del proveedor es obligatorio")
+    if limpio["ruc"] and not (limpio["ruc"].isdigit() and len(limpio["ruc"]) == 11):
+        raise HTTPException(400, "El RUC debe tener 11 números")
+    return limpio
+
+
+def nombre_libre(db: Session, nombre: str, excepto: int | None = None):
+    otro = db.scalar(select(Proveedor).where(func.lower(Proveedor.nombre) == nombre.lower(),
+                                             Proveedor.id != (excepto or 0)))
+    if otro:
+        raise HTTPException(400, f"Ya existe un proveedor llamado {otro.nombre}"
+                                 + (" (está desactivado)" if not otro.activo else ""))
+
+
+def datos_proveedor(p: Proveedor) -> dict:
+    return {"id": p.id, "nombre": p.nombre, "ruc": p.ruc, "telefono": p.telefono,
+            "contacto": p.contacto, "notas": p.notas, "activo": p.activo}
+
+
+@app.get("/proveedores")
+def listar_proveedores(
+    dias: int = 30, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual),
+):
+    """Todos ven la lista (para elegir en una compra); el admin además ve lo comprado en el período."""
+    proveedores = db.scalars(select(Proveedor).order_by(Proveedor.nombre)).all()
+    if not es_admin(usuario):
+        return [{"id": p.id, "nombre": p.nombre, "activo": p.activo} for p in proveedores]
+    desde = datetime.combine(datetime.now().date() - timedelta(days=max(1, min(dias, 365)) - 1), time.min)
+    costo = func.coalesce(Movimiento.costo_unitario, Producto.costo)
+    totales = {
+        pid: (n, total, ultima)
+        for pid, n, total, ultima in db.execute(
+            select(Movimiento.proveedor_id, func.count(Movimiento.id),
+                   func.coalesce(func.sum(Movimiento.cantidad * costo), 0), func.max(Movimiento.fecha))
+            .join(Producto, Producto.id == Movimiento.producto_id)
+            .where(VIGENTE, Movimiento.proveedor_id.is_not(None), Movimiento.fecha >= desde)
+            .group_by(Movimiento.proveedor_id)
+        ).all()
+    }
+    habituales = dict(db.execute(
+        select(Producto.proveedor_id, func.count(Producto.id))
+        .where(Producto.proveedor_id.is_not(None), Producto.activo.is_(True))
+        .group_by(Producto.proveedor_id)
+    ).all())
+    return [
+        {**datos_proveedor(p),
+         "compras": totales.get(p.id, (0, 0, None))[0],
+         "total": round(totales.get(p.id, (0, 0, None))[1], 2),
+         "ultima_compra": totales[p.id][2].strftime("%d/%m/%Y") if p.id in totales else None,
+         "productos": habituales.get(p.id, 0)}
+        for p in proveedores
+    ]
+
+
+@app.post("/proveedores")
+def crear_proveedor(datos: ProveedorNuevo, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    limpio = limpiar_proveedor(datos)
+    nombre_libre(db, limpio["nombre"])
+    proveedor = Proveedor(**limpio)
+    db.add(proveedor)
+    db.commit()
+    return datos_proveedor(proveedor)
+
+
+@app.put("/proveedores/{proveedor_id}")
+def editar_proveedor(
+    proveedor_id: int, datos: ProveedorNuevo, db: Session = Depends(get_db),
+    _: Usuario = Depends(solo_admin),
+):
+    proveedor = db.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(404, "Proveedor no encontrado")
+    limpio = limpiar_proveedor(datos)
+    nombre_libre(db, limpio["nombre"], excepto=proveedor_id)
+    for campo, valor in limpio.items():
+        setattr(proveedor, campo, valor)
+    db.commit()
+    return datos_proveedor(proveedor)
+
+
+@app.post("/proveedores/{proveedor_id}/activo")
+def cambiar_activo_proveedor(
+    proveedor_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
+    _: Usuario = Depends(solo_admin),
+):
+    proveedor = db.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(404, "Proveedor no encontrado")
+    proveedor.activo = datos.activo
+    db.commit()
+    return datos_proveedor(proveedor)
+
+
+@app.get("/proveedores/{proveedor_id}/compras")
+def compras_de_proveedor(
+    proveedor_id: int, dias: int = 30, db: Session = Depends(get_db),
+    _: Usuario = Depends(solo_admin),
+):
+    proveedor = db.get(Proveedor, proveedor_id)
+    if not proveedor:
+        raise HTTPException(404, "Proveedor no encontrado")
+    desde = datetime.combine(datetime.now().date() - timedelta(days=max(1, min(dias, 365)) - 1), time.min)
+    filas = db.execute(
+        select(Movimiento, Producto)
+        .join(Producto, Producto.id == Movimiento.producto_id)
+        .where(Movimiento.proveedor_id == proveedor_id, VIGENTE, Movimiento.fecha >= desde)
+        .order_by(Movimiento.fecha.desc())
+    ).all()
+    compras = [
+        {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "producto": p.nombre, "codigo": p.codigo,
+         "cantidad": m.cantidad, "unidad": p.unidad,
+         "costo_unitario": m.costo_unitario if m.costo_unitario is not None else p.costo,
+         "total": round(m.cantidad * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
+         "usuario": m.usuario}
+        for m, p in filas
+    ]
+    productos = db.scalars(select(Producto).where(Producto.proveedor_id == proveedor_id,
+                                                  Producto.activo.is_(True)).order_by(Producto.nombre)).all()
+    return {**datos_proveedor(proveedor), "compras": compras,
+            "total": round(sum(c["total"] for c in compras), 2),
+            "productos": [{"codigo": p.codigo, "nombre": p.nombre} for p in productos]}
 
 
 # ---------- Reportes ----------

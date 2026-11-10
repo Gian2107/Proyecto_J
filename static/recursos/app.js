@@ -63,6 +63,7 @@ const ICONOS = {
   inventario: '<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>',
   historial: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   reportes: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5"/><path d="M12 18h.01"/>',
+  proveedores: '<path d="M2 7h11v9H2z"/><path d="M13 10h4l3 3v3h-7"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="16.5" cy="17.5" r="1.8"/>',
   usuarios: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7"/><path d="M18 14.7c1.8.8 3 2.6 3.5 5.3"/>',
   buscar: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
 };
@@ -89,7 +90,10 @@ async function montarMarco(actual) {
     { id: "historial", url: "/historial", texto: "Historial" },
     { id: "reportes", url: "/reportes", texto: "Stock bajo" },
   ];
-  if (yo.rol === "admin") enlaces.push({ id: "usuarios", url: "/admin", texto: "Usuarios" });
+  if (yo.rol === "admin") enlaces.push(
+    { id: "proveedores", url: "/compras", texto: "Proveedores" },
+    { id: "usuarios", url: "/admin", texto: "Usuarios" },
+  );
 
   const enlace = (e, conIcono) => `
     <a href="${e.url}" class="${e.id === actual ? "activo" : ""}"

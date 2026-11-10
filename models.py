@@ -4,6 +4,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
 
 
+class Proveedor(Base):
+    __tablename__ = "proveedores"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120), unique=True)
+    ruc: Mapped[str] = mapped_column(String(20), default="")
+    telefono: Mapped[str] = mapped_column(String(40), default="")
+    contacto: Mapped[str] = mapped_column(String(100), default="")
+    notas: Mapped[str] = mapped_column(String(300), default="")
+    activo: Mapped[bool] = mapped_column(default=True)
+
+
 class Producto(Base):
     __tablename__ = "productos"
 
@@ -17,6 +29,7 @@ class Producto(Base):
     activo: Mapped[bool] = mapped_column(default=True)
     costo: Mapped[float] = mapped_column(default=0)   # costo por unidad (el de la última compra)
     precio: Mapped[float] = mapped_column(default=0)  # precio de venta por unidad
+    proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # habitual
 
 
 class Movimiento(Base):
@@ -37,6 +50,7 @@ class Movimiento(Base):
     # Costo y precio del momento: si después cambian, el valor de este movimiento no cambia
     costo_unitario: Mapped[float | None] = mapped_column(default=None)
     precio_unitario: Mapped[float | None] = mapped_column(default=None)
+    proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # en compras
 
 
 class Usuario(Base):

@@ -122,6 +122,10 @@
         <legend>Motivo</legend>
         <div class="chips" id="mov-motivos"></div>
       </fieldset>
+      <label class="campo" id="mov-proveedor-caja" hidden>
+        <span>Proveedor</span>
+        <select id="mov-proveedor"></select>
+      </label>
       <label class="campo" id="mov-costo-caja" hidden>
         <span>Costo por unidad de esta compra (S/)</span>
         <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
@@ -178,6 +182,7 @@
         <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
         <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Si se vende"></label>
       </div>
+      <label class="campo"><span>Proveedor habitual</span><select id="n-proveedor"></select></label>
       <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
@@ -198,6 +203,18 @@
     let filtro = "todos";
     let mov = null; // { producto, tipo }
     let esAdmin = false;
+    let proveedores = [];
+
+    async function cargarProveedores() {
+      proveedores = (await (await api("/proveedores")).json()).filter(p => p.activo);
+    }
+
+    // Opciones del selector, con el proveedor indicado ya elegido
+    function llenarProveedores(select, elegido) {
+      select.innerHTML = '<option value="">Sin proveedor</option>' +
+        proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join("");
+      select.value = proveedores.some(p => p.id === elegido) ? elegido : "";
+    }
     let editando = null; // producto que se está editando, o null si es nuevo
     const LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
 
@@ -311,6 +328,7 @@
       ok.className = "btn " + (tipo === "entrada" ? "btn-entrada" : "btn-salida");
       document.getElementById("mov-error").textContent = "";
       document.getElementById("mov-costo").value = producto.costo || "";
+      llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
       cant.value = 1;
       prever();
       dlgMov.showModal();
@@ -338,6 +356,9 @@
       document.querySelector('input[name="motivo"]:checked')?.value === "compra";
 
     function preverCompra() {
+      // El proveedor lo elige cualquiera que registre una compra; el costo, solo el administrador
+      document.getElementById("mov-proveedor-caja").hidden = !(mov?.tipo === "entrada" &&
+        document.querySelector('input[name="motivo"]:checked')?.value === "compra" && proveedores.length);
       const visible = esCompra();
       document.getElementById("mov-costo-caja").hidden = !visible;
       const total = document.getElementById("mov-total");
@@ -368,6 +389,10 @@
       const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo };
       const costo = parseFloat(document.getElementById("mov-costo").value);
       if (esCompra() && !isNaN(costo)) datosMov.costo_unitario = costo;
+      if (!document.getElementById("mov-proveedor-caja").hidden) {
+        const pv = document.getElementById("mov-proveedor").value;
+        datosMov.proveedor_id = pv ? Number(pv) : null;
+      }
       const r = await enviar(`/productos/${producto.id}/movimientos`, datosMov);
       ok.disabled = false;
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
@@ -489,6 +514,7 @@
     function abrirProducto(producto) {
       editando = producto;
       formNuevo.reset();
+      llenarProveedores(campo("n-proveedor"), producto?.proveedor_id);
       campo("n-error").textContent = "";
       campo("n-titulo").textContent = producto ? "Editar producto" : "Nuevo producto";
       campo("n-sub").hidden = !producto;
@@ -501,6 +527,7 @@
         campo("n-unidad").value = producto.unidad;
         campo("n-minimo").value = producto.stock_minimo;
         campo("n-costo").value = producto.costo || "";
+        campo("n-proveedor").value = producto.proveedor_id ?? "";
         campo("n-precio").value = producto.precio || "";
       }
       preverMinimo();
@@ -542,6 +569,7 @@
         stock_minimo: parseFloat(campo("n-minimo").value) || 0,
         costo: parseFloat(campo("n-costo").value) || 0,
         precio: parseFloat(campo("n-precio").value) || 0,
+        proveedor_id: campo("n-proveedor").value ? Number(campo("n-proveedor").value) : null,
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }
@@ -571,6 +599,7 @@
 
     montarMarco("inventario").then(yo => {
       esAdmin = yo.rol === "admin";
+      cargarProveedores();
       if (esAdmin) {
         document.getElementById("btn-nuevo").hidden = false;
         document.getElementById("btn-conteo").hidden = false;

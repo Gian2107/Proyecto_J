@@ -27,6 +27,7 @@ COLUMNAS_NUEVAS = {
         "activo": "BOOLEAN NOT NULL DEFAULT 1",
         "costo": "FLOAT NOT NULL DEFAULT 0",
         "precio": "FLOAT NOT NULL DEFAULT 0",
+        "proveedor_id": "INTEGER",
     },
     "movimientos": {
         "usuario_id": "INTEGER",
@@ -36,6 +37,7 @@ COLUMNAS_NUEVAS = {
         "anulado_fecha": "DATETIME",
         "costo_unitario": "FLOAT",
         "precio_unitario": "FLOAT",
+        "proveedor_id": "INTEGER",
     },
 }
 

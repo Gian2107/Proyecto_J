@@ -69,7 +69,7 @@ a { color: var(--marca); }
   -webkit-backdrop-filter: var(--vidrio-blur); backdrop-filter: var(--vidrio-blur);
 }
 .barra-sup-in {
-  max-width: 1280px; margin: auto; padding: 0 20px; height: 62px;
+  max-width: 1440px; margin: auto; padding: 0 20px; height: 62px;
   display: flex; align-items: center; gap: 24px;
 }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--tinta); }
@@ -360,7 +360,7 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
 .ver-tabla th { color: var(--tinta-suave); font-weight: 600; }
 
 /* Pantallas medianas: solo el logo, para que el menú quepa en una línea */
-@media (min-width: 761px) and (max-width: 1260px) {
+@media (min-width: 761px) and (max-width: 1360px) {
   .logo-texto { display: none; }
 }
 
