@@ -5,6 +5,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
 
 const num = n => Number(n).toLocaleString("es", { maximumFractionDigits: 2 });
 
+// Montos en soles: S/ 1,234.50
+const soles = n => "S/ " + Number(n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 // Todas las llamadas pasan por aquí: si la sesión venció, vuelve al login
 async function api(url, opciones) {
   const r = await fetch(url, opciones);

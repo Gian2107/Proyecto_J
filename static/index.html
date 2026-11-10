@@ -12,7 +12,12 @@
     .p-linea { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .p-stock { display: flex; flex-direction: column; gap: 6px; }
     .p-stock .p-linea { justify-content: space-between; }
-    .p-min { font-size: 13px; color: var(--tinta-suave); }
+    .p-min { font-size: 13px; color: var(--tinta-suave); display: flex; justify-content: space-between; gap: 8px; }
+    .p-valor { color: var(--tinta); font-weight: 500; }
+    .valor-total { margin: 4px 0 0; font-size: 15px; color: var(--tinta-suave); }
+    .valor-total strong { color: var(--tinta); font-weight: 600; }
+    .total-compra { font-size: 14px; color: var(--tinta-suave); margin: -6px 0 0; }
+    .total-compra strong { color: var(--tinta); }
     .p-nombre-btn {
       background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left;
       cursor: pointer; text-decoration: underline; text-decoration-color: transparent;
@@ -70,6 +75,7 @@
       <div>
         <h1>Inventario</h1>
         <p id="resumen-texto">Cargando productos</p>
+        <p class="valor-total" id="valor-total" hidden></p>
       </div>
       <div class="chips">
         <a id="btn-conteo" class="btn btn-sec" href="/conteo" hidden>Conteo físico</a>
@@ -116,6 +122,11 @@
         <legend>Motivo</legend>
         <div class="chips" id="mov-motivos"></div>
       </fieldset>
+      <label class="campo" id="mov-costo-caja" hidden>
+        <span>Costo por unidad de esta compra (S/)</span>
+        <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
+      </label>
+      <p class="total-compra" id="mov-total" hidden></p>
       <div class="prevista" id="mov-prevista"></div>
       <p class="error-form" id="mov-error"></p>
       <div class="hoja-acciones">
@@ -163,6 +174,10 @@
         <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro" maxlength="20"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
       </div>
+      <div class="rejilla-2">
+        <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+        <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Si se vende"></label>
+      </div>
       <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
@@ -202,6 +217,13 @@
       document.querySelector('[data-cuenta="bajo"]').textContent = bajos;
       document.querySelector('[data-cuenta="agotado"]').textContent = agotados;
       document.querySelector('[data-cuenta="desactivados"]').textContent = inactivos.length;
+      if (esAdmin) {
+        const total = activos.reduce((s, p) => s + (p.valor || 0), 0);
+        const sinCosto = activos.filter(p => !p.costo).length;
+        document.getElementById("valor-total").innerHTML = `Valor del inventario: <strong>${soles(total)}</strong>` +
+          (sinCosto ? ` <span class="tenue">(${sinCosto} sin costo registrado)</span>` : "");
+        document.getElementById("valor-total").hidden = false;
+      }
       document.getElementById("chip-desactivados").hidden = !esAdmin || (!inactivos.length && filtro !== "desactivados");
       document.getElementById("resumen-texto").textContent =
         (activos.length === 1 ? "1 producto activo" : `${activos.length} productos activos`) +
@@ -253,7 +275,8 @@
                 : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
             </div>
             <div class="nivel" role="img" aria-label="Nivel de stock"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
-            <span class="p-min">Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>
+            <span class="p-min"><span>Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>${
+              esAdmin && p.activo ? `<span class="p-valor" title="Valor del stock a ${soles(p.costo)} por ${esc(p.unidad)}">${soles(p.valor)}</span>` : ""}</span>
           </div>
           <div class="p-acciones">${p.activo ? `
             <button class="btn btn-entrada" onclick="abrirMov(${p.id}, 'entrada')">+ Entrada</button>
@@ -287,6 +310,7 @@
       ok.textContent = tipo === "entrada" ? "Registrar entrada" : "Registrar salida";
       ok.className = "btn " + (tipo === "entrada" ? "btn-entrada" : "btn-salida");
       document.getElementById("mov-error").textContent = "";
+      document.getElementById("mov-costo").value = producto.costo || "";
       cant.value = 1;
       prever();
       dlgMov.showModal();
@@ -306,7 +330,27 @@
       caja.className = "prevista " + clase;
       caja.innerHTML = `<span>Quedarán</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${u}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
       document.getElementById("mov-ok").disabled = c <= 0 || queda < 0;
+      preverCompra();
     }
+
+    // Solo el administrador, en una compra: cuánto costó y el total de la compra
+    const esCompra = () => esAdmin && mov?.tipo === "entrada" &&
+      document.querySelector('input[name="motivo"]:checked')?.value === "compra";
+
+    function preverCompra() {
+      const visible = esCompra();
+      document.getElementById("mov-costo-caja").hidden = !visible;
+      const total = document.getElementById("mov-total");
+      const costo = parseFloat(document.getElementById("mov-costo").value);
+      total.hidden = !visible;
+      if (!visible) return;
+      const c = parseFloat(cant.value) || 0;
+      total.innerHTML = isNaN(costo)
+        ? "Sin costo: se usará el costo actual del producto."
+        : `Total de la compra: <strong>${soles(c * costo)}</strong>. Este pasará a ser el costo del producto.`;
+    }
+    document.getElementById("form-mov").addEventListener("change", preverCompra);
+    document.getElementById("mov-costo").addEventListener("input", preverCompra);
 
     cant.addEventListener("input", prever);
     document.querySelectorAll("[data-paso]").forEach(b => b.addEventListener("click", () => {
@@ -321,8 +365,10 @@
       const motivo = document.querySelector('input[name="motivo"]:checked').value;
       const ok = document.getElementById("mov-ok");
       ok.disabled = true;
-      const r = await enviar(`/productos/${producto.id}/movimientos`,
-        { cantidad: tipo === "entrada" ? c : -c, motivo });
+      const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo };
+      const costo = parseFloat(document.getElementById("mov-costo").value);
+      if (esCompra() && !isNaN(costo)) datosMov.costo_unitario = costo;
+      const r = await enviar(`/productos/${producto.id}/movimientos`, datosMov);
       ok.disabled = false;
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
       dlgMov.close();
@@ -356,6 +402,10 @@
         <div class="ficha-datos">
           <div><span class="etq">Stock actual</span><span class="cifra">${num(d.stock)}</span><span class="unidad">${u}</span></div>
           <div><span class="etq">Mínimo</span><span class="cifra" style="font-size:28px">${num(d.stock_minimo)}</span><span class="unidad">${u}</span></div>
+          ${esAdmin ? `
+          <div><span class="etq">Costo por ${u}</span><span class="cifra" style="font-size:28px">${soles(d.costo)}</span></div>
+          ${d.precio ? `<div><span class="etq">Precio de venta</span><span class="cifra" style="font-size:28px">${soles(d.precio)}</span></div>` : ""}
+          <div><span class="etq">Valor en stock</span><span class="cifra" style="font-size:28px">${soles(d.valor)}</span></div>` : ""}
         </div>
         <section>
           <div class="tarjeta-graf-cab" style="margin-bottom:6px">
@@ -450,6 +500,8 @@
         campo("n-tipo").value = producto.tipo;
         campo("n-unidad").value = producto.unidad;
         campo("n-minimo").value = producto.stock_minimo;
+        campo("n-costo").value = producto.costo || "";
+        campo("n-precio").value = producto.precio || "";
       }
       preverMinimo();
       dlgNuevo.showModal();
@@ -488,7 +540,10 @@
         tipo: campo("n-tipo").value,
         unidad: campo("n-unidad").value.trim() || "unidad",
         stock_minimo: parseFloat(campo("n-minimo").value) || 0,
+        costo: parseFloat(campo("n-costo").value) || 0,
+        precio: parseFloat(campo("n-precio").value) || 0,
       };
+      if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }
       const ok = campo("n-ok");
       ok.disabled = true;

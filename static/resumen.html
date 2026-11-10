@@ -19,6 +19,9 @@
     a.cifra-caja:hover { border-color: var(--tinta-suave); }
     .cifra-caja.alerta { background: var(--alerta-claro); border-color: var(--alerta-borde); }
     .cifra-caja.alerta .cifra { color: var(--alerta-texto); }
+    .cifras.dinero .cifra { font-size: 30px; }
+    .cifras.dinero .cifra-caja.principal .cifra { font-size: 40px; }
+    .cifras.dinero .det a { color: var(--alerta-texto); }
 
     .dos-col { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; align-items: start; }
     .activos { display: flex; flex-direction: column; gap: 14px; margin-top: 6px; }
@@ -70,6 +73,22 @@
         <span class="cifra" id="k-reponer">–</span>
         <span class="det" id="k-reponer-det"></span>
       </a>
+    </div>
+
+    <div class="cifras dinero" id="dinero" hidden>
+      <div class="cifra-caja principal">
+        <span class="etq">Valor del inventario</span>
+        <span class="cifra" id="d-valor">–</span>
+        <span class="det" id="d-valor-det">Lo que costó todo lo que hay en el almacén</span>
+      </div>
+      <div class="cifra-caja">
+        <span class="etq" id="d-compras-etq">Compras</span>
+        <span class="cifra" id="d-compras">–</span>
+      </div>
+      <div class="cifra-caja">
+        <span class="etq" id="d-ventas-etq">Ventas</span>
+        <span class="cifra" id="d-ventas">–</span>
+      </div>
     </div>
 
     <div class="dos-col">
@@ -133,6 +152,19 @@
         ? `de ${plural(r.total_productos, "producto", "productos")}. Ver cuáles`
         : `Los ${r.total_productos} productos están sobre el mínimo`;
       document.getElementById("k-reponer-caja").classList.toggle("alerta", r.reponer > 0);
+
+      if (r.dinero) {
+        const d = r.dinero;
+        document.getElementById("dinero").hidden = false;
+        document.getElementById("d-valor").textContent = soles(d.valor_inventario);
+        document.getElementById("d-valor-det").innerHTML = d.productos_sin_costo
+          ? `<a href="/">${d.productos_sin_costo} ${d.productos_sin_costo === 1 ? "producto no tiene" : "productos no tienen"} costo registrado</a>`
+          : "Lo que costó todo lo que hay en el almacén";
+        document.getElementById("d-compras-etq").textContent = `Compras de los últimos ${dias} días`;
+        document.getElementById("d-compras").textContent = soles(d.compras);
+        document.getElementById("d-ventas-etq").textContent = `Ventas de los últimos ${dias} días`;
+        document.getElementById("d-ventas").textContent = soles(d.ventas);
+      }
 
       graficoMovimientos(document.getElementById("graf-dias"), r.por_dia);
       document.getElementById("tabla-dias").innerHTML = r.por_dia.slice().reverse().map(d =>

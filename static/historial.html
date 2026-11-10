@@ -13,6 +13,7 @@
     .m-cant.mas { color: var(--entrada); }
     .m-cant.menos { color: var(--salida); }
     .m-cant .unidad { font-family: var(--fuente); font-weight: 400; }
+    .m-valor { display: block; font-family: var(--fuente); font-size: 13px; font-weight: 400; color: var(--tinta-suave); }
     .m-motivo::first-letter { text-transform: uppercase; }
     .m-usuario { font-size: 14px; color: var(--tinta-suave); }
     .m-acc { display: flex; justify-content: flex-end; }
@@ -241,7 +242,8 @@
             <span class="m-usuario">${esc(m.usuario)}</span>
           </div>
           <div class="m-prod"><span class="m-nombre">${esc(m.producto)}</span> <span class="codigo">${esc(m.codigo)}</span></div>
-          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.unidad)}</span></span>
+          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.unidad)}</span>${
+            m.valor ? `<span class="m-valor">${soles(m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : m.valor)}</span>` : ""}</span>
           <span class="m-motivo">${esc(m.motivo)}</span>
           <span class="m-acc">${m.puede_anular
             ? `<button class="btn btn-sec btn-anular" onclick="abrirAnular(${m.id})">Anular</button>` : ""}</span>

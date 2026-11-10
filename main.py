@@ -194,6 +194,7 @@ async def websocket_endpoint(ws: WebSocket):
 # ---------- Modelos de datos que recibe la API ----------
 # Límites razonables para cantidades: evitan números absurdos, infinitos o "NaN"
 MAX_CANTIDAD = 1_000_000
+MAX_PRECIO = 10_000_000
 
 
 class Credenciales(BaseModel):
@@ -256,6 +257,9 @@ class ProductoNuevo(BaseModel):
     tipo: str = "insumo"
     unidad: str = Field("unidad", max_length=20)
     stock_minimo: float = Field(0, allow_inf_nan=False, le=MAX_CANTIDAD)
+    # None = no se envió: al crear vale 0, al editar se conserva el valor anterior
+    costo: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
+    precio: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
 
 
 TIPOS_PRODUCTO = ("insumo", "terminado")
@@ -276,12 +280,20 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
         raise HTTPException(400, "El tipo debe ser insumo o producto terminado")
     if limpio["stock_minimo"] < 0:
         raise HTTPException(400, "El stock mínimo no puede ser negativo")
+    for campo, nombre in (("costo", "El costo"), ("precio", "El precio")):
+        valor = getattr(datos, campo)
+        if valor is not None:
+            if valor < 0:
+                raise HTTPException(400, f"{nombre} no puede ser negativo")
+            limpio[campo] = round(valor, 4)
     return limpio
 
 
 class MovimientoNuevo(BaseModel):
     cantidad: float = Field(allow_inf_nan=False, ge=-MAX_CANTIDAD, le=MAX_CANTIDAD)
     motivo: str = Field(max_length=100)
+    # Solo para entradas registradas por un administrador: cuánto costó cada unidad
+    costo_unitario: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_PRECIO)
 
 
 class Anulacion(BaseModel):
@@ -346,6 +358,16 @@ def consulta_stock():
         select(Producto, stock.label("stock"), totales.c.ultimo, estado.label("estado"))
         .outerjoin(totales, totales.c.producto_id == Producto.id)
     ), stock, estado
+
+
+def es_admin(usuario: Usuario) -> bool:
+    return usuario.rol == "admin"
+
+
+def montos(producto: Producto, stock: float) -> dict:
+    """Costo, precio y valor del stock de un producto (solo se muestran al administrador)."""
+    return {"costo": producto.costo, "precio": producto.precio,
+            "valor": round(max(stock, 0) * producto.costo, 2)}
 
 
 def estado_stock(stock: float, minimo: float) -> str:
@@ -633,10 +655,11 @@ async def cambiar_activo(
 
 
 @app.get("/productos")
-def listar_productos(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
     consulta, _stock, _estado = consulta_stock()
     return [
         {
+            **(montos(p, stock) if es_admin(usuario) else {}),
             "id": p.id,
             "codigo": p.codigo,
             "nombre": p.nombre,
@@ -673,9 +696,15 @@ async def registrar_movimiento(
     if stock_actual + datos.cantidad < 0:
         raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
 
+    costo = producto.costo
+    if datos.costo_unitario is not None and datos.cantidad > 0 and es_admin(usuario):
+        costo = datos.costo_unitario
+        if motivo == "compra":
+            producto.costo = costo   # el costo del producto pasa a ser el de la última compra
     db.add(Movimiento(
         producto_id=producto_id, cantidad=datos.cantidad,
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
+        costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
     ))
     db.commit()
 
@@ -796,6 +825,7 @@ async def aplicar_conteo(
         db.add(Movimiento(
             producto_id=l.producto_id, cantidad=diferencia, motivo=motivo,
             usuario=usuario.nombre, usuario_id=usuario.id,
+            costo_unitario=productos[l.producto_id].costo,
         ))
         ajustes.append((productos[l.producto_id], actuales[l.producto_id], l.contado, diferencia))
     db.commit()
@@ -813,7 +843,7 @@ async def aplicar_conteo(
 @app.get("/productos/{producto_id}/detalle")
 def detalle_producto(
     producto_id: int, db: Session = Depends(get_db),
-    _: Usuario = Depends(usuario_actual),
+    usuario: Usuario = Depends(usuario_actual),
 ):
     producto = db.get(Producto, producto_id)
     if not producto:
@@ -834,6 +864,7 @@ def detalle_producto(
         "stock": stock, "stock_minimo": producto.stock_minimo,
         "estado": estado_stock(stock, producto.stock_minimo),
         "activo": producto.activo,
+        **(montos(producto, stock) if es_admin(usuario) else {}),
         "serie": serie[-200:],
         "ultimos": [
             {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
@@ -883,6 +914,8 @@ def listar_movimientos(
             "anulado_motivo": m.anulado_motivo,
             "anulado_fecha": m.anulado_fecha.strftime("%d/%m/%Y %H:%M") if m.anulado_fecha else None,
             "puede_anular": puede_anular(m, usuario),
+            **({"valor": round(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
+                "precio_unitario": m.precio_unitario} if es_admin(usuario) else {}),
         }
         for m, p in filas
     ]}
@@ -892,7 +925,7 @@ def listar_movimientos(
 @app.get("/reportes/stock-bajo")
 def reporte_stock_bajo(
     tipo: str | None = None, db: Session = Depends(get_db),
-    _: Usuario = Depends(usuario_actual),
+    usuario: Usuario = Depends(usuario_actual),
 ):
     consulta, stock, estado = consulta_stock()
     consulta = consulta.where(estado != "ok", Producto.activo.is_(True))
@@ -917,20 +950,25 @@ def reporte_stock_bajo(
             "faltante": max(p.stock_minimo - stock_p, 0),
             "estado": estado_p,
             "ultimo_movimiento": ultimo.strftime("%d/%m/%Y %H:%M") if ultimo else None,
+            **({"costo": p.costo, "costo_reponer": round(max(p.stock_minimo - stock_p, 0) * p.costo, 2)}
+               if es_admin(usuario) else {}),
         }
         for p, stock_p, ultimo, estado_p in filas
     ]
-    return {
+    respuesta = {
         "agotados": sum(1 for x in productos if x["estado"] == "agotado"),
         "bajos": sum(1 for x in productos if x["estado"] == "bajo"),
         "productos": productos,
     }
+    if es_admin(usuario):
+        respuesta["costo_reponer"] = round(sum(x["costo_reponer"] for x in productos), 2)
+    return respuesta
 
 
 @app.get("/reportes/resumen")
 def reporte_resumen(
     dias: int = 14, db: Session = Depends(get_db),
-    _: Usuario = Depends(usuario_actual),
+    usuario: Usuario = Depends(usuario_actual),
 ):
     dias = max(1, min(dias, 90))
     hoy = datetime.now().date()
@@ -971,7 +1009,7 @@ def reporte_resumen(
     )
     total_productos = db.scalar(select(func.count(Producto.id)).where(Producto.activo.is_(True)))
     ultimos_7 = por_dia[-7:]
-    return {
+    respuesta = {
         "por_dia": por_dia,
         "hoy": {"entradas": por_dia[-1]["entradas"], "salidas": por_dia[-1]["salidas"]},
         "semana": {"entradas": sum(d["entradas"] for d in ultimos_7),
@@ -983,3 +1021,25 @@ def reporte_resumen(
             for c, n, total, e, s_ in activos
         ],
     }
+    if es_admin(usuario):
+        respuesta["dinero"] = resumen_dinero(db, desde)
+    return respuesta
+
+
+def resumen_dinero(db: Session, desde) -> dict:
+    """Valor del inventario y montos de compras y ventas desde una fecha (solo administrador)."""
+    consulta, stock, _estado = consulta_stock()
+    valor = sum(max(s, 0) * p.costo for p, s, _u, _e in db.execute(consulta.where(Producto.activo.is_(True))).all())
+    sin_costo = db.scalar(select(func.count(Producto.id)).where(Producto.activo.is_(True), Producto.costo <= 0))
+    inicio = datetime.combine(desde, time.min)
+    # Los movimientos antiguos no guardaban costo/precio: se usa el actual del producto
+    costo = func.coalesce(Movimiento.costo_unitario, Producto.costo)
+    precio = func.coalesce(Movimiento.precio_unitario, Producto.precio)
+    base = select().select_from(Movimiento).join(Producto, Producto.id == Movimiento.producto_id) \
+        .where(VIGENTE, Movimiento.fecha >= inicio)
+    compras = db.scalar(base.add_columns(func.coalesce(func.sum(Movimiento.cantidad * costo), 0))
+                        .where(Movimiento.motivo == "compra", Movimiento.cantidad > 0))
+    ventas = db.scalar(base.add_columns(func.coalesce(func.sum(-Movimiento.cantidad * precio), 0))
+                       .where(Movimiento.motivo == "venta", Movimiento.cantidad < 0))
+    return {"valor_inventario": round(valor, 2), "compras": round(compras, 2),
+            "ventas": round(ventas, 2), "productos_sin_costo": sin_costo}

@@ -15,6 +15,8 @@ class Producto(Base):
     stock_minimo: Mapped[float] = mapped_column(default=0)
     # Un producto desactivado no se muestra ni recibe movimientos, pero conserva su historial
     activo: Mapped[bool] = mapped_column(default=True)
+    costo: Mapped[float] = mapped_column(default=0)   # costo por unidad (el de la última compra)
+    precio: Mapped[float] = mapped_column(default=0)  # precio de venta por unidad
 
 
 class Movimiento(Base):
@@ -32,6 +34,9 @@ class Movimiento(Base):
     anulado_por: Mapped[str | None] = mapped_column(String(100), default=None)
     anulado_motivo: Mapped[str | None] = mapped_column(String(200), default=None)
     anulado_fecha: Mapped[datetime | None] = mapped_column(default=None)
+    # Costo y precio del momento: si después cambian, el valor de este movimiento no cambia
+    costo_unitario: Mapped[float | None] = mapped_column(default=None)
+    precio_unitario: Mapped[float | None] = mapped_column(default=None)
 
 
 class Usuario(Base):

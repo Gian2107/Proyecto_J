@@ -25,6 +25,8 @@ class Base(DeclarativeBase):
 COLUMNAS_NUEVAS = {
     "productos": {
         "activo": "BOOLEAN NOT NULL DEFAULT 1",
+        "costo": "FLOAT NOT NULL DEFAULT 0",
+        "precio": "FLOAT NOT NULL DEFAULT 0",
     },
     "movimientos": {
         "usuario_id": "INTEGER",
@@ -32,6 +34,8 @@ COLUMNAS_NUEVAS = {
         "anulado_por": "VARCHAR(100)",
         "anulado_motivo": "VARCHAR(200)",
         "anulado_fecha": "DATETIME",
+        "costo_unitario": "FLOAT",
+        "precio_unitario": "FLOAT",
     },
 }
 

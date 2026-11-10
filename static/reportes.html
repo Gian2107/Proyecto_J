@@ -18,6 +18,10 @@
     .r-etq { display: none; font-size: 13px; color: var(--tinta-suave); }
     @media (min-width: 761px) { .r-pre { display: none; } }
     .resumen-item p { margin: 2px 0 0; color: var(--tinta-suave); }
+    .resumen.con-dinero { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .resumen-item.dinero .cifra { font-size: 32px; }
+    .r-costo { display: block; font-size: 13px; color: var(--tinta-suave); margin-top: 2px; }
+    @media (max-width: 760px) { .resumen.con-dinero { grid-template-columns: 1fr 1fr; } .resumen-item.dinero { grid-column: 1 / -1; } }
 
     @media (max-width: 760px) {
       .rep-fila {
@@ -44,6 +48,7 @@
     <div class="resumen">
       <div class="resumen-item agotado"><span class="cifra" id="n-agotados">–</span><p>Agotados</p></div>
       <div class="resumen-item bajo"><span class="cifra" id="n-bajos">–</span><p>Bajo el mínimo</p></div>
+      <div class="resumen-item dinero" id="caja-reponer" hidden><span class="cifra" id="n-reponer">–</span><p>Costo de reponer hasta el mínimo</p></div>
     </div>
 
     <div class="filtros">
@@ -80,6 +85,10 @@
       reporte = datos;
       document.getElementById("n-agotados").textContent = reporte.agotados;
       document.getElementById("n-bajos").textContent = reporte.bajos;
+      const conDinero = reporte.costo_reponer !== undefined;
+      document.getElementById("caja-reponer").hidden = !conDinero;
+      document.querySelector(".resumen").classList.toggle("con-dinero", conDinero);
+      if (conDinero) document.getElementById("n-reponer").textContent = soles(reporte.costo_reponer);
       dibujar();
     }
 
@@ -112,6 +121,7 @@
           <div class="r-falta">
             <span class="r-etq">Falta reponer</span>
             <strong>${num(p.faltante)}</strong> <span class="unidad">${esc(p.unidad)}</span>
+            ${p.costo_reponer !== undefined ? `<span class="r-costo">${p.costo ? soles(p.costo_reponer) : "sin costo registrado"}</span>` : ""}
           </div>
           <span class="r-fecha">${p.ultimo_movimiento ? '<span class="r-pre">Último movimiento: </span>' + esc(p.ultimo_movimiento) : "Sin movimientos todavía"}</span>
         </div>`).join("");
