@@ -41,6 +41,29 @@
     .ficha-movs .mas { color: var(--entrada); } .ficha-movs .menos { color: var(--salida); }
     .ficha-movs .quien { margin-left: auto; font-size: 13px; color: var(--tinta-suave); text-align: right; }
     .ficha h3 { font-size: 15px; font-weight: 600; }
+    .receta-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .receta-cab .btn { min-height: 34px; padding: 0 12px; font-size: 14px; }
+    .receta-lista { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--linea); }
+    .receta-lista li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--linea); font-size: 15px; }
+    .receta-lista .cant { margin-left: auto; font-weight: 600; white-space: nowrap; }
+    .receta-lista .falta { color: var(--salida); }
+    .receta-lista .ok { color: var(--entrada); }
+    .receta-pie { font-size: 14px; color: var(--tinta-suave); margin: 8px 0 0; }
+    .receta-pie strong { color: var(--tinta); }
+    .mov-receta { padding: 12px 14px; border-radius: var(--radio-chico); border: 1px solid var(--linea); background: rgba(255, 255, 255, .04); }
+    .mov-receta.falta { border-color: rgba(248, 113, 113, .45); background: var(--salida-claro); }
+    .mov-receta h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: var(--tinta-suave); }
+    .mov-receta .receta-lista { border-top: none; }
+    .mov-receta .receta-lista li { padding: 4px 0; border-bottom: none; font-size: 14px; }
+    .casilla { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; cursor: pointer; }
+    .casilla input { width: 18px; height: 18px; min-height: 0; accent-color: var(--marca-osc); }
+    .ed-lineas { display: flex; flex-direction: column; gap: 8px; }
+    .ed-linea { display: grid; grid-template-columns: minmax(0, 1fr) 110px 44px 36px; gap: 8px; align-items: center; }
+    .ed-linea .unidad { margin: 0; }
+    .ed-quitar { min-height: 36px; border: 1px solid var(--linea); border-radius: 10px; background: none; color: var(--tinta-suave); cursor: pointer; font-size: 18px; }
+    .ed-quitar:hover { color: var(--salida); border-color: var(--salida); }
+    .ed-agregar { align-self: flex-start; }
+    .ed-rinde { display: grid; grid-template-columns: 120px auto; gap: 8px; align-items: center; }
     .p-tipo { padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; font-size: 12px; }
     .p-titulo { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .btn-editar {
@@ -131,6 +154,7 @@
         <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
       </label>
       <p class="total-compra" id="mov-total" hidden></p>
+      <div class="mov-receta" id="mov-receta" hidden></div>
       <div class="prevista" id="mov-prevista"></div>
       <p class="error-form" id="mov-error"></p>
       <div class="hoja-acciones">
@@ -143,6 +167,28 @@
   <!-- Ficha del producto -->
   <dialog id="dlg-ficha" class="hoja ancha">
     <div class="ficha" id="ficha"></div>
+  </dialog>
+
+  <!-- Receta (solo administrador) -->
+  <dialog id="dlg-receta" class="hoja">
+    <form id="form-receta">
+      <h2 id="rc-titulo">Receta</h2>
+      <p class="hoja-sub">Lo que lleva una tanda. Al registrar una producción se descuenta en proporción.</p>
+      <label class="campo"><span>Una tanda rinde</span>
+        <span class="ed-rinde"><input id="rc-rinde" type="number" inputmode="decimal" min="0" step="any" required><span class="tenue" id="rc-unidad"></span></span>
+      </label>
+      <fieldset>
+        <legend>Insumos de una tanda</legend>
+        <div class="ed-lineas" id="rc-lineas"></div>
+      </fieldset>
+      <button type="button" class="btn btn-sec ed-agregar" id="rc-agregar">+ Agregar insumo</button>
+      <p class="receta-pie" id="rc-costo"></p>
+      <p class="error-form" id="rc-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn">Guardar receta</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Desactivar / reactivar (solo administrador) -->
@@ -329,6 +375,8 @@
       document.getElementById("mov-error").textContent = "";
       document.getElementById("mov-costo").value = producto.costo || "";
       llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
+      document.getElementById("mov-receta").innerHTML = "";
+      cargarRecetaMov(producto);
       cant.value = 1;
       prever();
       dlgMov.showModal();
@@ -355,7 +403,44 @@
     const esCompra = () => esAdmin && mov?.tipo === "entrada" &&
       document.querySelector('input[name="motivo"]:checked')?.value === "compra";
 
+    let recetaMov = null;   // receta del producto que se está produciendo
+
+    async function cargarRecetaMov(producto) {
+      recetaMov = null;
+      if (!producto.tiene_receta) return;
+      const r = await (await api(`/productos/${producto.id}/receta`)).json();
+      if (mov?.producto.id === producto.id) { recetaMov = r; preverReceta(); }
+    }
+
+    const esProduccion = () => mov?.tipo === "entrada" &&
+      document.querySelector('input[name="motivo"]:checked')?.value === "producción terminada";
+
+    // Qué insumos se descontarán y si alcanzan
+    function preverReceta() {
+      const caja = document.getElementById("mov-receta");
+      const visible = esProduccion() && recetaMov && recetaMov.insumos.length;
+      caja.hidden = !visible;
+      if (!visible) return;
+      const usar = document.getElementById("usar-receta")?.checked ?? true;
+      const c = parseFloat(cant.value) || 0;
+      const tandas = c / (recetaMov.rinde || 1);
+      const lineas = recetaMov.insumos.map(i => ({ ...i, necesita: i.cantidad * tandas }));
+      const falta = usar && lineas.some(l => l.necesita > l.stock + 1e-9);
+      const costo = recetaMov.costo_unidad !== undefined ? recetaMov.costo_unidad * c : null;
+      caja.className = "mov-receta" + (falta ? " falta" : "");
+      caja.innerHTML = `
+        <h3>${usar ? "Se descontarán de la receta" : "No se descontarán insumos"}</h3>
+        ${usar ? `<ul class="receta-lista">${lineas.map(l => `
+          <li><span>${esc(l.nombre)}</span><span class="cant ${l.necesita > l.stock + 1e-9 ? "falta" : "ok"}">${num(l.necesita)} ${esc(l.unidad)}
+            <span class="tenue" style="font-weight:400">(hay ${num(l.stock)})</span></span></li>`).join("")}</ul>
+          ${falta ? '<p class="receta-pie" style="color:var(--salida)">No alcanza: registra primero la compra de lo que falta.</p>' : ""}
+          ${costo !== null && costo > 0 ? `<p class="receta-pie">Costo de esta producción: <strong>${soles(costo)}</strong></p>` : ""}` : ""}
+        <label class="casilla"><input type="checkbox" id="usar-receta" ${usar ? "checked" : ""}> Descontar los insumos de la receta</label>`;
+      document.getElementById("mov-ok").disabled = falta || c <= 0;
+    }
+
     function preverCompra() {
+      preverReceta();
       // El proveedor lo elige cualquiera que registre una compra; el costo, solo el administrador
       document.getElementById("mov-proveedor-caja").hidden = !(mov?.tipo === "entrada" &&
         document.querySelector('input[name="motivo"]:checked')?.value === "compra" && proveedores.length);
@@ -393,12 +478,15 @@
         const pv = document.getElementById("mov-proveedor").value;
         datosMov.proveedor_id = pv ? Number(pv) : null;
       }
+      if (esProduccion()) datosMov.usar_receta = document.getElementById("usar-receta")?.checked ?? true;
       const r = await enviar(`/productos/${producto.id}/movimientos`, datosMov);
       ok.disabled = false;
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
       dlgMov.close();
-      aviso(tipo === "entrada" ? "Entrada registrada" : "Salida registrada",
-        { texto: `${num(c)} ${producto.unidad} de ${producto.nombre}. Ahora hay ${num(r.datos.stock_actual)}.`, tipo: "exito" });
+      const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
+      aviso(tipo === "entrada" ? (descontado.length ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
+        { texto: `${num(c)} ${producto.unidad} de ${producto.nombre}. Ahora hay ${num(r.datos.stock_actual)}.` +
+            (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : ""), tipo: "exito", ms: descontado.length ? 7000 : 4000 });
     });
 
     document.querySelectorAll("[data-cerrar]").forEach(b =>
@@ -442,6 +530,7 @@
           </div>
           <div id="graf-stock"></div>
         </section>
+        <section id="ficha-receta" hidden></section>
         <section>
           <h3 style="margin-bottom:6px">Últimos movimientos</h3>
           ${d.ultimos.length ? `<ul class="ficha-movs">${d.ultimos.map(m => `
@@ -466,7 +555,104 @@
       });
       dlgFicha.showModal();
       graficoStock(document.getElementById("graf-stock"), d.serie, d.stock_minimo, d.unidad);
+      // La receta se muestra en productos terminados o en los que ya tienen una
+      const p = productos.find(x => x.id === id);
+      if (p && (p.tipo === "terminado" || p.tiene_receta)) mostrarRecetaEnFicha(id);
     }
+
+    // ---------- Recetas ----------
+    async function mostrarRecetaEnFicha(id) {
+      const r = await (await api(`/productos/${id}/receta`)).json();
+      const caja = document.getElementById("ficha-receta");
+      if (!caja) return;
+      const tiene = r.insumos.length > 0;
+      if (!tiene && !esAdmin) return;
+      caja.hidden = false;
+      caja.innerHTML = `
+        <div class="receta-cab"><h3>Receta</h3>
+          ${esAdmin ? `<button class="btn btn-sec" data-receta>${tiene ? "Editar receta" : "Crear receta"}</button>` : ""}</div>
+        ${tiene ? `
+          <ul class="receta-lista">${r.insumos.map(i => `
+            <li><span>${esc(i.nombre)}</span><span class="cant">${num(i.cantidad)} ${esc(i.unidad)}</span></li>`).join("")}</ul>
+          <p class="receta-pie">Una tanda rinde <strong>${num(r.rinde)} ${esc(r.unidad)}</strong>.${
+            r.costo_unidad !== undefined ? ` Cuesta producir cada ${esc(r.unidad)}: <strong>${soles(r.costo_unidad)}</strong> (${soles(r.costo_tanda)} la tanda).` : ""}</p>`
+          : `<p class="tenue" style="margin:0">Sin receta: al registrar una producción no se descuentan insumos.</p>`}`;
+      const b = caja.querySelector("[data-receta]");
+      if (b) b.onclick = () => { dlgFicha.close(); abrirReceta(id, r); };
+    }
+
+    const dlgReceta = document.getElementById("dlg-receta");
+    let recetaDe = null;
+
+    function abrirReceta(id, r) {
+      recetaDe = productos.find(p => p.id === id);
+      document.getElementById("rc-titulo").textContent = "Receta de " + recetaDe.nombre;
+      document.getElementById("rc-rinde").value = r.insumos.length ? r.rinde : "";
+      document.getElementById("rc-unidad").textContent = recetaDe.unidad;
+      document.getElementById("rc-error").textContent = "";
+      document.getElementById("rc-lineas").innerHTML = "";
+      (r.insumos.length ? r.insumos : [{}]).forEach(i => agregarLinea(i.insumo_id, i.cantidad));
+      costoReceta();
+      dlgReceta.showModal();
+    }
+
+    function agregarLinea(insumoId, cantidad) {
+      const opciones = productos.filter(p => p.activo && p.id !== recetaDe.id)
+        .map(p => `<option value="${p.id}" ${p.id === insumoId ? "selected" : ""}>${esc(p.nombre)}</option>`).join("");
+      const fila = document.createElement("div");
+      fila.className = "ed-linea";
+      fila.innerHTML = `
+        <select aria-label="Insumo"><option value="">Elige un insumo</option>${opciones}</select>
+        <input type="number" inputmode="decimal" min="0" step="any" placeholder="Cantidad" aria-label="Cantidad" value="${cantidad ?? ""}">
+        <span class="unidad tenue"></span>
+        <button type="button" class="ed-quitar" aria-label="Quitar insumo">×</button>`;
+      fila.querySelector(".ed-quitar").onclick = () => { fila.remove(); costoReceta(); };
+      document.getElementById("rc-lineas").appendChild(fila);
+      costoReceta();
+    }
+
+    function lineasReceta() {
+      return [...document.querySelectorAll("#rc-lineas .ed-linea")].map(f => ({
+        fila: f, insumo: productos.find(p => p.id === Number(f.querySelector("select").value)),
+        cantidad: parseFloat(f.querySelector("input").value),
+      }));
+    }
+
+    // Unidad de cada insumo y costo de la tanda, al instante
+    function costoReceta() {
+      let total = 0;
+      for (const l of lineasReceta()) {
+        l.fila.querySelector(".unidad").textContent = l.insumo ? l.insumo.unidad : "";
+        if (l.insumo && l.cantidad > 0) total += l.cantidad * (l.insumo.costo || 0);
+      }
+      const rinde = parseFloat(document.getElementById("rc-rinde").value);
+      document.getElementById("rc-costo").innerHTML = total > 0
+        ? `Costo de una tanda: <strong>${soles(total)}</strong>${rinde > 0 ? `, cada ${esc(recetaDe.unidad)}: <strong>${soles(total / rinde)}</strong>` : ""}.`
+        : "";
+    }
+
+    document.getElementById("rc-agregar").onclick = () => agregarLinea();
+    document.getElementById("form-receta").addEventListener("input", costoReceta);
+    document.getElementById("form-receta").addEventListener("change", costoReceta);
+
+    document.getElementById("form-receta").addEventListener("submit", async e => {
+      e.preventDefault();
+      const lineas = lineasReceta().filter(l => l.insumo || l.cantidad);
+      if (lineas.some(l => !l.insumo || !(l.cantidad > 0))) {
+        document.getElementById("rc-error").textContent = "Completa el insumo y la cantidad de cada línea, o quita las vacías.";
+        return;
+      }
+      const r = await enviarJSON(`/productos/${recetaDe.id}/receta`, {
+        rinde: parseFloat(document.getElementById("rc-rinde").value) || 0,
+        insumos: lineas.map(l => ({ insumo_id: l.insumo.id, cantidad: l.cantidad })),
+      }, "PUT");
+      if (!r.ok) { document.getElementById("rc-error").textContent = r.datos.detail; return; }
+      dlgReceta.close();
+      aviso("Receta guardada", { texto: r.datos.insumos.length
+        ? `${recetaDe.nombre}: ${r.datos.insumos.length} ${r.datos.insumos.length === 1 ? "insumo" : "insumos"} por tanda de ${num(r.datos.rinde)}.`
+        : `${recetaDe.nombre} ya no tiene receta.`, tipo: "exito" });
+      cargar();
+    });
 
     // ---------- Desactivar / reactivar ----------
     const dlgActivo = document.getElementById("dlg-activo");

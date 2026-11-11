@@ -28,6 +28,7 @@ COLUMNAS_NUEVAS = {
         "costo": "FLOAT NOT NULL DEFAULT 0",
         "precio": "FLOAT NOT NULL DEFAULT 0",
         "proveedor_id": "INTEGER",
+        "rinde": "FLOAT NOT NULL DEFAULT 1",
     },
     "movimientos": {
         "usuario_id": "INTEGER",
@@ -38,6 +39,7 @@ COLUMNAS_NUEVAS = {
         "costo_unitario": "FLOAT",
         "precio_unitario": "FLOAT",
         "proveedor_id": "INTEGER",
+        "origen_id": "INTEGER",
     },
 }
 

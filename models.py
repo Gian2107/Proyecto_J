@@ -30,6 +30,7 @@ class Producto(Base):
     costo: Mapped[float] = mapped_column(default=0)   # costo por unidad (el de la última compra)
     precio: Mapped[float] = mapped_column(default=0)  # precio de venta por unidad
     proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # habitual
+    rinde: Mapped[float] = mapped_column(default=1)  # unidades que salen de una tanda de su receta
 
 
 class Movimiento(Base):
@@ -51,6 +52,18 @@ class Movimiento(Base):
     costo_unitario: Mapped[float | None] = mapped_column(default=None)
     precio_unitario: Mapped[float | None] = mapped_column(default=None)
     proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # en compras
+    # Consumo de insumos de una producción: apunta al movimiento de la producción
+    origen_id: Mapped[int | None] = mapped_column(ForeignKey("movimientos.id"), default=None)
+
+
+class RecetaInsumo(Base):
+    """Un insumo de la receta de un producto: cantidad que usa una tanda."""
+    __tablename__ = "receta_insumos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
+    insumo_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[float]
 
 
 class Usuario(Base):

@@ -16,7 +16,7 @@ from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
-from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor
+from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 
@@ -317,6 +317,21 @@ class MovimientoNuevo(BaseModel):
     costo_unitario: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_PRECIO)
     # Solo en compras. Si no se envía, se usa el proveedor habitual del producto
     proveedor_id: int | None = None
+    # Solo en "producción terminada": descontar los insumos de la receta
+    usar_receta: bool = True
+
+
+MOTIVO_PRODUCCION = "producción terminada"
+
+
+class LineaReceta(BaseModel):
+    insumo_id: int
+    cantidad: float = Field(allow_inf_nan=False, le=MAX_CANTIDAD)
+
+
+class RecetaNueva(BaseModel):
+    rinde: float = Field(allow_inf_nan=False, le=MAX_CANTIDAD)
+    insumos: list[LineaReceta] = Field(max_length=50)
 
 
 class Anulacion(BaseModel):
@@ -345,7 +360,7 @@ VENTANA_ANULAR = timedelta(minutes=30)
 
 def puede_anular(m: Movimiento, usuario: Usuario) -> bool:
     """El admin anula cualquiera; un operario solo los suyos de los últimos 30 minutos."""
-    if m.anulado:
+    if m.anulado or m.origen_id is not None:   # un consumo se anula junto con su producción
         return False
     if usuario.rol == "admin":
         return True
@@ -694,6 +709,7 @@ async def cambiar_activo(
 @app.get("/productos")
 def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
     consulta, _stock, _estado = consulta_stock()
+    con_receta = set(db.scalars(select(RecetaInsumo.producto_id).distinct()).all())
     return [
         {
             **(montos(p, stock) if es_admin(usuario) else {}),
@@ -707,6 +723,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "estado": estado,
             "activo": p.activo,
             "proveedor_id": p.proveedor_id,
+            "tiene_receta": p.id in con_receta,
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
@@ -743,21 +760,115 @@ async def registrar_movimiento(
         costo = datos.costo_unitario
         if motivo == "compra":
             producto.costo = costo   # el costo del producto pasa a ser el de la última compra
-    db.add(Movimiento(
+
+    # Producción con receta: se revisan todos los insumos antes de registrar nada
+    consumos = []
+    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and datos.usar_receta:
+        consumos = consumos_de_produccion(db, producto, datos.cantidad)
+        faltan = [f"{i.nombre} (necesitas {c:g} {i.unidad}, hay {s:g})" for i, c, s in consumos if s < c - 1e-9]
+        if faltan:
+            raise HTTPException(400, "No alcanzan los insumos: " + "; ".join(faltan))
+        costo_receta = sum(c * i.costo for i, c, _s in consumos) / datos.cantidad if consumos else 0
+        if costo_receta > 0:
+            costo = round(costo_receta, 4)
+            producto.costo = costo   # el costo del producto terminado es el de su última producción
+
+    movimiento = Movimiento(
         producto_id=producto_id, cantidad=datos.cantidad,
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
         costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
         proveedor_id=proveedor_id,
-    ))
+    )
+    db.add(movimiento)
+    db.flush()   # para tener el id de la producción
+    for insumo, cantidad, _stock in consumos:
+        db.add(Movimiento(
+            producto_id=insumo.id, cantidad=-cantidad,
+            motivo=f"consumo en producción: {datos.cantidad:g} {producto.nombre}"[:100],
+            usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=insumo.costo,
+            origen_id=movimiento.id,
+        ))
     db.commit()
 
     nuevo_stock = stock_actual + datos.cantidad
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
+    for insumo, cantidad, stock_insumo in consumos:
+        await avisar_cambio_stock(insumo, stock_insumo, stock_insumo - cantidad)
     return {
         "producto": producto.nombre,
         "stock_anterior": stock_actual,
         "stock_actual": nuevo_stock,
+        "consumos": [{"nombre": i.nombre, "cantidad": c, "unidad": i.unidad} for i, c, _s in consumos],
     }
+
+
+def consumos_de_produccion(db: Session, producto: Producto, cantidad: float) -> list:
+    """Insumos que gasta producir esa cantidad: [(insumo, cantidad a descontar, stock actual)]."""
+    lineas = db.scalars(select(RecetaInsumo).where(RecetaInsumo.producto_id == producto.id)).all()
+    tandas = cantidad / (producto.rinde or 1)
+    resultado = []
+    for linea in lineas:
+        insumo = db.get(Producto, linea.insumo_id)
+        if not insumo.activo:
+            raise HTTPException(400, f"La receta usa {insumo.nombre}, que está desactivado. Revisa la receta.")
+        resultado.append((insumo, round(linea.cantidad * tandas, 4), calcular_stock(db, insumo.id)))
+    return resultado
+
+
+# ---------- Recetas ----------
+@app.get("/productos/{producto_id}/receta")
+def ver_receta(producto_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    lineas = db.execute(
+        select(RecetaInsumo, Producto).join(Producto, Producto.id == RecetaInsumo.insumo_id)
+        .where(RecetaInsumo.producto_id == producto_id).order_by(Producto.nombre)
+    ).all()
+    insumos = [
+        {"insumo_id": i.id, "codigo": i.codigo, "nombre": i.nombre, "unidad": i.unidad,
+         "cantidad": l.cantidad, "stock": calcular_stock(db, i.id), "activo": i.activo,
+         **({"costo": i.costo, "subtotal": round(l.cantidad * i.costo, 2)} if es_admin(usuario) else {})}
+        for l, i in lineas
+    ]
+    respuesta = {"producto_id": producto.id, "nombre": producto.nombre, "unidad": producto.unidad,
+                 "rinde": producto.rinde, "insumos": insumos}
+    if es_admin(usuario):
+        costo_tanda = sum(l.cantidad * i.costo for l, i in lineas)
+        respuesta |= {"costo_tanda": round(costo_tanda, 2),
+                      "costo_unidad": round(costo_tanda / (producto.rinde or 1), 4)}
+    return respuesta
+
+
+@app.put("/productos/{producto_id}/receta")
+def guardar_receta(
+    producto_id: int, datos: RecetaNueva, db: Session = Depends(get_db),
+    usuario: Usuario = Depends(solo_admin),
+):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    if datos.rinde <= 0:
+        raise HTTPException(400, "Indica cuántas unidades rinde una tanda")
+    ids = [l.insumo_id for l in datos.insumos]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(400, "Hay insumos repetidos en la receta")
+    for l in datos.insumos:
+        insumo = db.get(Producto, l.insumo_id)
+        if not insumo:
+            raise HTTPException(400, "Uno de los insumos no existe")
+        if insumo.id == producto_id:
+            raise HTTPException(400, "Un producto no puede ser insumo de sí mismo")
+        if not insumo.activo:
+            raise HTTPException(400, f"{insumo.nombre} está desactivado")
+        if l.cantidad <= 0:
+            raise HTTPException(400, f"Indica cuánto {insumo.nombre} lleva una tanda")
+    db.execute(delete(RecetaInsumo).where(RecetaInsumo.producto_id == producto_id))
+    db.add_all(RecetaInsumo(producto_id=producto_id, insumo_id=l.insumo_id, cantidad=l.cantidad)
+               for l in datos.insumos)
+    producto.rinde = datos.rinde
+    db.commit()
+    return ver_receta(producto_id, db, usuario)
 
 
 async def avisar_cambio_stock(producto: Producto, antes_stock: float, nuevo_stock: float):
@@ -795,6 +906,9 @@ async def anular_movimiento(
         raise HTTPException(404, "Movimiento no encontrado")
     if m.anulado:
         raise HTTPException(400, "Este movimiento ya fue anulado")
+    if m.origen_id is not None:
+        raise HTTPException(400, "Este consumo es parte de una producción: anula la producción y se "
+                                 "devolverán todos sus insumos.")
     if not puede_anular(m, usuario):
         raise HTTPException(403, "Solo puedes anular tus propios movimientos de los últimos "
                                  "30 minutos. Pide al administrador que lo anule.")
@@ -810,12 +924,22 @@ async def anular_movimiento(
                                  f"{nuevo_stock:g} {producto.unidad}, porque parte de esa entrada "
                                  "ya salió. Anula primero esas salidas.")
 
-    m.anulado = True
-    m.anulado_por = usuario.nombre
-    m.anulado_motivo = motivo[:200]
-    m.anulado_fecha = datetime.now()
+    # Si es una producción, se devuelven los insumos que consumió
+    consumos = db.scalars(select(Movimiento).where(Movimiento.origen_id == m.id, VIGENTE)).all()
+    devoluciones = []
+    for c in [m, *consumos]:
+        c.anulado = True
+        c.anulado_por = usuario.nombre
+        c.anulado_motivo = (motivo if c is m else f"se anuló la producción: {motivo}")[:200]
+        c.anulado_fecha = datetime.now()
+    for c in consumos:
+        insumo = db.get(Producto, c.producto_id)
+        antes = calcular_stock(db, insumo.id)
+        devoluciones.append((insumo, antes, antes - c.cantidad))
     db.commit()
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
+    for insumo, antes, despues in devoluciones:
+        await avisar_cambio_stock(insumo, antes, despues)
     return {"producto": producto.nombre, "unidad": producto.unidad,
             "stock_anterior": stock_actual, "stock_actual": nuevo_stock}
 
@@ -959,6 +1083,7 @@ def listar_movimientos(
             "anulado_motivo": m.anulado_motivo,
             "anulado_fecha": m.anulado_fecha.strftime("%d/%m/%Y %H:%M") if m.anulado_fecha else None,
             "puede_anular": puede_anular(m, usuario),
+            "origen_id": m.origen_id,
             **({"valor": round(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
                 "precio_unitario": m.precio_unitario} if es_admin(usuario) else {}),
         }
