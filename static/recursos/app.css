@@ -113,6 +113,22 @@ a { color: var(--marca); }
   display: inline-grid; place-items: center; box-shadow: 0 0 12px rgba(239, 68, 68, .55);
 }
 
+/* En el iPhone instalado, la barra de estado va sobre la app: se deja su espacio */
+.barra-sup { padding-top: env(safe-area-inset-top); }
+
+/* Aviso para agregar la app a la pantalla de inicio */
+.aviso-instalar {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center;
+  padding: 14px 16px; margin-bottom: 16px; border-radius: var(--radio);
+  background: var(--marca-claro); border: 1px solid rgba(167, 139, 250, .35);
+}
+.aviso-instalar img { border-radius: 10px; }
+.aviso-instalar strong { display: block; }
+.aviso-instalar span { font-size: 14px; color: var(--tinta-suave); }
+.aviso-instalar span strong { display: inline; color: var(--tinta); }
+.aviso-instalar-botones { grid-column: 1 / -1; display: flex; gap: 8px; }
+.aviso-instalar-botones .btn { flex: 1; min-height: 40px; }
+
 /* ---------- Navegación inferior (celular) ---------- */
 .nav-inf { display: none; }
 

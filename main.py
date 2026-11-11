@@ -421,6 +421,18 @@ def pagina(nombre: str) -> FileResponse:
     return FileResponse(BASE_DIR / "static" / nombre)
 
 
+@app.get("/sw.js")
+def service_worker():
+    # Se sirve desde la raíz para que pueda atender todas las páginas de la app
+    return FileResponse(BASE_DIR / "static" / "recursos" / "sw.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(BASE_DIR / "static" / "recursos" / "favicon-64.png", media_type="image/png")
+
+
 @app.get("/login")
 def pagina_login():
     return pagina("login.html")

@@ -133,7 +133,53 @@ async function montarMarco(actual) {
 
   montarMiClave(yo);
   actualizarInsignia();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  avisoInstalar();
   return yo;
+}
+
+// ---------- Agregar a la pantalla de inicio (celular) ----------
+let pedidoInstalar = null;   // Android/Chrome lo ofrece solo cuando la conexión es segura
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  pedidoInstalar = e;
+  const b = document.getElementById("btn-instalar");
+  if (b) b.hidden = false;
+});
+
+function avisoInstalar() {
+  const instalada = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const celular = matchMedia("(max-width: 760px)").matches;
+  let cerrado = false;
+  try { cerrado = localStorage.getItem("aviso_instalar") === "cerrado"; } catch (_) {}
+  if (instalada || !celular || cerrado) return;
+
+  const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const pasos = iphone
+    ? 'Toca <strong>Compartir</strong> <span aria-hidden="true">(el cuadrado con la flecha)</span> y luego <strong>Agregar a inicio</strong>.'
+    : 'Abre el menú <strong>⋮</strong> del navegador y elige <strong>Agregar a la pantalla principal</strong>.';
+  const caja = document.createElement("div");
+  caja.className = "aviso-instalar";
+  caja.innerHTML = `
+    <img src="/recursos/icono-192.png" alt="" width="44" height="44">
+    <div><strong>Ten la app a un toque</strong><span>${pasos}</span></div>
+    <div class="aviso-instalar-botones">
+      <button class="btn" id="btn-instalar" ${pedidoInstalar ? "" : "hidden"}>Instalar</button>
+      <button class="btn btn-sec" id="btn-ahora-no">Ahora no</button>
+    </div>`;
+  document.querySelector(".contenido")?.prepend(caja);
+  const cerrar = () => {
+    caja.remove();
+    try { localStorage.setItem("aviso_instalar", "cerrado"); } catch (_) {}
+  };
+  caja.querySelector("#btn-ahora-no").onclick = cerrar;
+  caja.querySelector("#btn-instalar").onclick = async () => {
+    if (!pedidoInstalar) return;
+    pedidoInstalar.prompt();
+    const { outcome } = await pedidoInstalar.userChoice;
+    pedidoInstalar = null;
+    if (outcome === "accepted") cerrar();
+  };
 }
 
 const iniciales = n => n.trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
