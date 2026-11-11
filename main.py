@@ -466,6 +466,13 @@ def pagina_resumen(request: Request, db: Session = Depends(get_db)):
     return pagina("resumen.html")
 
 
+@app.get("/reporte")
+def pagina_reporte(request: Request, db: Session = Depends(get_db)):
+    if not usuario_desde_token(db, request.cookies.get(COOKIE)):
+        return RedirectResponse("/login")
+    return pagina("reporte.html")
+
+
 @app.get("/compras")
 def pagina_proveedores(request: Request, db: Session = Depends(get_db)):
     usuario = usuario_desde_token(db, request.cookies.get(COOKIE))

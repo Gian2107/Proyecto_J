@@ -76,7 +76,10 @@
         <h1>Historial</h1>
         <p>Todas las entradas y salidas, de la más reciente a la más antigua.</p>
       </div>
-      <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
+      <div class="chips">
+        <button class="btn btn-sec" id="btn-pdf">Imprimir / PDF</button>
+        <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
+      </div>
     </div>
 
     <div class="periodo" role="group" aria-label="Período">
@@ -327,6 +330,12 @@
 
     document.querySelectorAll("[data-cerrar]").forEach(b =>
       b.addEventListener("click", () => b.closest("dialog").close()));
+
+    // El reporte imprimible usa el mismo período que se está viendo
+    document.getElementById("btn-pdf").onclick = () => {
+      const [desde, hasta] = rangoDe(periodo);
+      location.href = "/reporte?" + new URLSearchParams({ tipo: "movimientos", desde, hasta });
+    };
 
     document.getElementById("btn-exportar").onclick = () => descargarCSV(
       `historial_${rangoDe(periodo).join("_a_")}.csv`,

@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reporte · Inventario</title>
+  <link rel="icon" type="image/png" href="/recursos/favicon-64.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Orbitron:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/recursos/marca.css">
+  <style>
+    /* Documento para imprimir: hoja blanca, letra oscura. La barra de herramientas no se imprime. */
+    :root { --tinta: #111827; --suave: #5B6475; --linea: #D9DEE7; --banda: #0B0D24; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #E9ECF2; color: var(--tinta); font-family: "Barlow", system-ui, Arial, sans-serif; font-size: 13px; }
+    [hidden] { display: none !important; }
+
+    .herramientas {
+      position: sticky; top: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      padding: 12px 16px; background: #0B0D24; color: #EEF0FF;
+    }
+    .herramientas strong { font-size: 15px; margin-right: auto; }
+    .herramientas label { display: flex; gap: 6px; align-items: center; font-size: 14px; color: #A3A8D4; }
+    .herramientas input, .herramientas select {
+      font: inherit; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.18);
+      background: rgba(255,255,255,.08); color: #EEF0FF; color-scheme: dark;
+    }
+    .herramientas button, .herramientas a {
+      min-height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
+      background: rgba(255,255,255,.06); color: #EEF0FF; font: inherit; font-weight: 600; cursor: pointer;
+      text-decoration: none; display: inline-flex; align-items: center;
+    }
+    .herramientas .imprimir { border: none; background: linear-gradient(100deg, #8B5CF6, #6D7CF8 45%, #3B82F6 75%, #38BDF8); }
+
+    .hoja {
+      width: min(210mm, 100%); min-height: 297mm; margin: 20px auto; padding: 0 0 14mm;
+      background: #fff; box-shadow: 0 6px 30px rgba(0,0,0,.12);
+    }
+    /* Banda oscura con el logo: se imprime con su color (el logo tiene fondo negro) */
+    .banda {
+      display: flex; align-items: center; gap: 14px; padding: 9mm 14mm 7mm; background: var(--banda); color: #EEF0FF;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    }
+    .banda .marca-gva { --alto-logo: 46px; }
+    .banda .nombre-marca { font-size: 11px; }
+    .banda .titulo { margin-left: auto; text-align: right; }
+    .banda h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .banda p { margin: 2px 0 0; color: #A3A8D4; font-size: 12px; }
+    .cuerpo { padding: 8mm 14mm 0; }
+
+    .cifras { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 7mm; }
+    .cifra { flex: 1; min-width: 120px; border: 1px solid var(--linea); border-radius: 8px; padding: 8px 12px; }
+    .cifra span { display: block; color: var(--suave); font-size: 11px; }
+    .cifra strong { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-size: 22px; }
+
+    h2 { font-size: 15px; margin: 7mm 0 3mm; display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    h2 small { font-size: 12px; font-weight: 500; color: var(--suave); }
+    .grupo-datos { margin: -2mm 0 3mm; color: var(--suave); font-size: 12px; }
+
+    table { width: 100%; border-collapse: collapse; }
+    thead { display: table-header-group; }   /* el encabezado se repite en cada página */
+    th { text-align: left; font-size: 11px; color: var(--suave); font-weight: 600; border-bottom: 1.5px solid var(--tinta); padding: 5px 6px; }
+    td { padding: 5px 6px; border-bottom: 1px solid var(--linea); vertical-align: top; }
+    tr { break-inside: avoid; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .mas { color: #047857; } .menos { color: #B91C1C; }
+    .anulado td { color: #9CA3AF; text-decoration: line-through; }
+    .tot td { font-weight: 700; border-top: 1.5px solid var(--tinta); border-bottom: none; }
+    .etq { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 600; border: 1px solid currentColor; }
+    .etq.agotado { color: #B91C1C; } .etq.bajo { color: #B45309; }
+    .vacio { padding: 10mm 0; text-align: center; color: var(--suave); }
+    .pie { margin-top: 8mm; padding-top: 3mm; border-top: 1px solid var(--linea); color: var(--suave); font-size: 11px; display: flex; justify-content: space-between; }
+    .firma { margin-top: 18mm; display: flex; gap: 20mm; }
+    .firma div { flex: 1; border-top: 1px solid var(--tinta); padding-top: 2mm; font-size: 11px; color: var(--suave); text-align: center; }
+
+    @page { size: A4; margin: 10mm 0; }
+    @media print {
+      body { background: #fff; }
+      .herramientas { display: none; }
+      .hoja { width: auto; min-height: 0; margin: 0; box-shadow: none; padding-bottom: 0; }
+      .banda { padding-top: 6mm; }
+      h2 { break-after: avoid; }
+    }
+    @media (max-width: 600px) {
+      .banda { flex-wrap: wrap; padding: 16px; } .banda .titulo { margin-left: 0; text-align: left; width: 100%; }
+      .cuerpo { padding: 16px; } .hoja { margin: 0; }
+      table { font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="sin-fondo" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  1.25 1.25 1.25 0 -0.14"/>
+    </filter>
+  </svg>
+
+  <div class="herramientas">
+    <strong id="h-titulo">Reporte</strong>
+    <label id="h-fechas" hidden>Del <input type="date" id="desde"> al <input type="date" id="hasta"></label>
+    <label id="h-dias" hidden>Período
+      <select id="dias"><option value="30">30 días</option><option value="90">90 días</option><option value="365">1 año</option></select>
+    </label>
+    <a href="javascript:history.back()">Volver</a>
+    <button class="imprimir" onclick="print()">Imprimir o guardar PDF</button>
+  </div>
+
+  <article class="hoja">
+    <header class="banda">
+      <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="139" height="46"></span>
+      <span class="nombre-marca">Technological<br>Solution</span>
+      <div class="titulo"><h1 id="titulo">Reporte</h1><p id="subtitulo"></p></div>
+    </header>
+    <div class="cuerpo" id="cuerpo"><p class="vacio">Preparando el reporte…</p></div>
+  </article>
+
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const tipo = params.get("tipo") || "inventario";
+    const ahora = new Date();
+    const fechaHoy = ahora.toLocaleDateString("es-PE", { day: "2-digit", month: "long", year: "numeric" });
+    const horaHoy = ahora.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" });
+    const iso = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+    const corta = s => s ? s.split("-").reverse().join("/") : "";
+    let yo = null;
+
+    const REPORTES = {
+      "inventario": { titulo: "Inventario valorizado", armar: inventario },
+      "stock-bajo": { titulo: "Pedido sugerido", armar: stockBajo },
+      "movimientos": { titulo: "Movimientos del período", armar: movimientos },
+      "compras": { titulo: "Compras por proveedor", armar: compras },
+    };
+
+    function pie(extra = "") {
+      return `<div class="pie"><span>Generado por ${esc(yo.nombre)} el ${fechaHoy} a las ${horaHoy}${extra}</span><span>Inventario GVA</span></div>`;
+    }
+    const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    const cifra = (etq, valor) => `<div class="cifra"><span>${etq}</span><strong>${valor}</strong></div>`;
+
+    // ---------- Inventario valorizado ----------
+    async function inventario() {
+      const productos = (await (await api("/productos")).json()).filter(p => p.activo);
+      const dinero = productos.some(p => p.valor !== undefined);
+      const total = productos.reduce((s, p) => s + (p.valor || 0), 0);
+      const grupos = [["insumo", "Insumos"], ["terminado", "Productos terminados"]];
+      let html = `<div class="cifras">${cifra("Productos", productos.length)}${
+        cifra("Con stock bajo o agotados", productos.filter(p => p.estado !== "ok").length)}${
+        dinero ? cifra("Valor del inventario", soles(total)) : ""}</div>`;
+      for (const [t, nombre] of grupos) {
+        const lista = productos.filter(p => p.tipo === t);
+        if (!lista.length) continue;
+        const subtotal = lista.reduce((s, p) => s + (p.valor || 0), 0);
+        html += `<h2>${nombre}<small>${plural(lista.length, "producto", "productos")}${dinero ? ", " + soles(subtotal) : ""}</small></h2>
+          <table><thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th>
+            ${dinero ? '<th class="num">Costo unit.</th><th class="num">Valor</th>' : ""}</tr></thead><tbody>
+          ${lista.map(p => `<tr><td>${esc(p.codigo)}</td><td>${esc(p.nombre)} ${p.estado !== "ok" ? `<span class="etq ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}</td>
+            <td class="num">${num(p.stock)} ${esc(p.unidad)}</td><td class="num">${num(p.stock_minimo)}</td>
+            ${dinero ? `<td class="num">${soles(p.costo)}</td><td class="num">${soles(p.valor)}</td>` : ""}</tr>`).join("")}
+          ${dinero ? `<tr class="tot"><td colspan="5">Subtotal ${nombre.toLowerCase()}</td><td class="num">${soles(subtotal)}</td></tr>` : ""}
+          </tbody></table>`;
+      }
+      if (!productos.length) html += '<p class="vacio">No hay productos activos.</p>';
+      html += `<div class="firma"><div>Revisó</div><div>Aprobó</div></div>`;
+      return { subtitulo: `Al ${fechaHoy}`, html: html + pie() };
+    }
+
+    // ---------- Pedido sugerido (stock bajo), por proveedor ----------
+    async function stockBajo() {
+      const [rep, productos, proveedores] = await Promise.all(
+        ["/reportes/stock-bajo", "/productos", "/proveedores"].map(u => api(u).then(r => r.json())));
+      const dinero = rep.costo_reponer !== undefined;
+      const prov = Object.fromEntries(proveedores.map(p => [p.id, p]));
+      const habitual = Object.fromEntries(productos.map(p => [p.id, p.proveedor_id]));
+      const grupos = {};
+      for (const p of rep.productos) {
+        const clave = habitual[p.id] && prov[habitual[p.id]] ? habitual[p.id] : 0;
+        (grupos[clave] ||= []).push(p);
+      }
+      const orden = Object.keys(grupos).map(Number).sort((a, b) => (a === 0) - (b === 0) ||
+        (prov[a]?.nombre || "").localeCompare(prov[b]?.nombre || ""));
+      let html = `<div class="cifras">${cifra("Agotados", rep.agotados)}${cifra("Bajo el mínimo", rep.bajos)}${
+        dinero ? cifra("Costo de reponer hasta el mínimo", soles(rep.costo_reponer)) : ""}</div>`;
+      if (!rep.productos.length) html += '<p class="vacio">Todo el stock está sobre el mínimo: no hay nada que pedir.</p>';
+      for (const id of orden) {
+        const lista = grupos[id], p = prov[id];
+        const subtotal = lista.reduce((s, x) => s + (x.costo_reponer || 0), 0);
+        html += `<h2>${id ? esc(p.nombre) : "Sin proveedor habitual"}<small>${plural(lista.length, "producto", "productos")}${dinero ? ", " + soles(subtotal) : ""}</small></h2>
+          ${id && (p.telefono || p.contacto || p.ruc) ? `<p class="grupo-datos">${[p.ruc && "RUC " + esc(p.ruc), p.contacto && esc(p.contacto), p.telefono && "Tel. " + esc(p.telefono)].filter(Boolean).join(", ")}</p>` : ""}
+          <table><thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th><th class="num">Pedir al menos</th>
+            ${dinero ? '<th class="num">Costo aprox.</th>' : ""}</tr></thead><tbody>
+          ${lista.map(x => `<tr><td>${esc(x.codigo)}</td><td>${esc(x.nombre)} <span class="etq ${x.estado}">${NOMBRE_ESTADO[x.estado]}</span></td>
+            <td class="num">${num(x.stock)} ${esc(x.unidad)}</td><td class="num">${num(x.stock_minimo)}</td>
+            <td class="num"><strong>${num(x.faltante)} ${esc(x.unidad)}</strong></td>
+            ${dinero ? `<td class="num">${x.costo ? soles(x.costo_reponer) : "—"}</td>` : ""}</tr>`).join("")}
+          </tbody></table>`;
+      }
+      return { subtitulo: `Al ${fechaHoy}. Cantidades para llegar al stock mínimo.`, html: html + pie() };
+    }
+
+    // ---------- Movimientos de un período ----------
+    async function movimientos() {
+      const desde = $("desde").value, hasta = $("hasta").value;
+      const q = new URLSearchParams({ desde, hasta, limite: 5000 });
+      const r = await api("/movimientos?" + q);
+      const d = await r.json();
+      if (!r.ok) return { subtitulo: "", html: `<p class="vacio">${esc(d.detail)}</p>` };
+      const lista = d.movimientos.slice().reverse();   // del más antiguo al más reciente
+      const vigentes = lista.filter(m => !m.anulado);
+      const dinero = lista.some(m => m.valor !== undefined);
+      const suma = f => vigentes.filter(f).reduce((s, m) => s + (m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : (m.valor || 0)), 0);
+      let html = `<div class="cifras">${cifra("Entradas", vigentes.filter(m => m.cantidad > 0).length)}${
+        cifra("Salidas", vigentes.filter(m => m.cantidad < 0).length)}${
+        dinero ? cifra("Compras", soles(suma(m => m.motivo === "compra"))) + cifra("Ventas", soles(suma(m => m.motivo === "venta"))) : ""}</div>`;
+      html += lista.length ? `
+        <table><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Cantidad</th><th>Motivo</th><th>Registró</th>
+          ${dinero ? '<th class="num">Monto</th>' : ""}</tr></thead><tbody>
+        ${lista.map(m => `<tr class="${m.anulado ? "anulado" : ""}"><td>${esc(m.fecha)}</td><td>${esc(m.producto)}</td>
+          <td class="num ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))} ${esc(m.unidad)}</td>
+          <td>${esc(m.motivo)}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${m.anulado ? " (anulado)" : ""}</td><td>${esc(m.usuario)}</td>
+          ${dinero ? `<td class="num">${m.valor ? soles(m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : m.valor) : ""}</td>` : ""}</tr>`).join("")}
+        </tbody></table>` : '<p class="vacio">No hay movimientos en este período.</p>';
+      const anulados = lista.length - vigentes.length;
+      return { subtitulo: `Del ${corta(desde)} al ${corta(hasta)}`,
+               html: html + pie(anulados ? `. Los ${anulados} movimientos tachados están anulados y no suman.` : "") +
+                     (d.truncado ? '<p class="vacio">Hay más movimientos de los que entran en un reporte: elige un período más corto.</p>' : "") };
+    }
+
+    // ---------- Compras por proveedor ----------
+    async function compras() {
+      const dias = $("dias").value;
+      const lista = (await (await api("/proveedores?dias=" + dias)).json()).filter(p => p.compras > 0);
+      if (yo.rol !== "admin") return { subtitulo: "", html: '<p class="vacio">Este reporte es solo para el administrador.</p>' };
+      const detalles = await Promise.all(lista.map(p => api(`/proveedores/${p.id}/compras?dias=${dias}`).then(r => r.json())));
+      const total = detalles.reduce((s, d) => s + d.total, 0);
+      const periodo = dias === "365" ? "el último año" : `los últimos ${dias} días`;
+      let html = `<div class="cifras">${cifra("Proveedores con compras", detalles.length)}${
+        cifra("Compras", detalles.reduce((s, d) => s + d.compras.length, 0))}${cifra("Total comprado", soles(total))}</div>`;
+      if (!detalles.length) html += `<p class="vacio">No hay compras a proveedores en ${periodo}.</p>`;
+      for (const d of detalles.sort((a, b) => b.total - a.total)) {
+        html += `<h2>${esc(d.nombre)}<small>${plural(d.compras.length, "compra", "compras")}, ${soles(d.total)}</small></h2>
+          ${d.ruc || d.telefono ? `<p class="grupo-datos">${[d.ruc && "RUC " + esc(d.ruc), d.telefono && "Tel. " + esc(d.telefono)].filter(Boolean).join(", ")}</p>` : ""}
+          <table><thead><tr><th>Fecha</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo unit.</th><th class="num">Total</th></tr></thead><tbody>
+          ${d.compras.slice().reverse().map(c => `<tr><td>${esc(c.fecha.slice(0, 10))}</td><td>${esc(c.producto)}</td>
+            <td class="num">${num(c.cantidad)} ${esc(c.unidad)}</td><td class="num">${soles(c.costo_unitario)}</td><td class="num">${soles(c.total)}</td></tr>`).join("")}
+          <tr class="tot"><td colspan="4">Total ${esc(d.nombre)}</td><td class="num">${soles(d.total)}</td></tr>
+          </tbody></table>`;
+      }
+      return { subtitulo: `Compras de ${periodo}, al ${fechaHoy}`, html: html + pie() };
+    }
+
+    async function armar() {
+      const rep = REPORTES[tipo] || REPORTES.inventario;
+      document.title = `${rep.titulo} · Inventario GVA`;
+      $("titulo").textContent = $("h-titulo").textContent = rep.titulo;
+      $("cuerpo").innerHTML = '<p class="vacio">Preparando el reporte…</p>';
+      const { subtitulo, html } = await rep.armar();
+      $("subtitulo").textContent = subtitulo;
+      $("cuerpo").innerHTML = html;
+    }
+
+    // Filtros que vienen de la página desde donde se abrió
+    if (tipo === "movimientos") {
+      const hace30 = new Date(); hace30.setDate(hace30.getDate() - 29);
+      $("desde").value = params.get("desde") || iso(hace30);
+      $("hasta").value = params.get("hasta") || iso(ahora);
+      $("h-fechas").hidden = false;
+      ["desde", "hasta"].forEach(id => $(id).addEventListener("change", armar));
+    }
+    if (tipo === "compras") {
+      $("dias").value = params.get("dias") || "30";
+      $("h-dias").hidden = false;
+      $("dias").addEventListener("change", armar);
+    }
+
+    api("/me").then(r => r.json()).then(datos => { yo = datos; armar(); });
+  </script>
+</body>
+</html>

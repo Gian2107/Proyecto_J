@@ -69,7 +69,10 @@
         <h1>Proveedores</h1>
         <p>A quién se le compra y cuánto se le ha comprado.</p>
       </div>
-      <button class="btn" id="btn-nuevo">+ Nuevo proveedor</button>
+      <div class="chips">
+        <button class="btn btn-sec" id="btn-pdf">Imprimir / PDF</button>
+        <button class="btn" id="btn-nuevo">+ Nuevo proveedor</button>
+      </div>
     </div>
 
     <div class="filtros">
@@ -197,6 +200,7 @@
       $("pv-nombre").focus();
     }
     $("btn-nuevo").onclick = () => abrirProveedor(null);
+    $("btn-pdf").onclick = () => { location.href = "/reporte?tipo=compras&dias=" + dias; };
 
     $("form-prov").addEventListener("submit", async e => {
       e.preventDefault();
