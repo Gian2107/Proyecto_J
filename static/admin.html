@@ -25,6 +25,14 @@
     .respaldo-caja { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 18px; }
     .respaldo-caja.viejo { background: var(--alerta-claro); border-color: var(--alerta-borde); }
     .respaldo-carpeta { font-size: 13px; word-break: break-all; }
+    .correo-caja.activo { border-color: rgba(52, 211, 153, .35); }
+    .correo-caja.error { background: var(--salida-claro); border-color: rgba(248, 113, 113, .4); }
+    .correo-error { color: var(--salida); font-size: 13px; }
+    .ayuda-gmail { font-size: 13px; color: var(--tinta-suave); margin: -6px 0 0; line-height: 1.5; }
+    .ayuda-gmail a { color: var(--marca); }
+    .interruptor { display: flex; gap: 10px; align-items: center; font-weight: 600; cursor: pointer; }
+    .interruptor input { width: 20px; height: 20px; min-height: 0; accent-color: var(--marca-osc); }
+    .rejilla-servidor { display: grid; grid-template-columns: 1fr 100px; gap: 12px; }
     .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
     .u-accion { display: flex; gap: 8px; }
@@ -63,11 +71,56 @@
       <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
     </section>
 
+    <section class="tarjeta-graf respaldo-caja correo-caja" id="correo-caja">
+      <div>
+        <h2>Avisos por correo</h2>
+        <p class="sub" id="correo-texto">Revisando…</p>
+        <p class="sub correo-error" id="correo-error" hidden></p>
+      </div>
+      <button class="btn btn-sec" id="btn-correo">Configurar</button>
+    </section>
+
     <div class="lista usuarios">
       <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
       <div id="lista"></div>
     </div>
   </main>
+
+  <dialog id="dlg-correo" class="hoja">
+    <form id="form-correo">
+      <h2>Avisos por correo</h2>
+      <p class="hoja-sub">Se envía un correo cuando un producto queda bajo su mínimo o se agota. Si bajan varios a la vez, llega uno solo con la lista.</p>
+      <label class="interruptor"><input type="checkbox" id="co-activo"> Enviar avisos por correo</label>
+      <label class="campo"><span>Avisar a (uno o varios correos, separados por coma)</span>
+        <input id="co-destinatarios" maxlength="1000" placeholder="jefe@gmail.com, compras@empresa.pe" autocomplete="off"></label>
+      <label class="campo"><span>Correo que envía los avisos</span>
+        <input id="co-usuario" type="email" maxlength="120" placeholder="inventario@gmail.com" autocomplete="off"></label>
+      <label class="campo"><span>Contraseña de aplicación de ese correo</span>
+        <div class="clave-caja">
+          <input id="co-clave" type="password" maxlength="200" autocomplete="new-password">
+          <button type="button" class="ver-clave" data-ver-clave aria-label="Mostrar contraseña">Mostrar</button>
+        </div>
+      </label>
+      <p class="ayuda-gmail">Con Gmail no sirve tu contraseña normal: activa la <strong>verificación en dos pasos</strong> y crea una
+        <strong>contraseña de aplicación</strong> en <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.
+        Son 16 letras; pégalas aquí.</p>
+      <details>
+        <summary class="tenue" style="cursor:pointer">Otro proveedor de correo (Outlook, empresa…)</summary>
+        <div class="rejilla-servidor" style="margin-top:10px">
+          <label class="campo"><span>Servidor</span><input id="co-servidor" maxlength="100"></label>
+          <label class="campo"><span>Puerto</span><input id="co-puerto" type="number" min="1" max="65535"></label>
+        </div>
+        <p class="ayuda-gmail" style="margin-top:6px">Gmail: smtp.gmail.com, 587. Outlook/Hotmail: smtp-mail.outlook.com, 587.</p>
+      </details>
+      <label class="campo"><span>Dirección de la app para el botón del correo (opcional)</span>
+        <input id="co-enlace" maxlength="200" placeholder="http://192.168.18.34:8000"></label>
+      <p class="error-form" id="co-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" id="co-probar">Guardar y enviar prueba</button>
+        <button type="submit" class="btn">Guardar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-nuevo" class="hoja">
     <form id="form-nuevo">
@@ -302,7 +355,82 @@
       aviso("Copia de seguridad guardada", { tipo: "exito" });
     };
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarRespaldo(); });
+    // ---------- Avisos por correo ----------
+    const dlgCorreo = document.getElementById("dlg-correo");
+    const co = id => document.getElementById("co-" + id);
+    let configCorreo = null;
+
+    function dibujarCorreo(c) {
+      configCorreo = c;
+      const caja = document.getElementById("correo-caja");
+      const texto = document.getElementById("correo-texto");
+      texto.textContent = c.activo
+        ? `Activos: se avisa a ${c.destinatarios.join(", ")}.` + (c.ultimo_envio ? ` Último correo enviado: ${c.ultimo_envio}.` : "")
+        : "Desactivados. Configúralos para recibir un correo cuando algo quede bajo el mínimo.";
+      const error = document.getElementById("correo-error");
+      error.hidden = !c.ultimo_error;
+      error.textContent = c.ultimo_error ? "Último error: " + c.ultimo_error : "";
+      caja.classList.toggle("activo", c.activo && !c.ultimo_error);
+      caja.classList.toggle("error", !!c.ultimo_error);
+      document.getElementById("btn-correo").textContent = c.activo ? "Cambiar" : "Configurar";
+    }
+
+    async function cargarCorreo() {
+      const r = await api("/correo");
+      if (r.ok) dibujarCorreo(await r.json());
+    }
+
+    document.getElementById("btn-correo").onclick = () => {
+      const c = configCorreo;
+      co("activo").checked = c.activo || !c.clave_guardada;   // al configurar por primera vez, ya marcado
+      co("destinatarios").value = c.destinatarios.join(", ");
+      co("usuario").value = c.usuario;
+      co("clave").value = "";
+      co("clave").placeholder = c.clave_guardada ? "Guardada. Escribe solo si quieres cambiarla" : "16 letras";
+      co("servidor").value = c.servidor;
+      co("puerto").value = c.puerto;
+      co("enlace").value = c.enlace || (location.hostname === "localhost" ? "" : location.origin);
+      co("error").textContent = "";
+      dlgCorreo.showModal();
+    };
+
+    async function guardarCorreo() {
+      const r = await enviarJSON("/correo", {
+        activo: co("activo").checked,
+        destinatarios: co("destinatarios").value,
+        usuario: co("usuario").value,
+        clave: co("clave").value ? co("clave").value : null,   // vacío = conservar la guardada
+        servidor: co("servidor").value,
+        puerto: parseInt(co("puerto").value) || 587,
+        enlace: co("enlace").value,
+      }, "PUT");
+      if (!r.ok) { co("error").textContent = r.datos.detail; return false; }
+      dibujarCorreo(r.datos);
+      return true;
+    }
+
+    document.getElementById("form-correo").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!await guardarCorreo()) return;
+      dlgCorreo.close();
+      aviso("Configuración guardada", { texto: configCorreo.activo ? "Los avisos por correo están activos." : "Los avisos por correo están desactivados.", tipo: "exito" });
+    });
+
+    co("probar").onclick = async () => {
+      const b = co("probar");
+      if (!await guardarCorreo()) return;
+      b.disabled = true;
+      b.textContent = "Enviando…";
+      const r = await enviar("/correo/prueba");
+      b.disabled = false;
+      b.textContent = "Guardar y enviar prueba";
+      cargarCorreo();
+      if (!r.ok) { co("error").textContent = r.datos.detail; return; }
+      dlgCorreo.close();
+      aviso("Correo de prueba enviado", { texto: `Revisa la bandeja de ${r.datos.destinatarios.join(", ")} (y la carpeta de spam).`, tipo: "exito", ms: 8000 });
+    };
+
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarRespaldo(); cargarCorreo(); });
   </script>
 </body>
 </html>

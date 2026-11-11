@@ -11,3 +11,6 @@ __pycache__/
 
 # Copias de seguridad locales
 respaldos/
+
+# Configuración de avisos por correo (contiene la contraseña de aplicación)
+correo.json

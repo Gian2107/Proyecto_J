@@ -16,6 +16,7 @@ PROYECTO = Path(__file__).resolve().parent.parent
 CARPETA = tempfile.mkdtemp(prefix="inventario_pruebas_")
 os.environ["INVENTARIO_DB"] = os.path.join(CARPETA, "prueba.db")
 os.environ["INVENTARIO_RESPALDOS"] = os.path.join(CARPETA, "respaldos")
+os.environ["INVENTARIO_CORREO"] = os.path.join(CARPETA, "correo.json")
 sys.path.insert(0, str(PROYECTO))
 atexit.register(shutil.rmtree, CARPETA, ignore_errors=True)
 

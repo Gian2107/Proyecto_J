@@ -19,6 +19,7 @@ from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_
 from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
+import correo
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -635,6 +636,68 @@ def alternar_usuario(
     return {"activo": usuario.activo}
 
 
+# ---------- Configuración de avisos por correo (solo administrador) ----------
+class ConfigCorreo(BaseModel):
+    activo: bool = False
+    servidor: str = Field("smtp.gmail.com", max_length=100)
+    puerto: int = Field(587, ge=1, le=65535)
+    usuario: str = Field("", max_length=120)
+    clave: str | None = Field(None, max_length=200)   # None = conservar la guardada
+    destinatarios: str = Field("", max_length=1000)    # separados por coma
+    enlace: str = Field("", max_length=200)
+
+
+def parece_correo(texto: str) -> bool:
+    usuario, _, dominio = texto.partition("@")
+    return bool(usuario) and "." in dominio and " " not in texto
+
+
+def config_publica(config: dict) -> dict:
+    """La configuración sin la contraseña: nunca se envía al navegador."""
+    publica = {k: v for k, v in config.items() if k != "clave"}
+    publica["clave_guardada"] = bool(config["clave"])
+    return publica
+
+
+@app.get("/correo")
+def ver_config_correo(_: Usuario = Depends(solo_admin)):
+    return config_publica(correo.leer())
+
+
+@app.put("/correo")
+def guardar_config_correo(datos: ConfigCorreo, _: Usuario = Depends(solo_admin)):
+    actual = correo.leer()
+    destinatarios = [d.strip().lower() for d in datos.destinatarios.replace(";", ",").split(",") if d.strip()]
+    for d in destinatarios:
+        if not parece_correo(d):
+            raise HTTPException(400, f"«{d}» no parece un correo válido")
+    usuario = datos.usuario.strip().lower()
+    if usuario and not parece_correo(usuario):
+        raise HTTPException(400, "El correo que envía los avisos no es válido")
+    clave = actual["clave"] if datos.clave is None else datos.clave.replace(" ", "")
+    if datos.activo and not (usuario and clave and destinatarios and datos.servidor.strip()):
+        raise HTTPException(400, "Para activar los avisos completa el servidor, el correo que envía, "
+                                 "su contraseña de aplicación y al menos un destinatario")
+    enlace = datos.enlace.strip()
+    if enlace and not enlace.startswith(("http://", "https://")):
+        enlace = "http://" + enlace
+    correo.guardar({**actual, "activo": datos.activo, "servidor": datos.servidor.strip(), "puerto": datos.puerto,
+                    "usuario": usuario, "clave": clave, "destinatarios": destinatarios, "enlace": enlace})
+    return config_publica(correo.leer())
+
+
+@app.post("/correo/prueba")
+async def probar_correo(_: Usuario = Depends(solo_admin)):
+    config = correo.leer()
+    try:
+        await asyncio.to_thread(correo.enviar, *correo.correo_prueba(config["enlace"]), config)
+    except correo.ErrorCorreo as e:
+        correo.anotar(str(e))
+        raise HTTPException(400, str(e))
+    correo.anotar(None)
+    return {"ok": True, "destinatarios": config["destinatarios"]}
+
+
 # ---------- Respaldos (solo administrador) ----------
 def estado_respaldos() -> dict:
     lista = respaldo.copias()
@@ -901,8 +964,7 @@ async def avisar_cambio_stock(producto: Producto, antes_stock: float, nuevo_stoc
     antes = estado_stock(antes_stock, producto.stock_minimo)
     ahora = estado_stock(nuevo_stock, producto.stock_minimo)
     if orden[ahora] > orden[antes]:
-        await gestor.avisar({
-            "evento": "alerta_stock",
+        alerta = {
             "producto_id": producto.id,
             "codigo": producto.codigo,
             "producto": producto.nombre,
@@ -910,7 +972,48 @@ async def avisar_cambio_stock(producto: Producto, antes_stock: float, nuevo_stoc
             "stock": nuevo_stock,
             "stock_minimo": producto.stock_minimo,
             "unidad": producto.unidad,
-        })
+        }
+        await gestor.avisar({"evento": "alerta_stock", **alerta})
+        programar_correo(alerta)
+
+
+# ---------- Avisos por correo ----------
+# Las alertas se juntan unos segundos: si varios productos bajan a la vez (una producción,
+# un conteo), sale un solo correo con todos.
+ESPERA_CORREO = 8
+alertas_pendientes: dict[int, dict] = {}
+tarea_correo: asyncio.Task | None = None
+
+
+def programar_correo(alerta: dict):
+    global tarea_correo
+    if not correo.leer()["activo"]:
+        return
+    alertas_pendientes[alerta["producto_id"]] = alerta   # si el mismo producto empeora dos veces, vale la última
+    if tarea_correo is None or tarea_correo.done():
+        tarea_correo = asyncio.create_task(enviar_correo_luego())
+
+
+async def enviar_correo_luego():
+    await asyncio.sleep(ESPERA_CORREO)
+    await asyncio.to_thread(enviar_alertas_pendientes)
+
+
+def enviar_alertas_pendientes():
+    """Envía en un solo correo las alertas acumuladas. Si falla, queda anotado para el administrador."""
+    if not alertas_pendientes:
+        return
+    alertas = sorted(alertas_pendientes.values(), key=lambda a: (a["estado"] != "agotado", a["producto"]))
+    alertas_pendientes.clear()
+    config = correo.leer()
+    if not config["activo"]:
+        return
+    try:
+        correo.enviar(*correo.correo_alertas(alertas, config["enlace"]), config=config)
+        correo.anotar(None)
+    except correo.ErrorCorreo as e:
+        print(f"No se pudo enviar el aviso por correo: {e}")
+        correo.anotar(str(e))
 
 
 @app.post("/movimientos/{movimiento_id}/anular")
