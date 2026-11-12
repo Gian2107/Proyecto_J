@@ -30,6 +30,16 @@ En una instalación nueva (sin usuarios), al abrir la app aparece la pantalla de
 
 El nombre y el logo salen en la barra de la app, el inicio de sesión, el ícono del celular, los reportes impresos y los correos de aviso. Se cambian cuando quieras en **Ajustes → Tu empresa**. Al subir el logo, la app detecta si su fondo es claro, oscuro o transparente (se puede corregir a mano) y genera sola los íconos del celular.
 
+## Cargar los productos desde Excel
+
+En **Inventario → Importar Excel** (solo el administrador):
+
+1. **Descargar plantilla**: un Excel con las columnas Código, Nombre, Tipo, Unidad, Stock mínimo, Stock actual, Costo, Precio y Proveedor. La hoja «Instrucciones» explica cada una. También sirve una lista propia si sus columnas se llaman Código y Nombre, y archivos CSV.
+2. Llenarla y subirla. La app muestra qué hará con cada fila (nuevo, se actualiza, sin cambios o con errores) y **no guarda nada hasta confirmar**. Si alguna fila tiene errores, no se importa nada.
+3. El **stock actual** de los productos nuevos se registra como «inventario inicial». El de los productos que ya existen no se cambia: para eso está **Conteo físico**.
+
+Con **Descargar mis productos** se baja la lista actual en el mismo formato, para corregirla en Excel y volver a subirla.
+
 ## Usar la app
 
 Haz doble clic en **`iniciar_servidor.bat`**. Se abre una ventana que muestra las direcciones:

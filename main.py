@@ -1,6 +1,9 @@
 import asyncio
 import base64
 import binascii
+import math
+import re
+import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -22,6 +25,7 @@ from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Provee
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
+import excel
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -1027,6 +1031,303 @@ async def editar_producto(
     db.commit()
     await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
     return {"id": producto.id, **limpio}
+
+
+# ---------- Importar y exportar productos con Excel ----------
+# (clave, encabezado, ancho de columna)
+COLUMNAS_EXCEL = [
+    ("codigo", "Código", 14), ("nombre", "Nombre", 36), ("tipo", "Tipo", 20), ("unidad", "Unidad", 11),
+    ("minimo", "Stock mínimo", 13), ("stock", "Stock actual", 13), ("costo", "Costo (S/)", 12),
+    ("precio", "Precio (S/)", 12), ("proveedor", "Proveedor", 28),
+]
+NOMBRE_TIPO = {"insumo": "Insumo", "terminado": "Producto terminado"}
+# Otros nombres de columna que se aceptan (sin tildes ni mayúsculas)
+ALIAS_COLUMNA = {
+    "codigo": "codigo", "cod": "codigo", "sku": "codigo", "item": "codigo",
+    "nombre": "nombre", "producto": "nombre", "descripcion": "nombre", "articulo": "nombre",
+    "tipo": "tipo", "unidad": "unidad", "unidad de medida": "unidad", "um": "unidad", "u m": "unidad",
+    "stock minimo": "minimo", "minimo": "minimo",
+    "stock actual": "stock", "stock": "stock", "stock inicial": "stock", "cantidad": "stock", "existencias": "stock",
+    "costo": "costo", "costo s": "costo", "costo unitario": "costo", "costo unitario s": "costo",
+    "precio": "precio", "precio s": "precio", "precio de venta": "precio", "precio venta": "precio",
+    "precio de venta s": "precio", "proveedor": "proveedor", "proveedor habitual": "proveedor",
+}
+MAX_ARCHIVO = 5_000_000
+MAX_FILAS_IMPORTAR = 5000
+MOTIVO_INICIAL = "inventario inicial"
+INSTRUCCIONES_EXCEL = [
+    "Cómo llenar la plantilla de productos",
+    "",
+    "• Una fila por producto, en la hoja «Productos». No cambies los títulos de la primera fila.",
+    "• Código y Nombre son obligatorios. El código no se puede repetir (por ejemplo: INS-001, PT-015).",
+    "• Tipo: «Insumo» (materia prima, envases, etiquetas…) o «Producto terminado». Si lo dejas vacío, será Insumo.",
+    "• Unidad: kg, L, galón, unidad, caja… Si la dejas vacía, será «unidad».",
+    "• Stock mínimo: cuando el stock baje de esta cantidad, la app avisa que hay que reponer.",
+    "• Stock actual: lo que hay hoy en el almacén. Se registra como «inventario inicial».",
+    "• Costo y Precio: en soles y por unidad. Solo los ve el administrador.",
+    "• Proveedor: el nombre del proveedor habitual. Si todavía no está en la app, se crea.",
+    "",
+    "Si un código ya existe en la app, se actualizan sus datos y las celdas vacías no cambian nada.",
+    "El stock de los productos que ya existen no se cambia desde aquí: para corregirlo usa «Conteo físico».",
+    "",
+    "Antes de guardar, la app te muestra qué va a hacer con cada fila. No se guarda nada hasta que confirmes.",
+]
+
+
+def normalizar(texto) -> str:
+    """'Costo (S/)' → 'costo s': sin tildes, sin mayúsculas, sin signos."""
+    sin_tildes = unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", sin_tildes.lower()).strip()
+
+
+def numero_excel(texto: str) -> float | None:
+    """Acepta 12.5, 12,5, 1,234.50, 1.234,50 y S/ 12.50. Vacío = None."""
+    t = texto.strip().replace("S/", "").replace("s/", "").replace(" ", "").replace("\u00a0", "")
+    if not t:
+        return None
+    if "," in t and "." in t:
+        t = t.replace(",", "") if t.rfind(".") > t.rfind(",") else t.replace(".", "").replace(",", ".")
+    elif "," in t:
+        t = t.replace(",", ".")
+    n = float(t)
+    if not math.isfinite(n):
+        raise ValueError
+    return n
+
+
+def tipo_excel(texto: str) -> str | None:
+    t = normalizar(texto)
+    if t in ("", "insumo", "insumos", "materia prima", "mp", "envase", "envases"):
+        return "insumo"
+    if t in ("producto terminado", "productos terminados", "terminado", "producto", "pt"):
+        return "terminado"
+    return None
+
+
+def cantidad_texto(n: float) -> str:
+    return f"{n:,.2f}".rstrip("0").rstrip(".") if n % 1 else f"{n:,.0f}"
+
+
+def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
+    """Revisa cada fila y dice qué se haría con ella, sin guardar nada."""
+    mapa = {}
+    for inicio, fila in enumerate(filas[:15]):
+        mapa = {}
+        for c, titulo in enumerate(fila):
+            clave = ALIAS_COLUMNA.get(normalizar(titulo))
+            if clave and clave not in mapa:
+                mapa[clave] = c
+        if "codigo" in mapa and "nombre" in mapa:
+            break
+    else:
+        raise HTTPException(400, "No se encontraron las columnas «Código» y «Nombre». Descarga la plantilla y usa sus títulos.")
+    datos = filas[inicio + 1:]
+    if len(datos) > MAX_FILAS_IMPORTAR:
+        raise HTTPException(400, f"El archivo tiene más de {MAX_FILAS_IMPORTAR} filas. Divídelo en partes.")
+
+    productos = {p.codigo: p for p in db.scalars(select(Producto))}
+    proveedores = {normalizar(p.nombre): p for p in db.scalars(select(Proveedor))}
+    nombre_proveedor = {p.id: p.nombre for p in proveedores.values()}
+    stock_de = dict(db.execute(select(Movimiento.producto_id, func.sum(Movimiento.cantidad))
+                               .where(VIGENTE).group_by(Movimiento.producto_id)).all())
+    vistos: dict[str, int] = {}
+    proveedores_nuevos: dict[str, str] = {}
+    resultado = []
+
+    for n, fila in enumerate(datos, start=inicio + 2):
+        if not any(str(x).strip() for x in fila):
+            continue
+        celda = lambda k: str(fila[mapa[k]]).strip() if k in mapa and mapa[k] < len(fila) else ""
+        errores, cambios, notas, valores = [], [], [], {}
+        codigo, nombre = celda("codigo").upper(), celda("nombre")
+        if not codigo:
+            errores.append("falta el código")
+        elif len(codigo) > 50:
+            errores.append("el código tiene más de 50 caracteres")
+        elif codigo in vistos:
+            errores.append(f"el código está repetido (también en la fila {vistos[codigo]})")
+        else:
+            vistos[codigo] = n
+        if len(nombre) > 200:
+            errores.append("el nombre tiene más de 200 caracteres")
+        elif nombre:
+            valores["nombre"] = nombre
+        if celda("tipo"):
+            tipo = tipo_excel(celda("tipo"))
+            if tipo:
+                valores["tipo"] = tipo
+            else:
+                errores.append(f"tipo «{celda('tipo')}» no válido: usa Insumo o Producto terminado")
+        if celda("unidad"):
+            if len(celda("unidad")) > 20:
+                errores.append("la unidad tiene más de 20 caracteres")
+            else:
+                valores["unidad"] = celda("unidad")
+        for clave, etiqueta, maximo in (("minimo", "stock mínimo", MAX_CANTIDAD), ("stock", "stock actual", MAX_CANTIDAD),
+                                         ("costo", "costo", MAX_PRECIO), ("precio", "precio", MAX_PRECIO)):
+            try:
+                valor = numero_excel(celda(clave))
+            except ValueError:
+                errores.append(f"el {etiqueta} «{celda(clave)}» no es un número")
+                continue
+            if valor is None:
+                continue
+            if valor < 0:
+                errores.append(f"el {etiqueta} no puede ser negativo")
+            elif valor > maximo:
+                errores.append(f"el {etiqueta} es demasiado grande")
+            else:
+                valores[clave] = round(valor, 4)
+        if celda("proveedor"):
+            texto = celda("proveedor")
+            existente = proveedores.get(normalizar(texto))
+            if len(texto) > 120:
+                errores.append("el nombre del proveedor tiene más de 120 caracteres")
+            elif existente and not existente.activo:
+                errores.append(f"el proveedor {existente.nombre} está desactivado")
+            else:
+                valores["proveedor"] = existente.nombre if existente else texto
+                if not existente:
+                    proveedores_nuevos.setdefault(normalizar(texto), texto)
+
+        p = productos.get(codigo)
+        if p is None:
+            accion = "nuevo"
+            if not nombre:
+                errores.append("falta el nombre")
+            if valores.get("stock"):
+                notas.append(f"entra con {cantidad_texto(valores['stock'])} {valores.get('unidad', 'unidad')} de inventario inicial")
+        else:
+            accion = "actualizar"
+            comparar = [
+                ("nombre", "nombre", p.nombre, lambda v: v),
+                ("tipo", "tipo", p.tipo, lambda v: NOMBRE_TIPO[v]),
+                ("unidad", "unidad", p.unidad, lambda v: v),
+                ("minimo", "stock mínimo", p.stock_minimo, cantidad_texto),
+                ("costo", "costo", p.costo, lambda v: f"S/ {v:,.2f}"),
+                ("precio", "precio", p.precio, lambda v: f"S/ {v:,.2f}"),
+                ("proveedor", "proveedor", nombre_proveedor.get(p.proveedor_id, ""), lambda v: v or "ninguno"),
+            ]
+            for clave, etiqueta, actual, mostrar in comparar:
+                if clave in valores and valores[clave] != actual:
+                    cambios.append(f"{etiqueta}: {mostrar(actual) if actual not in (None, '') else 'vacío'} → {mostrar(valores[clave])}")
+            if not p.activo:
+                cambios.append("estaba desactivado: se vuelve a activar")
+            actual = stock_de.get(p.id, 0) or 0
+            if "stock" in valores and abs(valores["stock"] - actual) > 1e-9:
+                notas.append(f"el stock no se cambia (hoy hay {cantidad_texto(actual)}); para corregirlo usa Conteo físico")
+            if not cambios:
+                accion = "igual"
+        if errores:
+            accion = "error"
+        resultado.append({"fila": n, "codigo": codigo, "nombre": nombre or (p.nombre if p else ""),
+                          "accion": accion, "errores": errores, "cambios": cambios, "notas": notas, "valores": valores})
+
+    cuenta = {a: sum(1 for r in resultado if r["accion"] == a) for a in ("nuevo", "actualizar", "igual", "error")}
+    return {"filas": resultado, "cuenta": cuenta, "columnas": sorted(mapa, key=mapa.get),
+            "proveedores_nuevos": sorted(proveedores_nuevos.values(), key=str.lower)}
+
+
+def aplicar_importacion(db: Session, analisis: dict, usuario: Usuario) -> None:
+    proveedores = {normalizar(p.nombre): p for p in db.scalars(select(Proveedor))}
+    for nombre in analisis["proveedores_nuevos"]:
+        proveedor = Proveedor(nombre=nombre)
+        db.add(proveedor)
+        proveedores[normalizar(nombre)] = proveedor
+    db.flush()
+    productos = {p.codigo: p for p in db.scalars(select(Producto))}
+    for fila in analisis["filas"]:
+        v = fila["valores"]
+        proveedor_id = proveedores[normalizar(v["proveedor"])].id if "proveedor" in v else None
+        if fila["accion"] == "nuevo":
+            p = Producto(codigo=fila["codigo"], nombre=v["nombre"], tipo=v.get("tipo", "insumo"),
+                         unidad=v.get("unidad", "unidad"), stock_minimo=v.get("minimo", 0),
+                         costo=v.get("costo", 0), precio=v.get("precio", 0), proveedor_id=proveedor_id)
+            db.add(p)
+            db.flush()
+            if v.get("stock"):
+                db.add(Movimiento(producto_id=p.id, cantidad=v["stock"], motivo=MOTIVO_INICIAL,
+                                  usuario=usuario.nombre, usuario_id=usuario.id,
+                                  costo_unitario=v.get("costo") or None))
+        elif fila["accion"] == "actualizar":
+            p = productos[fila["codigo"]]
+            for clave, campo in (("nombre", "nombre"), ("tipo", "tipo"), ("unidad", "unidad"),
+                                 ("minimo", "stock_minimo"), ("costo", "costo"), ("precio", "precio")):
+                if clave in v:
+                    setattr(p, campo, v[clave])
+            if proveedor_id is not None:
+                p.proveedor_id = proveedor_id
+            p.activo = True
+
+
+class ArchivoImportar(BaseModel):
+    nombre: str = Field(max_length=200)                 # nombre del archivo: dice si es .xlsx o .csv
+    archivo: str = Field(max_length=7_000_000)          # contenido en base64
+    confirmar: bool = False                             # False = solo revisar; True = guardar
+
+
+@app.post("/productos/importar")
+async def importar_productos(datos: ArchivoImportar, db: Session = Depends(get_db),
+                             usuario: Usuario = Depends(solo_admin)):
+    texto = datos.archivo.split(",", 1)[1] if datos.archivo[:100].count(",") else datos.archivo
+    try:
+        contenido = base64.b64decode(texto, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "No se pudo leer el archivo")
+    if len(contenido) > MAX_ARCHIVO:
+        raise HTTPException(400, "El archivo pesa más de 5 MB")
+    try:
+        filas = excel.leer_tabla(contenido, datos.nombre, "Productos")
+    except excel.ArchivoInvalido as e:
+        raise HTTPException(400, str(e))
+    except Exception:
+        raise HTTPException(400, "No se pudo leer el archivo. Ábrelo en Excel, guárdalo como .xlsx y vuelve a intentarlo.")
+    if datos.confirmar:
+        bloquear_escritura(db)   # nadie más cambia productos mientras se importa
+    analisis = analizar_importacion(db, filas)
+    cuenta = analisis["cuenta"]
+    if datos.confirmar:
+        if cuenta["error"]:
+            raise HTTPException(400, f"Hay {cuenta['error']} {'fila' if cuenta['error'] == 1 else 'filas'} con errores. "
+                                     "Corrígelas en el Excel y vuelve a subirlo.")
+        if not cuenta["nuevo"] and not cuenta["actualizar"]:
+            raise HTTPException(400, "No hay nada que importar: todo está igual que en la app.")
+        aplicar_importacion(db, analisis, usuario)
+        db.commit()
+        await gestor.avisar({"evento": "productos_importados"})
+    for fila in analisis["filas"]:
+        del fila["valores"]
+    return {**analisis, "guardado": datos.confirmar}
+
+
+def hojas_excel(filas_productos: list[list]) -> list[dict]:
+    return [
+        {"nombre": "Productos", "encabezado": True, "texto": [0],
+         "anchos": [a for _, _, a in COLUMNAS_EXCEL], "listas": {2: list(NOMBRE_TIPO.values())},
+         "filas": [[t for _, t, _ in COLUMNAS_EXCEL], *filas_productos]},
+        {"nombre": "Instrucciones", "titulo": True, "anchos": [110], "filas": [[t] for t in INSTRUCCIONES_EXCEL]},
+    ]
+
+
+def respuesta_excel(contenido: bytes, nombre: str) -> Response:
+    return Response(contenido, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{nombre}"', "Cache-Control": "no-store"})
+
+
+@app.get("/productos/plantilla")
+def plantilla_productos(_: Usuario = Depends(solo_admin)):
+    return respuesta_excel(excel.escribir_xlsx(hojas_excel([])), "plantilla-productos.xlsx")
+
+
+@app.get("/productos/excel")
+def exportar_productos(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    """Los productos activos en el mismo formato de la plantilla: se pueden corregir y volver a subir."""
+    proveedores = {p.id: p.nombre for p in db.scalars(select(Proveedor))}
+    consulta, _, _ = consulta_stock()
+    filas = [[p.codigo, p.nombre, NOMBRE_TIPO.get(p.tipo, p.tipo), p.unidad, p.stock_minimo, stock,
+              p.costo, p.precio, proveedores.get(p.proveedor_id, "")]
+             for p, stock, _, _ in db.execute(consulta.where(Producto.activo).order_by(Producto.codigo)).all()]
+    return respuesta_excel(excel.escribir_xlsx(hojas_excel(filas)), f"productos-{date.today():%Y-%m-%d}.xlsx")
 
 
 @app.post("/productos/{producto_id}/activo")
