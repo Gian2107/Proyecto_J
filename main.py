@@ -687,10 +687,19 @@ def guardar_config_correo(datos: ConfigCorreo, _: Usuario = Depends(solo_admin))
 
 
 @app.post("/correo/prueba")
-async def probar_correo(_: Usuario = Depends(solo_admin)):
+async def probar_correo(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    """Envía la confirmación de que los avisos están activos, con el estado actual del inventario."""
     config = correo.leer()
+    consulta, _stock, _estado = consulta_stock()
+    filas = db.execute(consulta.where(Producto.activo.is_(True)).order_by(Producto.nombre)).all()
+    alertas = sorted(
+        ({"producto_id": p.id, "codigo": p.codigo, "producto": p.nombre, "estado": estado, "stock": stock,
+          "stock_minimo": p.stock_minimo, "unidad": p.unidad}
+         for p, stock, _u, estado in filas if estado != "ok"),
+        key=lambda a: (a["estado"] != "agotado", a["producto"]))
+    contenido = correo.correo_activacion(config["enlace"], {"productos": len(filas), "alertas": alertas})
     try:
-        await asyncio.to_thread(correo.enviar, *correo.correo_prueba(config["enlace"]), config)
+        await asyncio.to_thread(correo.enviar, *contenido, config)
     except correo.ErrorCorreo as e:
         correo.anotar(str(e))
         raise HTTPException(400, str(e))

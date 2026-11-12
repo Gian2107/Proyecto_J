@@ -79,7 +79,7 @@ class TestAvisosPorCorreo(PruebaBase):
         r = self.admin.post("/correo/prueba")
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(ENVIADOS[0]["To"], "jefe@gmail.com, compras@empresa.pe")
-        self.assertIn("Prueba de avisos", ENVIADOS[0]["Subject"])
+        self.assertEqual(ENVIADOS[0]["Subject"], "Avisos de inventario activados · Technological Solution")
         self.assertIsNotNone(correo.leer()["ultimo_envio"])
 
     def test_clave_incorrecta_da_un_mensaje_claro(self):
@@ -103,9 +103,22 @@ class TestAvisosPorCorreo(PruebaBase):
         mensaje = ENVIADOS[0]
         self.assertEqual(mensaje["Subject"], "2 productos necesitan reposición (1 agotado)")
         texto = mensaje.get_body(("plain",)).get_content()
-        self.assertIn("Azucar: 0 kg (mínimo 5). AGOTADO", texto)
-        self.assertIn("Harina: 5 kg (mínimo 10). Bajo el mínimo", texto)
-        self.assertIn("http://192.168.18.34:8000", texto)
+        self.assertIn("- Azucar (B): quedan 0 kg, mínimo 5, faltan 5. Agotado", texto)
+        self.assertIn("- Harina (A): quedan 5 kg, mínimo 10, faltan 5. Bajo el mínimo", texto)
+        self.assertIn("http://192.168.18.34:8000/reportes", texto)
+        # El logo va incrustado en el correo
+        self.assertIn("image/jpeg", [parte.get_content_type() for parte in mensaje.walk()])
+
+    def test_confirmacion_incluye_el_estado_del_inventario(self):
+        self.configurar()
+        a = self.crear_producto(codigo="A", nombre="Harina", minimo=10)
+        self.crear_producto(codigo="B", nombre="Azucar", minimo=5)
+        self.mover(a, 4)
+        self.admin.post("/correo/prueba")
+        texto = ENVIADOS[0].get_body(("plain",)).get_content()
+        self.assertIn("Estado actual: 2 productos activos, 1 bajo el mínimo, 1 agotado.", texto)
+        self.assertIn("- Azucar (B): quedan 0 kg", texto)
+        self.assertIn("- Harina (A): quedan 4 kg, mínimo 10, faltan 6", texto)
 
     def test_desactivado_no_envia(self):
         self.configurar(activo=False)

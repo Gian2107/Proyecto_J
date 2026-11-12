@@ -63,7 +63,7 @@ Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define 
 
 ## Avisos por correo
 
-La app puede enviar un correo cuando un producto queda bajo su mínimo o se agota (si bajan varios a la vez, llega uno solo con la lista). Se configura en **Usuarios → Avisos por correo**, con el botón **Guardar y enviar prueba** para comprobarlo.
+La app puede enviar un correo cuando un producto queda bajo su mínimo o se agota (si bajan varios a la vez, llega uno solo con la lista). Se configura en **Usuarios → Avisos por correo**, con el botón **Guardar y enviar confirmación** para comprobarlo (llega un correo con el estado actual del inventario).
 
 - Con **Gmail** hace falta una **contraseña de aplicación** (no la contraseña normal): activa la verificación en dos pasos y créala en https://myaccount.google.com/apppasswords.
 - La configuración se guarda en `correo.json`, junto a `inventario.db`. Ese archivo tiene la contraseña de aplicación, por eso **no se sube a GitHub**. Si pasas la app a otra PC, vuelve a configurarla (o copia ese archivo).

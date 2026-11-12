@@ -116,7 +116,7 @@
         <input id="co-enlace" maxlength="200" placeholder="http://192.168.18.34:8000"></label>
       <p class="error-form" id="co-error"></p>
       <div class="hoja-acciones">
-        <button type="button" class="btn btn-sec" id="co-probar">Guardar y enviar prueba</button>
+        <button type="button" class="btn btn-sec" id="co-probar">Guardar y enviar confirmación</button>
         <button type="submit" class="btn">Guardar</button>
       </div>
     </form>
@@ -423,11 +423,11 @@
       b.textContent = "Enviando…";
       const r = await enviar("/correo/prueba");
       b.disabled = false;
-      b.textContent = "Guardar y enviar prueba";
+      b.textContent = "Guardar y enviar confirmación";
       cargarCorreo();
       if (!r.ok) { co("error").textContent = r.datos.detail; return; }
       dlgCorreo.close();
-      aviso("Correo de prueba enviado", { texto: `Revisa la bandeja de ${r.datos.destinatarios.join(", ")} (y la carpeta de spam).`, tipo: "exito", ms: 8000 });
+      aviso("Correo de confirmación enviado", { texto: `Revisa la bandeja de ${r.datos.destinatarios.join(", ")} (y la carpeta de spam).`, tipo: "exito", ms: 8000 });
     };
 
     montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarRespaldo(); cargarCorreo(); });
