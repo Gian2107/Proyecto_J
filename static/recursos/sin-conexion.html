@@ -32,10 +32,18 @@
     </filter>
   </svg>
   <div class="caja">
-    <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="212" height="70"></span>
+    <span class="marca-gva" id="logo"><img src="/marca/logo" alt=""></span>
     <h1>No hay conexión con el servidor</h1>
     <p>Revisa que el celular esté conectado al Wi-Fi del local y que la computadora del inventario esté encendida.</p>
     <button onclick="location.reload()">Volver a intentar</button>
   </div>
+  <script>
+    // Última marca guardada por el service worker: logo claro, oscuro o transparente
+    fetch("/marca").then(r => r.json()).then(m => {
+      const logo = document.getElementById("logo");
+      if (m.configurada && !m.logo_propio) logo.remove();
+      else logo.className = `marca-gva fondo-${m.logo_propio ? m.logo_fondo : "oscuro"}`;
+    }).catch(() => {});
+  </script>
 </body>
 </html>

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bienvenida · Configurar el inventario</title>
+  <meta name="theme-color" content="#0B0D24">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700&family=Orbitron:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .bienvenida { max-width: 640px; margin: 0 auto; padding: 36px 16px 60px; }
+    .cabeza { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; margin-bottom: 26px; }
+    .cabeza .marca-gva { --alto-logo: 60px; }
+    .cabeza h1 { margin: 6px 0 0; font-size: 28px; }
+    .cabeza p { margin: 0; color: var(--tinta-suave); max-width: 460px; line-height: 1.5; }
+    .seccion { border-radius: var(--radio); padding: 22px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .seccion h2 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+    .num-paso {
+      width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
+      font-size: 14px; background: var(--marca-claro); color: var(--marca); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .35);
+    }
+    .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .opcional { font-weight: 400; color: var(--tinta-suave); }
+
+    .subir-logo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .vista-cab {
+      display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 16px; border-radius: 12px;
+      background: rgba(11, 13, 36, .85); border: 1px solid var(--linea); overflow: hidden;
+    }
+    .vista-cab .marca-gva { --alto-logo: 42px; }
+    .vista-cab .nombre-marca { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .vista-titulo { font-size: 13px; color: var(--tinta-suave); margin-bottom: -6px; }
+    #logo-archivo { display: none; }
+    .listo { text-align: center; }
+    .listo .btn { width: 100%; min-height: 52px; font-size: 17px; }
+    .hecho-por { text-align: center; font-size: 12px; color: var(--tinta-suave); margin-top: 18px; }
+
+    @media (max-width: 560px) {
+      .dos { grid-template-columns: 1fr; }
+      .cabeza h1 { font-size: 24px; }
+      .seccion { padding: 18px 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="bienvenida">
+    <div class="cabeza">
+      <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA"></span>
+      <h1>Te damos la bienvenida</h1>
+      <p>Antes de empezar, cuéntanos de tu empresa y crea la cuenta del administrador. Toma un par de minutos y todo se puede cambiar después.</p>
+    </div>
+
+    <form id="form" novalidate>
+      <section class="seccion vidrio">
+        <h2><span class="num-paso">1</span>Tu empresa</h2>
+        <label class="campo"><span>Nombre de la empresa</span>
+          <input id="e-nombre" maxlength="120" placeholder="Limpieza Total S.A.C." required autocomplete="organization"></label>
+        <div class="dos">
+          <label class="campo"><span>Nombre corto <span class="opcional">(para el celular)</span></span>
+            <input id="e-corto" maxlength="15" placeholder="Limpieza Total"></label>
+          <label class="campo"><span>RUC <span class="opcional">(opcional)</span></span>
+            <input id="e-ruc" maxlength="11" inputmode="numeric" placeholder="20123456789"></label>
+        </div>
+        <label class="campo"><span>Dirección <span class="opcional">(opcional, sale en los reportes)</span></span>
+          <input id="e-direccion" maxlength="200" autocomplete="street-address"></label>
+        <label class="campo"><span>Teléfono <span class="opcional">(opcional)</span></span>
+          <input id="e-telefono" maxlength="40" inputmode="tel" autocomplete="tel"></label>
+
+        <div class="campo">
+          <span>Logo <span class="opcional">(opcional)</span></span>
+          <div class="subir-logo">
+            <button type="button" class="btn btn-sec" id="btn-logo">Elegir imagen</button>
+            <button type="button" class="btn btn-sec" id="btn-quitar-logo" hidden>Quitar</button>
+            <input type="file" id="logo-archivo" accept="image/png,image/jpeg,image/webp">
+          </div>
+        </div>
+        <div id="logo-opciones" hidden>
+          <fieldset>
+            <legend>Fondo del logo</legend>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="fondo" value="claro">Claro</label>
+              <label class="chip"><input type="radio" name="fondo" value="oscuro">Oscuro</label>
+              <label class="chip"><input type="radio" name="fondo" value="transparente">Transparente</label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="vista-titulo">Así se verá en la barra de la app</div>
+        <div class="vista-cab" id="vista"></div>
+      </section>
+
+      <section class="seccion vidrio">
+        <h2><span class="num-paso">2</span>Cuenta del administrador</h2>
+        <p class="tenue" style="margin:-6px 0 0;font-size:14px">El administrador crea productos y usuarios, y ve costos y precios. Después podrás crear las cuentas de los operarios.</p>
+        <label class="campo"><span>Tu nombre</span>
+          <input id="a-nombre" maxlength="100" placeholder="María Gómez" required autocomplete="name"></label>
+        <label class="campo"><span>Usuario para entrar</span>
+          <input id="a-user" maxlength="50" placeholder="mgomez" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <div id="claves"></div>
+      </section>
+
+      <div class="listo">
+        <p class="error-form" id="error" role="alert"></p>
+        <button class="btn" id="btn-listo">Empezar a usar el inventario</button>
+      </div>
+    </form>
+    <p class="hecho-por">Sistema de inventario por <b>GVA · Technological Solution</b></p>
+  </main>
+
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    document.body.insertAdjacentHTML("beforeend", FILTRO_LOGO);
+    $("claves").innerHTML = campoClave("a-clave", "Contraseña") + campoClave("a-repetir", "Repite la contraseña")
+      + listaRequisitos("a-requisitos");
+    let logo = null;   // { img, vista, imagen, fondo }
+
+    const fondoElegido = () => document.querySelector('[name="fondo"]:checked')?.value || "claro";
+
+    function vistaPrevia() {
+      const nombre = $("e-nombre").value.trim() || "Nombre de tu empresa";
+      const img = logo ? `<span class="marca-gva fondo-${fondoElegido()}"><img src="${logo.vista}" alt=""></span>` : "";
+      $("vista").innerHTML = img + `<span class="nombre-marca">${esc(nombre)}</span>`;
+    }
+
+    $("btn-logo").onclick = () => $("logo-archivo").click();
+    $("logo-archivo").onchange = async e => {
+      const archivo = e.target.files[0];
+      e.target.value = "";
+      if (!archivo) return;
+      try {
+        logo = await prepararLogo(archivo);
+      } catch (err) {
+        aviso("No se pudo usar la imagen", { texto: err.message, tipo: "error" });
+        return;
+      }
+      document.querySelector(`[name="fondo"][value="${logo.fondo}"]`).checked = true;
+      $("logo-opciones").hidden = $("btn-quitar-logo").hidden = false;
+      $("btn-logo").textContent = "Cambiar imagen";
+      vistaPrevia();
+    };
+    $("btn-quitar-logo").onclick = () => {
+      logo = null;
+      $("logo-opciones").hidden = $("btn-quitar-logo").hidden = true;
+      $("btn-logo").textContent = "Elegir imagen";
+      vistaPrevia();
+    };
+    document.querySelectorAll('[name="fondo"]').forEach(r => r.onchange = vistaPrevia);
+    $("e-nombre").oninput = vistaPrevia;
+    const revisar = () => revisarClaves($("a-clave").value, $("a-repetir").value, "a-requisitos");
+    $("a-clave").oninput = $("a-repetir").oninput = revisar;
+    vistaPrevia();
+
+    $("form").onsubmit = async e => {
+      e.preventDefault();
+      const error = t => { $("error").textContent = t; };
+      if (!$("e-nombre").value.trim()) { error("Escribe el nombre de la empresa."); $("e-nombre").focus(); return; }
+      if (!$("a-nombre").value.trim() || !$("a-user").value.trim()) { error("Escribe tu nombre y tu usuario para entrar."); return; }
+      if (!revisar()) { error("Revisa la contraseña: al menos 8 caracteres y las dos iguales."); $("a-clave").focus(); return; }
+      error("");
+      $("btn-listo").disabled = true;
+      $("btn-listo").textContent = "Guardando…";
+      const fondo = fondoElegido();
+      const datos = {
+        empresa: { nombre: $("e-nombre").value, nombre_corto: $("e-corto").value, ruc: $("e-ruc").value,
+                   direccion: $("e-direccion").value, telefono: $("e-telefono").value },
+        nombre: $("a-nombre").value, username: $("a-user").value, clave: $("a-clave").value,
+        logo: logo && { imagen: logo.imagen, fondo, iconos: iconosLogo(logo.img, fondo) },
+      };
+      const r = await fetch("/configuracion-inicial", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos),
+      });
+      const res = await r.json().catch(() => ({}));
+      if (r.ok) { location.href = "/resumen"; return; }
+      if (r.status === 409) { location.href = "/login"; return; }
+      $("btn-listo").disabled = false;
+      $("btn-listo").textContent = "Empezar a usar el inventario";
+      error(typeof res.detail === "string" ? res.detail : "Revisa los datos: hay un campo demasiado largo o vacío.");
+    };
+  </script>
+</body>
+</html>

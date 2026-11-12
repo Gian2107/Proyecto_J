@@ -1,7 +1,29 @@
 from datetime import datetime
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
+
+
+class Empresa(Base):
+    """Datos y marca de la empresa que usa la app (una sola fila, id = 1).
+
+    El logo y los íconos se guardan en la base: así viajan con las copias de seguridad."""
+    __tablename__ = "empresa"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(120), default="")
+    nombre_corto: Mapped[str] = mapped_column(String(15), default="")   # bajo el ícono del celular
+    ruc: Mapped[str] = mapped_column(String(20), default="")
+    direccion: Mapped[str] = mapped_column(String(200), default="")
+    telefono: Mapped[str] = mapped_column(String(40), default="")
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    logo_tipo: Mapped[str] = mapped_column(String(20), default="")
+    logo_fondo: Mapped[str] = mapped_column(String(15), default="claro")   # oscuro, claro o transparente
+    icono_64: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    icono_180: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    icono_192: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    icono_512: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    actualizado: Mapped[datetime] = mapped_column(default=datetime.now)
 
 
 class Proveedor(Base):

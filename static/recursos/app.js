@@ -68,8 +68,18 @@ const ICONOS = {
   buscar: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
 };
 
-// Marca GVA (la misma del inicio de sesión). El filtro quita el fondo negro del JPG.
-const LOGO = `<span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="127" height="42"></span>`;
+// Marca: la de la empresa cliente cuando ya se configuró; si no, la de GVA.
+// El filtro #sin-fondo quita el fondo negro de los logos oscuros.
+let pedidoMarca = null;
+function cargarMarca() {
+  pedidoMarca ??= fetch("/marca").then(r => r.json()).catch(() =>
+    ({ configurada: false, nombre: "Technological Solution", nombre_corto: "Inventario GVA", logo_fondo: "oscuro", logo_propio: false, version: 0 }));
+  return pedidoMarca;
+}
+const tieneLogo = m => m.logo_propio || !m.configurada;
+const logoHTML = m => tieneLogo(m)
+  ? `<span class="marca-gva fondo-${m.logo_propio ? m.logo_fondo : "oscuro"}"><img src="/marca/logo?v=${m.version}" alt="${esc(m.nombre)}"></span>`
+  : "";
 const FILTRO_LOGO = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="sin-fondo" color-interpolation-filters="sRGB">
     <!-- Lo oscuro se vuelve transparente: alfa según el brillo del píxel -->
@@ -82,7 +92,7 @@ const icono = (nombre, tam = 22) =>
         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[nombre]}</svg>`;
 
 async function montarMarco(actual) {
-  const yo = await (await api("/me")).json();
+  const [yo, marca] = await Promise.all([api("/me").then(r => r.json()), cargarMarca()]);
 
   const enlaces = [
     { id: "resumen", url: "/resumen", texto: "Resumen" },
@@ -92,7 +102,7 @@ async function montarMarco(actual) {
   ];
   if (yo.rol === "admin") enlaces.push(
     { id: "proveedores", url: "/compras", texto: "Proveedores" },
-    { id: "usuarios", url: "/admin", texto: "Usuarios" },
+    { id: "usuarios", url: "/admin", texto: "Ajustes" },
   );
 
   const enlace = (e, conIcono) => `
@@ -106,7 +116,7 @@ async function montarMarco(actual) {
   cab.className = "barra-sup";
   cab.innerHTML = `
     <div class="barra-sup-in">
-      <a class="logo" href="/resumen">${LOGO}<span class="logo-texto nombre-marca">Technological Solution</span></a>
+      <a class="logo ${tieneLogo(marca) ? "" : "sin-logo"}" href="/resumen">${logoHTML(marca)}<span class="logo-texto nombre-marca">${esc(marca.nombre)}</span></a>
       <nav class="nav-sup" aria-label="Secciones">${enlaces.map(e => enlace(e, false)).join("")}</nav>
       <div class="usuario-caja">
         <span class="en-vivo" id="en-vivo" hidden>Conectando</span>
@@ -119,6 +129,8 @@ async function montarMarco(actual) {
     </div>`;
   document.body.prepend(cab);
   document.body.insertAdjacentHTML("beforeend", FILTRO_LOGO);
+  // Nombre bajo el ícono al agregarla a la pantalla de inicio del iPhone
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", marca.nombre_corto);
 
   const inf = document.createElement("nav");
   inf.className = "nav-inf";
@@ -161,7 +173,7 @@ function avisoInstalar() {
   const caja = document.createElement("div");
   caja.className = "aviso-instalar";
   caja.innerHTML = `
-    <img src="/recursos/icono-192.png" alt="" width="44" height="44">
+    <img src="/marca/icono/192" alt="" width="44" height="44">
     <div><strong>Ten la app a un toque</strong><span>${pasos}</span></div>
     <div class="aviso-instalar-botones">
       <button class="btn" id="btn-instalar" ${pedidoInstalar ? "" : "hidden"}>Instalar</button>
@@ -315,4 +327,73 @@ function descargarCSV(nombre, encabezado, filas) {
   a.href = URL.createObjectURL(blob);
   a.download = nombre;
   a.click();
+}
+
+// ---------- Logo de la empresa ----------
+// Se prepara en el navegador: se achica, se detecta el color de fondo y se crean los íconos del celular.
+const TAMANOS_ICONO = [64, 180, 192, 512];
+const FONDO_ICONO = { oscuro: "#0B0D24", claro: "#FFFFFF", transparente: "#FFFFFF" };
+
+function abrirImagen(archivo) {
+  return new Promise((ok, mal) => {
+    if (!/^image\/(png|jpeg|webp)$/.test(archivo.type)) return mal(new Error("Usa una imagen PNG, JPG o WEBP"));
+    if (archivo.size > 8_000_000) return mal(new Error("La imagen pesa más de 8 MB. Usa una más liviana."));
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(img.src); ok(img); };
+    img.onerror = () => mal(new Error("No se pudo leer la imagen"));
+    img.src = URL.createObjectURL(archivo);
+  });
+}
+
+// Mira las orillas del logo: ¿fondo transparente, oscuro o claro?
+function detectarFondo(img) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 40;
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0, 40, 40);
+  const px = g.getImageData(0, 0, 40, 40).data;
+  let transparentes = 0, brillo = 0, n = 0;
+  for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
+    if (x > 1 && x < 38 && y > 1 && y < 38) continue;   // solo el borde
+    const i = (y * 40 + x) * 4;
+    if (px[i + 3] < 40) { transparentes++; continue; }
+    brillo += (px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11); n++;
+  }
+  if (transparentes > (transparentes + n) * .5) return "transparente";
+  return brillo / Math.max(n, 1) < 70 ? "oscuro" : "claro";
+}
+
+const sinPrefijo = url => url.split(",", 2)[1];
+
+function iconosLogo(img, fondo) {
+  const iconos = {};
+  for (const tam of TAMANOS_ICONO) {
+    const c = document.createElement("canvas");
+    c.width = c.height = tam;
+    const g = c.getContext("2d");
+    g.fillStyle = FONDO_ICONO[fondo];
+    g.fillRect(0, 0, tam, tam);
+    const margen = tam * (tam >= 180 ? .16 : .08);   // zona segura para los íconos redondeados
+    const escala = Math.min((tam - 2 * margen) / img.width, (tam - 2 * margen) / img.height);
+    const w = img.width * escala, h = img.height * escala;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, (tam - w) / 2, (tam - h) / 2, w, h);
+    iconos[tam] = sinPrefijo(c.toDataURL("image/png"));
+  }
+  return iconos;
+}
+
+// Devuelve { img, vista, imagen (base64), fondo } listo para enviar con iconosLogo(img, fondo)
+async function prepararLogo(archivo) {
+  const img = await abrirImagen(archivo);
+  const escala = Math.min(1, 800 / img.width, 300 / img.height);
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * escala);
+  c.height = Math.round(img.height * escala);
+  const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, 0, 0, c.width, c.height);
+  let vista = c.toDataURL("image/png");
+  if (vista.length > 1_400_000) vista = c.toDataURL("image/jpeg", .9);   // fotos: JPG pesa menos
+  return { img, vista, imagen: sinPrefijo(vista), fondo: detectarFondo(img) };
 }

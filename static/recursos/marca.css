@@ -27,3 +27,13 @@
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 6px rgba(56, 189, 248, .4));
 }
+
+/* Logo de la empresa cliente. El fondo se elige al subirlo:
+   oscuro → se quita el negro con el filtro; claro → va sobre una placa blanca; transparente → tal cual */
+.marca-gva.fondo-claro::before, .marca-gva.fondo-transparente::before { display: none; }
+.marca-gva.fondo-claro {
+  background: #fff; border-radius: .16em; padding: .08em .14em; box-sizing: content-box;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .25), 0 .06em .2em rgba(0, 0, 0, .35);
+}
+.marca-gva.fondo-claro img { height: .84em; filter: none; }
+.marca-gva.fondo-transparente img { filter: drop-shadow(0 .03em .08em rgba(0, 0, 0, .55)); }

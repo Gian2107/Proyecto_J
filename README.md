@@ -24,6 +24,12 @@ Requisitos: Windows con [Python 3](https://www.python.org/downloads/) instalado.
 
    Si estás pasando la app a otra PC, en vez de esto copia tu `inventario.db` (o la copia de seguridad más reciente, renombrada a `inventario.db`) dentro de la carpeta.
 
+## Primer uso: datos de la empresa
+
+En una instalación nueva (sin usuarios), al abrir la app aparece la pantalla de **bienvenida**: ahí se ponen el nombre, RUC, dirección, teléfono y logo de la empresa, y se crea la cuenta del administrador. No hace falta usar `crear_admin.py`.
+
+El nombre y el logo salen en la barra de la app, el inicio de sesión, el ícono del celular, los reportes impresos y los correos de aviso. Se cambian cuando quieras en **Ajustes → Tu empresa**. Al subir el logo, la app detecta si su fondo es claro, oscuro o transparente (se puede corregir a mano) y genera sola los íconos del celular.
+
 ## Usar la app
 
 Haz doble clic en **`iniciar_servidor.bat`**. Se abre una ventana que muestra las direcciones:
@@ -63,7 +69,7 @@ Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define 
 
 ## Avisos por correo
 
-La app puede enviar un correo cuando un producto queda bajo su mínimo o se agota (si bajan varios a la vez, llega uno solo con la lista). Se configura en **Usuarios → Avisos por correo**, con el botón **Guardar y enviar confirmación** para comprobarlo (llega un correo con el estado actual del inventario).
+La app puede enviar un correo cuando un producto queda bajo su mínimo o se agota (si bajan varios a la vez, llega uno solo con la lista). Se configura en **Ajustes → Avisos por correo**, con el botón **Guardar y enviar confirmación** para comprobarlo (llega un correo con el estado actual del inventario).
 
 - Con **Gmail** hace falta una **contraseña de aplicación** (no la contraseña normal): activa la verificación en dos pasos y créala en https://myaccount.google.com/apppasswords.
 - La configuración se guarda en `correo.json`, junto a `inventario.db`. Ese archivo tiene la contraseña de aplicación, por eso **no se sube a GitHub**. Si pasas la app a otra PC, vuelve a configurarla (o copia ese archivo).
@@ -71,7 +77,7 @@ La app puede enviar un correo cuando un producto queda bajo su mínimo o se agot
 ## Contraseñas
 
 - Cada persona cambia la suya tocando su nombre, arriba a la derecha.
-- El administrador puede ponerle una nueva a cualquiera desde **Usuarios**.
+- El administrador puede ponerle una nueva a cualquiera desde **Ajustes**.
 - Si nadie puede entrar como administrador:
 
   ```powershell

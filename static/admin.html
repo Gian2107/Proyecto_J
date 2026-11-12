@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Usuarios</title>
-  <link rel="manifest" href="/recursos/manifest.json">
+  <title>Ajustes</title>
+  <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#0B0D24">
-  <link rel="icon" type="image/png" href="/recursos/favicon-64.png">
-  <link rel="apple-touch-icon" href="/recursos/icono-180.png">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <link rel="apple-touch-icon" href="/marca/icono/180">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -37,6 +37,20 @@
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
     .u-accion { display: flex; gap: 8px; }
     #clave-campos { display: flex; flex-direction: column; gap: 16px; }
+    .empresa-caja { gap: 18px; }
+    .empresa-caja > div:first-child { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+    .empresa-caja .marca-gva { --alto-logo: 46px; }
+    .empresa-caja h2 { overflow-wrap: anywhere; }
+    .em-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .em-logo { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--linea); }
+    .em-logo-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+    .em-vista {
+      display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 14px; border-radius: 10px;
+      background: rgba(11, 13, 36, .85); border: 1px solid var(--linea); overflow: hidden;
+    }
+    .em-vista .marca-gva { --alto-logo: 40px; }
+    .em-vista .nombre-marca { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 560px) { .em-dos { grid-template-columns: 1fr; } }
     .u-accion .btn { min-height: 38px; flex: 1; padding: 0 12px; white-space: nowrap; }
 
     @media (max-width: 760px) {
@@ -56,11 +70,22 @@
   <main class="contenido">
     <div class="encabezado-pag">
       <div>
-        <h1>Usuarios</h1>
-        <p>Quién puede entrar al inventario y qué puede hacer.</p>
+        <h1>Ajustes</h1>
+        <p>Tu empresa, quién puede entrar y qué puede hacer, copias de seguridad y avisos.</p>
       </div>
       <button class="btn" id="btn-nuevo">+ Nuevo usuario</button>
     </div>
+
+    <section class="tarjeta-graf respaldo-caja empresa-caja" id="empresa-caja">
+      <div>
+        <span id="em-logo-actual"></span>
+        <div>
+          <h2 id="em-titulo">Tu empresa</h2>
+          <p class="sub" id="em-texto">Revisando…</p>
+        </div>
+      </div>
+      <button class="btn btn-sec" id="btn-empresa">Editar</button>
+    </section>
 
     <section class="tarjeta-graf respaldo-caja" id="respaldo-caja">
       <div>
@@ -85,6 +110,42 @@
       <div id="lista"></div>
     </div>
   </main>
+
+  <dialog id="dlg-empresa" class="hoja">
+    <form id="em-form">
+      <h2>Tu empresa</h2>
+      <p class="hoja-sub">El nombre y el logo salen en la app, en los reportes impresos y en los correos de aviso.</p>
+      <label class="campo"><span>Nombre de la empresa</span><input id="em-nombre" maxlength="120" required></label>
+      <div class="em-dos">
+        <label class="campo"><span>Nombre corto (celular)</span><input id="em-corto" maxlength="15"></label>
+        <label class="campo"><span>RUC</span><input id="em-ruc" maxlength="11" inputmode="numeric"></label>
+      </div>
+      <label class="campo"><span>Dirección</span><input id="em-direccion" maxlength="200"></label>
+      <label class="campo"><span>Teléfono</span><input id="em-telefono" maxlength="40" inputmode="tel"></label>
+      <div class="em-logo">
+        <strong>Logo</strong>
+        <div class="em-vista" id="em-vista"></div>
+        <div class="em-logo-botones">
+          <button type="button" class="btn btn-sec" id="em-elegir">Elegir imagen</button>
+          <button type="button" class="btn btn-sec" id="em-quitar" hidden>Quitar logo</button>
+          <input type="file" id="em-archivo" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
+        <fieldset id="em-fondos" hidden>
+          <legend>Fondo del logo</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="em-fondo" value="claro">Claro</label>
+            <label class="chip"><input type="radio" name="em-fondo" value="oscuro">Oscuro</label>
+            <label class="chip"><input type="radio" name="em-fondo" value="transparente">Transparente</label>
+          </div>
+        </fieldset>
+      </div>
+      <p class="error-form" id="em-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="em-ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-correo" class="hoja">
     <form id="form-correo">
@@ -430,7 +491,105 @@
       aviso("Correo de confirmación enviado", { texto: `Revisa la bandeja de ${r.datos.destinatarios.join(", ")} (y la carpeta de spam).`, tipo: "exito", ms: 8000 });
     };
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarRespaldo(); cargarCorreo(); });
+    // ---------- Empresa: nombre, datos y logo ----------
+    const dlgEmpresa = document.getElementById("dlg-empresa");
+    const em = id => document.getElementById("em-" + id);
+    let empresa = null;
+    // Logo en edición: null = sin cambios, objeto = imagen elegida, "quitar" = borrar el actual
+    let logoNuevo = null, hayLogo = false;
+
+    const fondoEmpresa = () => document.querySelector('[name="em-fondo"]:checked')?.value || "claro";
+
+    function dibujarEmpresa(e) {
+      empresa = e;
+      em("titulo").textContent = e.configurada ? e.nombre : "Tu empresa";
+      const datos = [e.ruc && `RUC ${e.ruc}`, e.direccion, e.telefono].filter(Boolean);
+      em("texto").textContent = e.configurada
+        ? (datos.join(" · ") || "Agrega RUC, dirección y teléfono para que salgan en los reportes.")
+        : "Aún no está configurada: la app muestra el nombre y el logo de GVA. Pon los de tu empresa.";
+      em("logo-actual").innerHTML = e.logo_propio ? logoHTML(e) : "";
+      document.getElementById("btn-empresa").textContent = e.configurada ? "Editar" : "Configurar";
+    }
+
+    async function cargarEmpresa() {
+      const r = await api("/empresa");
+      if (r.ok) dibujarEmpresa(await r.json());
+    }
+
+    function vistaEmpresa() {
+      const nombre = em("nombre").value.trim() || "Nombre de tu empresa";
+      let src = "";
+      if (logoNuevo?.vista) src = logoNuevo.vista;
+      else if (hayLogo && logoNuevo !== "quitar") src = `/marca/logo?v=${empresa.version}`;
+      const img = src ? `<span class="marca-gva fondo-${fondoEmpresa()}"><img src="${src}" alt=""></span>` : "";
+      em("vista").innerHTML = img + `<span class="nombre-marca">${esc(nombre)}</span>`;
+      em("fondos").hidden = em("quitar").hidden = !src;
+      em("elegir").textContent = src ? "Cambiar imagen" : "Elegir imagen";
+    }
+
+    document.getElementById("btn-empresa").onclick = () => {
+      const e = empresa;
+      em("nombre").value = e.configurada ? e.nombre : "";
+      em("corto").value = e.configurada ? e.nombre_corto : "";
+      em("ruc").value = e.ruc; em("direccion").value = e.direccion; em("telefono").value = e.telefono;
+      logoNuevo = null;
+      hayLogo = e.logo_propio;
+      document.querySelector(`[name="em-fondo"][value="${e.logo_propio ? e.logo_fondo : "claro"}"]`).checked = true;
+      em("error").textContent = "";
+      vistaEmpresa();
+      dlgEmpresa.showModal();
+    };
+    em("nombre").oninput = vistaEmpresa;
+    document.querySelectorAll('[name="em-fondo"]').forEach(r => r.onchange = vistaEmpresa);
+    em("elegir").onclick = () => em("archivo").click();
+    em("quitar").onclick = () => { logoNuevo = "quitar"; vistaEmpresa(); };
+    em("archivo").onchange = async ev => {
+      const archivo = ev.target.files[0];
+      ev.target.value = "";
+      if (!archivo) return;
+      try {
+        logoNuevo = await prepararLogo(archivo);
+      } catch (err) {
+        em("error").textContent = err.message;
+        return;
+      }
+      document.querySelector(`[name="em-fondo"][value="${logoNuevo.fondo}"]`).checked = true;
+      em("error").textContent = "";
+      vistaEmpresa();
+    };
+
+    em("form").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const ok = em("ok");
+      ok.disabled = true;
+      ok.textContent = "Guardando…";
+      try {
+        const r = await enviarJSON("/empresa", {
+          nombre: em("nombre").value, nombre_corto: em("corto").value, ruc: em("ruc").value,
+          direccion: em("direccion").value, telefono: em("telefono").value,
+        }, "PUT");
+        if (!r.ok) { em("error").textContent = r.datos.detail; return; }
+        const fondo = fondoEmpresa();
+        let logo = logoNuevo?.vista ? logoNuevo : null;
+        if (!logo && hayLogo && logoNuevo !== "quitar" && fondo !== empresa.logo_fondo) {
+          // Solo cambió el fondo: se rehacen los íconos con el logo actual
+          const blob = await (await api(`/marca/logo?v=${empresa.version}`)).blob();
+          logo = await prepararLogo(new File([blob], "logo", { type: blob.type }));
+        }
+        if (logo) {
+          const rl = await enviarJSON("/empresa/logo", { imagen: logo.imagen, fondo, iconos: iconosLogo(logo.img, fondo) }, "PUT");
+          if (!rl.ok) { em("error").textContent = rl.datos.detail; return; }
+        } else if (logoNuevo === "quitar") {
+          await enviarJSON("/empresa/logo", undefined, "DELETE");
+        }
+        location.reload();   // la barra superior y el ícono muestran la nueva marca
+      } finally {
+        ok.disabled = false;
+        ok.textContent = "Guardar";
+      }
+    });
+
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRespaldo(); cargarCorreo(); });
   </script>
 </body>
 </html>

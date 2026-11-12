@@ -7,14 +7,14 @@ from base import PruebaBase, TestClient, main
 class TestAppInstalable(PruebaBase):
     def test_manifiesto_e_iconos(self):
         cliente = TestClient(main.app)   # sin sesión: el celular los pide antes de entrar
-        r = cliente.get("/recursos/manifest.json")
+        r = cliente.get("/manifest.json")
         self.assertEqual(r.status_code, 200)
         manifiesto = json.loads(r.content)
         self.assertEqual((manifiesto["short_name"], manifiesto["display"]), ("Inventario GVA", "standalone"))
         for icono in manifiesto["icons"]:
             with self.subTest(icono["src"]):
                 self.assertEqual(cliente.get(icono["src"]).status_code, 200)
-        self.assertEqual(cliente.get("/recursos/icono-180.png").status_code, 200)
+        self.assertEqual(cliente.get("/marca/icono/180").status_code, 200)
         self.assertEqual(cliente.get("/favicon.ico").status_code, 200)
 
     def test_service_worker_en_la_raiz(self):

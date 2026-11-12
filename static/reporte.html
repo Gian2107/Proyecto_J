@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reporte · Inventario</title>
-  <link rel="icon" type="image/png" href="/recursos/favicon-64.png">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&family=Orbitron:wght@700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/recursos/marca.css">
@@ -43,6 +43,9 @@
     }
     .banda .marca-gva { --alto-logo: 46px; }
     .banda .nombre-marca { font-size: 11px; }
+    #banda-marca { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .banda .datos-empresa { font-size: 10.5px; color: #A3A8D4; line-height: 1.45; margin-top: 3px; }
+    .banda .empresa-nombre { font-size: 15px; font-weight: 700; color: #EEF0FF; }
     .banda .titulo { margin-left: auto; text-align: right; }
     .banda h1 { margin: 0; font-size: 20px; font-weight: 700; }
     .banda p { margin: 2px 0 0; color: #A3A8D4; font-size: 12px; }
@@ -107,8 +110,7 @@
 
   <article class="hoja">
     <header class="banda">
-      <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA" width="139" height="46"></span>
-      <span class="nombre-marca">Technological<br>Solution</span>
+      <span id="banda-marca"></span>
       <div class="titulo"><h1 id="titulo">Reporte</h1><p id="subtitulo"></p></div>
     </header>
     <div class="cuerpo" id="cuerpo"><p class="vacio">Preparando el reporte…</p></div>
@@ -134,7 +136,7 @@
     };
 
     function pie(extra = "") {
-      return `<div class="pie"><span>Generado por ${esc(yo.nombre)} el ${fechaHoy} a las ${horaHoy}${extra}</span><span>Inventario GVA</span></div>`;
+      return `<div class="pie"><span>Generado por ${esc(yo.nombre)} el ${fechaHoy} a las ${horaHoy}${extra}</span><span>Sistema de inventario por GVA</span></div>`;
     }
     const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
     const cifra = (etq, valor) => `<div class="cifra"><span>${etq}</span><strong>${valor}</strong></div>`;
@@ -252,7 +254,7 @@
 
     async function armar() {
       const rep = REPORTES[tipo] || REPORTES.inventario;
-      document.title = `${rep.titulo} · Inventario GVA`;
+      cargarMarca().then(m => { document.title = `${rep.titulo} · ${m.nombre}`; });
       $("titulo").textContent = $("h-titulo").textContent = rep.titulo;
       $("cuerpo").innerHTML = '<p class="vacio">Preparando el reporte…</p>';
       const { subtitulo, html } = await rep.armar();
@@ -274,6 +276,13 @@
       $("dias").addEventListener("change", armar);
     }
 
+    cargarMarca().then(m => {
+      // Sin configurar: logo y nombre de GVA. Con empresa: su logo, su nombre y sus datos.
+      const datos = [m.ruc && `RUC ${m.ruc}`, m.direccion, m.telefono && `Tel. ${m.telefono}`].filter(Boolean);
+      $("banda-marca").innerHTML = logoHTML(m) + (m.configurada
+        ? `<div><div class="empresa-nombre">${esc(m.nombre)}</div>${datos.length ? `<div class="datos-empresa">${datos.map(esc).join(" · ")}</div>` : ""}</div>`
+        : '<span class="nombre-marca">Technological<br>Solution</span>');
+    });
     api("/me").then(r => r.json()).then(datos => { yo = datos; armar(); });
   </script>
 </body>

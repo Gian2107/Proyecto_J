@@ -29,9 +29,19 @@ DEFECTO = {
     "ultimo_error": None,
 }
 
-EMPRESA = "Technological Solution"
 LOGO = Path(__file__).parent / "static" / "recursos" / "logo-gva.jpg"
-LOGO_CID = "logo-gva"
+LOGO_CID = "logo-empresa"
+HECHO_POR = "GVA · Technological Solution"
+
+
+def marca_por_defecto() -> dict:
+    """Marca de quien hizo la app; main.py la reemplaza por la de la empresa cuando está configurada."""
+    return {"nombre": "Technological Solution", "logo": LOGO.read_bytes() if LOGO.exists() else None,
+            "logo_tipo": "image/jpeg", "logo_fondo": "oscuro", "propia": False}
+
+
+# main.py asigna aquí una función que devuelve la marca de la empresa
+obtener_marca = marca_por_defecto
 
 
 def leer() -> dict:
@@ -63,14 +73,16 @@ class ErrorCorreo(Exception):
 def armar_mensaje(asunto: str, texto: str, html: str, config: dict) -> EmailMessage:
     mensaje = EmailMessage()
     mensaje["Subject"] = asunto
-    mensaje["From"] = formataddr((f"Inventario GVA · {EMPRESA}", config["usuario"]))
+    marca = obtener_marca()
+    mensaje["From"] = formataddr((f"Inventario · {marca['nombre']}", config["usuario"]))
     mensaje["To"] = ", ".join(config["destinatarios"])
     mensaje["Message-ID"] = make_msgid(domain="inventario-gva")
     mensaje.set_content(texto)
     mensaje.add_alternative(html, subtype="html")
     # El logo va dentro del correo: se ve siempre, sin depender de internet ni de la red del local
-    if LOGO.exists():
-        mensaje.get_payload()[1].add_related(LOGO.read_bytes(), "image", "jpeg", cid=f"<{LOGO_CID}>")
+    if marca["logo"]:
+        tipo, subtipo = marca["logo_tipo"].split("/")
+        mensaje.get_payload()[1].add_related(marca["logo"], tipo, subtipo, cid=f"<{LOGO_CID}>")
     return mensaje
 
 
@@ -114,6 +126,13 @@ def _cantidad(n: float) -> str:
 def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_boton: str) -> str:
     """Estructura común: encabezado con el logo, título, contenido, botón y pie."""
     fecha = datetime.now().strftime("%d/%m/%Y a las %H:%M")
+    marca = obtener_marca()
+    nombre = escape(marca["nombre"])
+    oscuro = marca["logo_fondo"] == "oscuro"
+    fondo_cab, color_cab = ("#000000", "#C7D2FE") if oscuro else ("#FFFFFF", "#4B5563")
+    logo = (f'<img src="cid:{LOGO_CID}" height="44" alt="{nombre}" style="display:block;border:0;height:44px;'
+            f'width:auto;max-width:200px">' if marca["logo"] else f'<b style="font-size:18px;color:{color_cab}">{nombre}</b>')
+    hecho_por = (f"<br>Sistema de inventario por {escape(HECHO_POR)}." if marca["propia"] else "")
     boton = (f"""<tr><td class="px" style="padding:4px 32px 28px">
         <a href="{escape(enlace)}" style="display:inline-block;background:#4F46E5;color:#ffffff;font-weight:bold;
            font-size:14px;padding:12px 26px;border-radius:6px;text-decoration:none">{escape(texto_boton)}</a>
@@ -127,10 +146,10 @@ def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_b
 <tr><td align="center">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
          style="max-width:600px;background:#ffffff;border-radius:10px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#1F2937">
-    <tr><td class="px" style="background:#000000;padding:16px 32px">
+    <tr><td class="px" style="background:{fondo_cab};padding:16px 32px;border-bottom:1px solid #E5E7EB">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-        <td><img src="cid:{LOGO_CID}" width="132" height="44" alt="GVA" style="display:block;border:0"></td>
-        <td class="solo-pc" align="right" style="color:#C7D2FE;font-size:11px;letter-spacing:2px;font-weight:bold">{EMPRESA.upper()}</td>
+        <td>{logo}</td>
+        <td class="solo-pc" align="right" style="color:{color_cab};font-size:11px;letter-spacing:2px;font-weight:bold">{nombre.upper()}</td>
       </tr></table>
     </td></tr>
     <tr><td style="height:4px;line-height:4px;font-size:0;background:#4F46E5;background-image:linear-gradient(90deg,#8B5CF6,#3B82F6,#38BDF8)">&nbsp;</td></tr>
@@ -141,9 +160,9 @@ def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_b
     <tr><td class="px" style="padding:14px 32px 18px;font-size:15px;line-height:1.55">{cuerpo_html}</td></tr>
     {boton}
     <tr><td class="px" style="background:#F7F8FA;border-top:1px solid #E5E7EB;padding:16px 32px;font-size:12px;line-height:1.5;color:#6B7280">
-      Enviado automáticamente el {fecha} por el sistema de inventario de {EMPRESA}.<br>
+      Enviado automáticamente el {fecha} por el sistema de inventario de {nombre}.<br>
       Recibes este correo porque estás en la lista de avisos. Un administrador puede cambiarla en
-      <b>Usuarios &rsaquo; Avisos por correo</b>.
+      <b>Ajustes &rsaquo; Avisos por correo</b>.{hecho_por}
     </td></tr>
   </table>
 </td></tr></table>
@@ -207,7 +226,7 @@ def correo_alertas(alertas: list[dict], enlace: str = "") -> tuple[str, str, str
     destino = f"{enlace}/reportes" if enlace else ""
     texto = (f"{titulo}\n\n{intro}\n\n{_texto_alertas(alertas)}\n\n" +
              (f"Ver el detalle: {destino}\n\n" if destino else "") +
-             f"Aviso automático del sistema de inventario de {EMPRESA}.")
+             f"Aviso automático del sistema de inventario de {obtener_marca()['nombre']}.")
     return asunto, texto, _plantilla(titulo, intro, cuerpo, destino, "Ver stock bajo")
 
 
@@ -219,7 +238,7 @@ def correo_activacion(enlace: str = "", estado: dict | None = None) -> tuple[str
     alertas = estado["alertas"]
     agotados = sum(1 for a in alertas if a["estado"] == "agotado")
     bajos = len(alertas) - agotados
-    asunto = f"Avisos de inventario activados · {EMPRESA}"
+    asunto = f"Avisos de inventario activados · {obtener_marca()['nombre']}"
     titulo = "Los avisos de stock están activos"
     intro = ("Desde ahora recibirás un correo cada vez que un producto quede bajo su stock mínimo o se agote. "
              "Si varios bajan al mismo tiempo, llegará un solo aviso con todos.")
@@ -245,5 +264,5 @@ def correo_activacion(enlace: str = "", estado: dict | None = None) -> tuple[str
     texto = (f"{titulo}\n\n{intro}\n\nEstado actual: {estado['productos']} productos activos, "
              f"{bajos} bajo el mínimo, {agotados} {'agotado' if agotados == 1 else 'agotados'}.\n{texto_estado}\n\n" +
              (f"Abrir el inventario: {enlace}\n\n" if enlace else "") +
-             f"Aviso automático del sistema de inventario de {EMPRESA}.")
+             f"Aviso automático del sistema de inventario de {obtener_marca()['nombre']}.")
     return asunto, texto, _plantilla(titulo, intro, cuerpo, enlace, "Abrir el inventario")

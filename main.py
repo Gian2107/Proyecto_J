@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import binascii
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -16,7 +18,7 @@ from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
-from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo
+from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -422,6 +424,242 @@ def pagina(nombre: str) -> FileResponse:
     return FileResponse(BASE_DIR / "static" / nombre)
 
 
+# ---------- Marca de la empresa ----------
+# Sin empresa configurada, la app muestra la marca de quien la hizo (GVA · Technological Solution).
+RECURSOS = BASE_DIR / "static" / "recursos"
+ICONOS_DEFECTO = {64: "favicon-64.png", 180: "icono-180.png", 192: "icono-192.png", 512: "icono-512.jpg"}
+FONDOS_LOGO = ("oscuro", "claro", "transparente")
+MAX_IMAGEN = 2_000_000
+
+
+def empresa_configurada(db: Session) -> Empresa | None:
+    e = db.get(Empresa, 1)
+    return e if e and e.nombre else None
+
+
+def marca_para_correo() -> dict:
+    """Marca que llevan los correos: la de la empresa si está configurada."""
+    with SessionLocal() as db:
+        e = empresa_configurada(db)
+        if not e:
+            return correo.marca_por_defecto()
+        if not e.logo:
+            return {"nombre": e.nombre, "logo": None, "logo_tipo": "", "logo_fondo": "claro", "propia": True}
+        return {"nombre": e.nombre, "logo": e.logo, "logo_tipo": e.logo_tipo, "logo_fondo": e.logo_fondo, "propia": True}
+
+
+correo.obtener_marca = marca_para_correo
+
+
+def datos_marca(db: Session) -> dict:
+    e = empresa_configurada(db)
+    if not e:
+        return {"configurada": False, "nombre": "Technological Solution", "nombre_corto": "Inventario GVA",
+                "logo_fondo": "oscuro", "logo_propio": False, "version": 0}
+    return {"configurada": True, "nombre": e.nombre, "nombre_corto": e.nombre_corto or e.nombre[:15],
+            "logo_fondo": e.logo_fondo if e.logo else "oscuro", "logo_propio": bool(e.logo),
+            "ruc": e.ruc or "", "direccion": e.direccion or "", "telefono": e.telefono or "",
+            "version": int(e.actualizado.timestamp())}
+
+
+def decodificar_imagen(texto: str) -> tuple[bytes, str]:
+    """Imagen enviada como texto base64 (o data URL). Se revisa el formato real, no el nombre."""
+    if "," in texto[:100]:
+        texto = texto.split(",", 1)[1]
+    try:
+        datos = base64.b64decode(texto, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "La imagen no es válida")
+    if len(datos) > MAX_IMAGEN:
+        raise HTTPException(400, "La imagen pesa más de 2 MB. Usa una más liviana.")
+    if datos[:8] == b"\x89PNG\r\n\x1a\n":
+        return datos, "image/png"
+    if datos[:3] == b"\xff\xd8\xff":
+        return datos, "image/jpeg"
+    if datos[:4] == b"RIFF" and datos[8:12] == b"WEBP":
+        return datos, "image/webp"
+    raise HTTPException(400, "Formato de imagen no admitido: usa PNG, JPG o WEBP")
+
+
+SIN_CACHE = {"Cache-Control": "no-cache"}
+
+
+@app.get("/marca")
+def ver_marca(db: Session = Depends(get_db)):
+    """Público: lo usa el inicio de sesión antes de entrar."""
+    return datos_marca(db)
+
+
+@app.get("/marca/logo")
+def logo_marca(db: Session = Depends(get_db)):
+    e = empresa_configurada(db)
+    if e and e.logo:
+        return Response(e.logo, media_type=e.logo_tipo, headers=SIN_CACHE)
+    return FileResponse(RECURSOS / "logo-gva.jpg", media_type="image/jpeg", headers=SIN_CACHE)
+
+
+@app.get("/marca/icono/{tam}")
+def icono_marca(tam: int, db: Session = Depends(get_db)):
+    if tam not in ICONOS_DEFECTO:
+        raise HTTPException(404, "No existe ese tamaño de ícono")
+    e = empresa_configurada(db)
+    propio = getattr(e, f"icono_{tam}") if e else None
+    if propio:
+        return Response(propio, media_type="image/png", headers=SIN_CACHE)
+    archivo = ICONOS_DEFECTO[tam]
+    return FileResponse(RECURSOS / archivo, media_type="image/jpeg" if archivo.endswith(".jpg") else "image/png",
+                        headers=SIN_CACHE)
+
+
+@app.get("/manifest.json")
+def manifiesto(db: Session = Depends(get_db)):
+    """Lo que muestra el celular al agregar la app a la pantalla de inicio."""
+    m = datos_marca(db)
+    tipo_512 = "image/png" if m["logo_propio"] else "image/jpeg"
+    return JSONResponse({
+        "name": f"Inventario · {m['nombre']}", "short_name": m["nombre_corto"],
+        "description": "Control de inventario: entradas, salidas, stock bajo, producción y compras.",
+        "lang": "es", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "portrait",
+        "background_color": "#0B0D24", "theme_color": "#0B0D24",
+        "icons": [
+            {"src": f"/marca/icono/192?v={m['version']}", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": f"/marca/icono/512?v={m['version']}", "sizes": "512x512", "type": tipo_512, "purpose": "any"},
+            {"src": f"/marca/icono/512?v={m['version']}", "sizes": "512x512", "type": tipo_512, "purpose": "maskable"},
+        ],
+    }, headers=SIN_CACHE)
+
+
+class DatosEmpresa(BaseModel):
+    nombre: str = Field(max_length=120)
+    nombre_corto: str = Field("", max_length=15)
+    ruc: str = Field("", max_length=20)
+    direccion: str = Field("", max_length=200)
+    telefono: str = Field("", max_length=40)
+
+
+class LogoEmpresa(BaseModel):
+    imagen: str = Field(max_length=3_000_000)
+    fondo: str = "claro"
+    # Íconos del celular, generados en el navegador a partir del logo: {"64": "...", "180": ..., "192": ..., "512": ...}
+    iconos: dict[str, str] = {}
+
+
+def limpiar_empresa(datos: DatosEmpresa) -> dict:
+    limpio = {c: getattr(datos, c).strip() for c in ("nombre", "nombre_corto", "ruc", "direccion", "telefono")}
+    if not limpio["nombre"]:
+        raise HTTPException(400, "El nombre de la empresa es obligatorio")
+    if limpio["ruc"] and not (limpio["ruc"].isdigit() and len(limpio["ruc"]) == 11):
+        raise HTTPException(400, "El RUC debe tener 11 números")
+    return limpio
+
+
+def aplicar_logo(e: Empresa, datos: LogoEmpresa):
+    if datos.fondo not in FONDOS_LOGO:
+        raise HTTPException(400, "Fondo del logo no válido")
+    e.logo, e.logo_tipo = decodificar_imagen(datos.imagen)
+    e.logo_fondo = datos.fondo
+    for tam in ICONOS_DEFECTO:
+        texto = datos.iconos.get(str(tam))
+        if texto:
+            imagen, tipo = decodificar_imagen(texto)
+            if tipo != "image/png":
+                raise HTTPException(400, "Los íconos deben ser PNG")
+            setattr(e, f"icono_{tam}", imagen)
+    e.actualizado = datetime.now()
+
+
+def datos_empresa_admin(db: Session) -> dict:
+    e = db.get(Empresa, 1)
+    base = datos_marca(db)
+    if not e:
+        return {**base, "ruc": "", "direccion": "", "telefono": ""}
+    return {**base, "nombre": e.nombre, "nombre_corto": e.nombre_corto, "ruc": e.ruc,
+            "direccion": e.direccion, "telefono": e.telefono, "logo_fondo": e.logo_fondo}
+
+
+@app.get("/empresa")
+def ver_empresa(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    return datos_empresa_admin(db)
+
+
+@app.put("/empresa")
+def guardar_empresa(datos: DatosEmpresa, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    limpio = limpiar_empresa(datos)
+    e = db.get(Empresa, 1) or Empresa(id=1)
+    for campo, valor in limpio.items():
+        setattr(e, campo, valor)
+    e.actualizado = datetime.now()
+    db.add(e)
+    db.commit()
+    return datos_empresa_admin(db)
+
+
+@app.put("/empresa/logo")
+def guardar_logo(datos: LogoEmpresa, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    e = db.get(Empresa, 1)
+    if not e or not e.nombre:
+        raise HTTPException(400, "Primero guarda el nombre de la empresa")
+    aplicar_logo(e, datos)
+    db.commit()
+    return datos_empresa_admin(db)
+
+
+@app.delete("/empresa/logo")
+def quitar_logo(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    e = db.get(Empresa, 1)
+    if e:
+        e.logo = e.icono_64 = e.icono_180 = e.icono_192 = e.icono_512 = None
+        e.logo_tipo = ""
+        e.actualizado = datetime.now()
+        db.commit()
+    return datos_empresa_admin(db)
+
+
+# ---------- Primer uso: si no hay usuarios, se configura la empresa y el administrador ----------
+class ConfiguracionInicial(BaseModel):
+    empresa: DatosEmpresa
+    nombre: str = Field(max_length=100)      # del administrador
+    username: str = Field(max_length=50)
+    clave: str = Field(max_length=200)
+    logo: LogoEmpresa | None = None
+
+
+def hay_usuarios(db: Session) -> bool:
+    return bool(db.scalar(select(func.count(Usuario.id))))
+
+
+@app.get("/bienvenida")
+def pagina_bienvenida(db: Session = Depends(get_db)):
+    if hay_usuarios(db):
+        return RedirectResponse("/login")
+    return pagina("bienvenida.html")
+
+
+@app.post("/configuracion-inicial")
+def configuracion_inicial(datos: ConfiguracionInicial, response: Response, db: Session = Depends(get_db)):
+    bloquear_escritura(db)   # dos personas no pueden configurar la app a la vez
+    if hay_usuarios(db):
+        raise HTTPException(409, "La app ya está configurada. Inicia sesión.")
+    empresa = limpiar_empresa(datos.empresa)
+    username, nombre = limpiar_usuario(datos.username, datos.nombre, "admin")
+    validar_clave(datos.clave)
+    e = db.get(Empresa, 1) or Empresa(id=1)
+    for campo, valor in empresa.items():
+        setattr(e, campo, valor)
+    if datos.logo:
+        aplicar_logo(e, datos.logo)
+    e.actualizado = datetime.now()
+    db.add(e)
+    admin = Usuario(username=username, nombre=nombre, clave_hash=hashear_clave(datos.clave), rol="admin")
+    db.add(admin)
+    db.flush()
+    token = nuevo_token()
+    db.add(Sesion(token=token, usuario_id=admin.id))
+    db.commit()
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=int(DURACION_SESION.total_seconds()))
+    return {"nombre": nombre, "username": username}
+
+
 @app.get("/sw.js")
 def service_worker():
     # Se sirve desde la raíz para que pueda atender todas las páginas de la app
@@ -430,12 +668,14 @@ def service_worker():
 
 
 @app.get("/favicon.ico")
-def favicon():
-    return FileResponse(BASE_DIR / "static" / "recursos" / "favicon-64.png", media_type="image/png")
+def favicon(db: Session = Depends(get_db)):
+    return icono_marca(64, db)
 
 
 @app.get("/login")
-def pagina_login():
+def pagina_login(db: Session = Depends(get_db)):
+    if not hay_usuarios(db):
+        return RedirectResponse("/bienvenida")
     return pagina("login.html")
 
 

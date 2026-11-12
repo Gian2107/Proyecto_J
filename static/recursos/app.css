@@ -378,6 +378,7 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
 /* Pantallas medianas: solo el logo, para que el menú quepa en una línea */
 @media (min-width: 761px) and (max-width: 1360px) {
   .logo-texto { display: none; }
+  .logo.sin-logo .logo-texto { display: inline; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ---------- Celular ---------- */
