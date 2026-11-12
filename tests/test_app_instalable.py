@@ -31,3 +31,10 @@ class TestAppInstalable(PruebaBase):
                 self.assertEqual(r.status_code, 200)
                 self.assertIn('rel="manifest"', r.text)
                 self.assertIn('rel="apple-touch-icon"', r.text)
+
+    def test_el_navegador_revisa_si_hay_version_nueva(self):
+        # Sin esto, tras una actualización el navegador podía seguir usando un app.js viejo
+        cliente = TestClient(main.app)
+        for ruta in ("/recursos/app.js", "/recursos/app.css", "/login"):
+            with self.subTest(ruta):
+                self.assertEqual(cliente.get(ruta).headers["cache-control"], "no-cache")

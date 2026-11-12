@@ -83,6 +83,18 @@ async def datos_no_validos(_request: Request, error: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": mensaje})
 
 
+@app.middleware("http")
+async def revisar_version(request: Request, call_next):
+    """Páginas, estilos y scripts: el navegador puede guardarlos, pero debe preguntar si cambiaron
+    antes de usarlos. Así, tras actualizar la app, nadie se queda con un archivo viejo."""
+    respuesta = await call_next(request)
+    tipo = respuesta.headers.get("content-type", "")
+    if "Cache-Control" not in respuesta.headers and (
+            request.url.path.startswith("/recursos/") or tipo.startswith("text/html")):
+        respuesta.headers["Cache-Control"] = "no-cache"
+    return respuesta
+
+
 app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")
 
 
