@@ -4,6 +4,38 @@ App web para controlar el stock de insumos y productos terminados: entradas y sa
 
 Hecha con Python (FastAPI) y una base de datos SQLite (`inventario.db`).
 
+## Vender e instalar en un cliente
+
+### 1. Armar el instalador
+
+```powershell
+.\venv\Scripts\python.exe herramientas\construir_instalador.py
+```
+
+Deja en `dist\` el archivo **`InstalarInventarioGVA-<fecha>.exe`** (un solo archivo, unos 19 MB) y una copia en `.zip` por si el `.exe` no se puede usar. Lleva su propio Python: el cliente no instala nada más. Nunca incluye tus datos, las pruebas ni la carpeta `privado`.
+
+En la PC del cliente: doble clic en el `.exe`. Si Windows muestra «Windows protegió su PC», elegir **Más información → Ejecutar de todas formas** (pasa con todo programa sin firma digital). El instalador:
+- copia la app en `%LOCALAPPDATA%\Programs\InventarioGVA` y crea el acceso directo **Inventario** en el escritorio y el menú Inicio (con el manual y la opción de desinstalar);
+- pregunta si debe arrancar solo al encender la PC y si se permite el acceso desde celulares (abre el puerto 8000 en el firewall, solo en redes privadas, con permiso de administrador);
+- guarda los datos aparte, en `%LOCALAPPDATA%\InventarioGVA\datos`, y las copias diarias en `OneDrive\Respaldos Inventario GVA`.
+
+Para **actualizar** a un cliente: arma un instalador nuevo y ejecútalo en su PC. Los datos no se tocan y antes de cambiar la base se guarda una copia.
+
+### 2. Licencias
+
+La versión instalada no funciona sin licencia. Cada licencia va **firmada**: solo se pueden crear con la clave privada, que está en `privado\clave_privada.txt` (no se sube a GitHub).
+
+> **Guarda una copia de `privado\clave_privada.txt` fuera de esta PC** (USB, gestor de contraseñas). Si se pierde, no podrás crear licencias para los clientes que ya tienen la app instalada.
+
+Para crear una licencia: doble clic en **`herramientas\generar_licencia.bat`** y responde:
+- **Empresa y RUC:** quedan fijos en la app del cliente (no los puede cambiar).
+- **Código de la PC** (opcional): la licencia solo funcionará en esa computadora. El cliente lo ve en la pantalla «Activa tu licencia».
+- **Días de demostración** (opcional): para mostrar la app a un posible comprador; al vencer, pide la licencia definitiva.
+
+La clave queda en `privado\licencias\` (con instrucciones para el cliente) y en la lista `emitidas.csv`. El cliente la pega en la pantalla de activación; para cambiarla después: **Ajustes → Licencia**.
+
+La copia de desarrollo (esta carpeta) no exige licencia.
+
 ## Instalar en una PC nueva
 
 Requisitos: Windows con [Python 3](https://www.python.org/downloads/) instalado.
@@ -54,6 +86,10 @@ Se activa por producto, al editarlo: **Controlar lotes y vencimientos** (y, si s
 - **Trazabilidad**: en la ficha del producto, cada lote abre su recorrido: de qué compra o producción salió (con los lotes de insumos que llevó) y en qué producciones o ventas se usó.
 - **Vencimientos**: la lista marca los productos con lotes vencidos o que vencen en 30 días, y la página **Stock bajo** los detalla.
 - El stock de antes de activar los lotes aparece como «Sin lote» y se usa primero. En el **conteo físico**, lo que falta se descuenta de los lotes que vencen antes y lo que sobra queda «sin lote».
+
+## Manual de uso
+
+Dentro de la app: **Ajustes → Manual de uso**, o `http://localhost:8000/manual`. Se puede imprimir o guardar en PDF para entregarlo al cliente.
 
 ## Usar la app
 
@@ -124,7 +160,7 @@ Antes de poner en uso un cambio, conviene correr las pruebas: revisan en menos d
 Doble clic en **`probar.bat`**, o desde PowerShell:
 
 ```powershell
-..\venv\Scripts\python.exe -m unittest discover -s tests -t tests
+.\venv\Scripts\python.exe -m unittest discover -s tests -t tests
 ```
 
 Las pruebas usan una base de datos temporal: **nunca tocan `inventario.db`**. Están en la carpeta `tests/`.

@@ -14,3 +14,9 @@ respaldos/
 
 # Configuración de avisos por correo (contiene la contraseña de aplicación)
 correo.json
+
+# Clave privada de licencias y licencias emitidas: NUNCA a GitHub
+privado/
+
+# Instalador generado
+dist/

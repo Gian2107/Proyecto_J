@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Activar licencia · Inventario</title>
+  <meta name="theme-color" content="#0B0D24">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@700&family=Orbitron:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .activar { max-width: 560px; margin: 0 auto; padding: 40px 16px 60px; }
+    .cabeza { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; margin-bottom: 24px; }
+    .cabeza .marca-gva { --alto-logo: 60px; }
+    .cabeza h1 { margin: 6px 0 0; font-size: 28px; }
+    .cabeza p { margin: 0; color: var(--tinta-suave); line-height: 1.5; }
+    .seccion { border-radius: var(--radio); padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+    .codigo-pc { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .codigo-pc strong { font-family: var(--fuente-cifra); font-size: 26px; letter-spacing: .06em; }
+    textarea { min-height: 120px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; word-break: break-all; resize: vertical; }
+    .estado-mal { padding: 12px 14px; border-radius: var(--radio-chico); background: var(--salida-claro); color: var(--tinta); }
+    .hecho-por { text-align: center; font-size: 12px; color: var(--tinta-suave); margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <main class="activar">
+    <div class="cabeza">
+      <span class="marca-gva"><img src="/recursos/logo-gva.jpg" alt="GVA"></span>
+      <h1>Activa tu licencia</h1>
+      <p>Para usar el inventario pega aquí la clave de licencia que te entregó tu proveedor.</p>
+    </div>
+    <section class="seccion vidrio">
+      <p class="estado-mal" id="estado" hidden></p>
+      <div>
+        <span class="tenue" style="font-size:14px">Código de esta PC (dáselo a tu proveedor si te lo pide):</span>
+        <div class="codigo-pc"><strong id="equipo">…</strong>
+          <button type="button" class="btn btn-sec" id="copiar">Copiar</button></div>
+      </div>
+      <label class="campo"><span>Clave de licencia</span>
+        <textarea id="clave" placeholder="GVA1.eyJ…" spellcheck="false" autocomplete="off"></textarea></label>
+      <p class="error-form" id="error" role="alert"></p>
+      <button class="btn" id="activar">Activar</button>
+    </section>
+    <p class="hecho-por">Sistema de inventario por <b>GVA · Technological Solution</b> · <a href="/manual">Manual de uso</a></p>
+  </main>
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    document.body.insertAdjacentHTML("beforeend", FILTRO_LOGO);
+    fetch("/licencia").then(r => r.json()).then(l => {
+      $("equipo").textContent = l.equipo;
+      if (l.valida && !l.requerida) { $("estado").hidden = false; $("estado").textContent = `Licencia activa: ${l.empresa}.`; }
+      else if (l.mensaje && l.mensaje !== "Falta activar la licencia") { $("estado").hidden = false; $("estado").textContent = l.mensaje + "."; }
+    });
+    $("copiar").onclick = async () => {
+      try { await navigator.clipboard.writeText($("equipo").textContent); aviso("Código copiado", { tipo: "exito" }); }
+      catch (_) { aviso("Cópialo a mano", { texto: $("equipo").textContent }); }
+    };
+    $("activar").onclick = async () => {
+      $("error").textContent = "";
+      const clave = $("clave").value.trim();
+      if (!clave) { $("error").textContent = "Pega la clave de licencia."; return; }
+      $("activar").disabled = true;
+      const r = await fetch("/licencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave }) });
+      const d = await r.json().catch(() => ({}));
+      $("activar").disabled = false;
+      if (!r.ok) { $("error").textContent = d.detail || "No se pudo activar"; return; }
+      aviso("Licencia activada", { texto: d.empresa, tipo: "exito" });
+      setTimeout(() => { location.href = "/"; }, 900);
+    };
+  </script>
+</body>
+</html>

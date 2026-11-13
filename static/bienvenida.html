@@ -152,6 +152,16 @@
     $("a-clave").oninput = $("a-repetir").oninput = revisar;
     vistaPrevia();
 
+    // Con licencia, el nombre y el RUC vienen de ella y no se pueden cambiar
+    fetch("/licencia").then(r => r.json()).then(l => {
+      if (!l.valida) return;
+      $("e-nombre").value = l.empresa; $("e-ruc").value = l.ruc;
+      $("e-nombre").readOnly = $("e-ruc").readOnly = true;
+      $("e-nombre").title = $("e-ruc").title = "Viene de tu licencia";
+      if (!$("e-corto").value) $("e-corto").value = l.empresa.slice(0, 15);
+      vistaPrevia();
+    });
+
     $("form").onsubmit = async e => {
       e.preventDefault();
       const error = t => { $("error").textContent = t; };

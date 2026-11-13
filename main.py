@@ -27,6 +27,7 @@ from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
 import excel
+import licencia
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -55,6 +56,12 @@ async def respaldos_periodicos():
 
 @asynccontextmanager
 async def ciclo_de_vida(_app: FastAPI):
+    # La empresa toma el nombre y RUC de la licencia (una licencia rara nunca impide arrancar)
+    try:
+        with SessionLocal() as db:
+            aplicar_licencia(db)
+    except Exception as e:
+        print(f"No se pudo aplicar la licencia: {e}")
     tarea = asyncio.create_task(respaldos_periodicos())
     yield
     tarea.cancel()
@@ -98,6 +105,23 @@ async def revisar_version(request: Request, call_next):
             request.url.path.startswith("/recursos/") or tipo.startswith("text/html")):
         respuesta.headers["Cache-Control"] = "no-cache"
     return respuesta
+
+
+LIBRES_SIN_LICENCIA = ("/activar", "/licencia", "/recursos/", "/marca", "/manifest.json", "/sw.js",
+                        "/favicon.ico", "/manual")
+
+
+@app.middleware("http")
+async def exigir_licencia(request: Request, call_next):
+    """En la versión instalada, sin una licencia válida solo se puede ver la pantalla de activación."""
+    ruta = request.url.path
+    if licencia.requerida() and not ruta.startswith(LIBRES_SIN_LICENCIA):
+        est = licencia.estado()
+        if not est["valida"]:
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                return RedirectResponse("/activar")
+            return JSONResponse(status_code=403, content={"detail": est["mensaje"] or "Falta activar la licencia"})
+    return await call_next(request)
 
 
 app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")
@@ -497,6 +521,20 @@ FONDOS_LOGO = ("oscuro", "claro", "transparente")
 MAX_IMAGEN = 2_000_000
 
 
+def aplicar_licencia(db: Session) -> dict | None:
+    """Si hay licencia válida, el nombre y el RUC de la empresa son los de la licencia."""
+    est = licencia.estado()
+    if not est["valida"]:
+        return None
+    e = db.get(Empresa, 1) or Empresa(id=1, nombre_corto=est["empresa"][:15])
+    if e.nombre != est["empresa"] or (e.ruc or "") != est["ruc"]:
+        e.nombre, e.ruc = est["empresa"], est["ruc"]
+        e.actualizado = datetime.now()
+        db.add(e)
+        db.commit()
+    return est
+
+
 def empresa_configurada(db: Session) -> Empresa | None:
     e = db.get(Empresa, 1)
     return e if e and e.nombre else None
@@ -650,6 +688,9 @@ def ver_empresa(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin))
 @app.put("/empresa")
 def guardar_empresa(datos: DatosEmpresa, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     limpio = limpiar_empresa(datos)
+    lic = licencia.estado()
+    if lic["valida"]:   # no se pueden cambiar: están en la licencia
+        limpio["nombre"], limpio["ruc"] = lic["empresa"], lic["ruc"]
     e = db.get(Empresa, 1) or Empresa(id=1)
     cambios = diferencias({c: getattr(e, c, None) for c in limpio}, limpio,
                           {"nombre": "nombre", "nombre_corto": "nombre corto", "ruc": "RUC",
@@ -687,6 +728,47 @@ def quitar_logo(db: Session = Depends(get_db), admin: Usuario = Depends(solo_adm
     return datos_empresa_admin(db)
 
 
+# ---------- Licencia ----------
+@app.get("/activar")
+def pagina_activar():
+    return pagina("activar.html")
+
+
+@app.get("/manual")
+def pagina_manual():
+    """Manual de uso: público, para leerlo incluso antes de activar o de entrar."""
+    return pagina("manual.html")
+
+
+@app.get("/licencia")
+def ver_licencia():
+    """Público: lo usa la pantalla de activación (sin datos privados)."""
+    return licencia.estado()
+
+
+class ClaveLicencia(BaseModel):
+    clave: str = Field(max_length=2000)
+
+
+@app.post("/licencia")
+def activar_licencia(datos: ClaveLicencia, request: Request, db: Session = Depends(get_db)):
+    actual = licencia.estado()
+    usuario = usuario_desde_token(db, request.cookies.get(COOKIE))
+    # Para cambiar una licencia que ya funciona hace falta ser administrador
+    if actual["valida"] and hay_usuarios(db) and not (usuario and usuario.rol == "admin"):
+        raise HTTPException(403, "Solo un administrador puede cambiar la licencia")
+    try:
+        nuevos = licencia.guardar(datos.clave)
+    except licencia.LicenciaInvalida as e:
+        raise HTTPException(400, str(e))
+    aplicar_licencia(db)
+    if usuario:
+        registrar(db, usuario, "ajustes", f"Activó la licencia de {nuevos['empresa']}" +
+                  (f" (demostración hasta el {date.fromisoformat(nuevos['vence']):%d/%m/%Y})" if nuevos.get("vence") else ""))
+        db.commit()
+    return licencia.estado()
+
+
 # ---------- Primer uso: si no hay usuarios, se configura la empresa y el administrador ----------
 class ConfiguracionInicial(BaseModel):
     empresa: DatosEmpresa
@@ -713,6 +795,9 @@ def configuracion_inicial(datos: ConfiguracionInicial, response: Response, db: S
     if hay_usuarios(db):
         raise HTTPException(409, "La app ya está configurada. Inicia sesión.")
     empresa = limpiar_empresa(datos.empresa)
+    lic = licencia.estado()
+    if lic["valida"]:
+        empresa["nombre"], empresa["ruc"] = lic["empresa"], lic["ruc"]
     username, nombre = limpiar_usuario(datos.username, datos.nombre, "admin")
     validar_clave(datos.clave)
     e = db.get(Empresa, 1) or Empresa(id=1)

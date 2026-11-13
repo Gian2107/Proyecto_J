@@ -97,6 +97,14 @@
       <button class="btn btn-sec" id="btn-empresa">Editar</button>
     </section>
 
+    <section class="tarjeta-graf respaldo-caja" id="licencia-caja" hidden>
+      <div>
+        <h2>Licencia</h2>
+        <p class="sub" id="lic-texto"></p>
+      </div>
+      <button class="btn btn-sec" id="btn-licencia">Cambiar licencia</button>
+    </section>
+
     <section class="tarjeta-graf respaldo-caja" id="respaldo-caja">
       <div>
         <h2>Copias de seguridad</h2>
@@ -117,6 +125,14 @@
       <a class="btn btn-sec" href="/registro-cambios">Ver registro</a>
     </section>
 
+    <section class="tarjeta-graf respaldo-caja">
+      <div>
+        <h2>Manual de uso</h2>
+        <p class="sub">Cómo usar cada parte de la app. Se puede imprimir o guardar en PDF para el equipo.</p>
+      </div>
+      <a class="btn btn-sec" href="/manual" target="_blank" rel="noopener">Abrir manual</a>
+    </section>
+
     <section class="tarjeta-graf respaldo-caja correo-caja" id="correo-caja">
       <div>
         <h2>Avisos por correo</h2>
@@ -131,6 +147,21 @@
       <div id="lista"></div>
     </div>
   </main>
+
+  <dialog id="dlg-licencia" class="hoja">
+    <form id="form-licencia">
+      <h2>Cambiar licencia</h2>
+      <p class="hoja-sub">Pega la clave nueva (por ejemplo, la permanente después de una demostración).</p>
+      <p class="nota" id="lic-equipo"></p>
+      <label class="campo"><span>Clave de licencia</span>
+        <textarea id="lic-clave" rows="5" spellcheck="false" autocomplete="off" style="font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all"></textarea></label>
+      <p class="error-form" id="lic-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn">Activar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-restaurar" class="hoja">
     <form id="form-restaurar">
@@ -459,6 +490,31 @@
       aviso("Copia de seguridad guardada", { tipo: "exito" });
     };
 
+    // ---------- Licencia ----------
+    let lic = null;
+    async function cargarLicencia() {
+      lic = await (await fetch("/licencia")).json();
+      const caja = document.getElementById("licencia-caja");
+      caja.hidden = !lic.valida && !lic.requerida;
+      document.getElementById("lic-texto").textContent = lic.valida
+        ? `${lic.empresa}${lic.ruc ? `, RUC ${lic.ruc}` : ""}. ` +
+          (lic.vence ? `Demostración hasta el ${fechaISO(lic.vence)}.` : "Licencia permanente.") +
+          (lic.atada_a_pc ? ` Solo para esta PC (${lic.equipo}).` : "")
+        : lic.mensaje;
+    }
+    document.getElementById("btn-licencia").onclick = () => {
+      document.getElementById("lic-clave").value = "";
+      document.getElementById("lic-error").textContent = "";
+      document.getElementById("lic-equipo").textContent = `Código de esta PC: ${lic.equipo}`;
+      document.getElementById("dlg-licencia").showModal();
+    };
+    document.getElementById("form-licencia").addEventListener("submit", async e => {
+      e.preventDefault();
+      const r = await enviar("/licencia", { clave: document.getElementById("lic-clave").value });
+      if (!r.ok) { document.getElementById("lic-error").textContent = r.datos.detail; return; }
+      location.reload();
+    });
+
     // ---------- Restaurar una copia ----------
     const dlgRestaurar = document.getElementById("dlg-restaurar");
     const rs = id => document.getElementById("rs-" + id);
@@ -619,6 +675,9 @@
       hayLogo = e.logo_propio;
       document.querySelector(`[name="em-fondo"][value="${e.logo_propio ? e.logo_fondo : "claro"}"]`).checked = true;
       em("error").textContent = "";
+      // Con licencia, el nombre y el RUC no se cambian aquí
+      em("nombre").readOnly = em("ruc").readOnly = !!lic?.valida;
+      em("nombre").title = em("ruc").title = lic?.valida ? "Viene de la licencia" : "";
       vistaEmpresa();
       dlgEmpresa.showModal();
     };
@@ -672,7 +731,7 @@
       }
     });
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRespaldo(); cargarCorreo(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); });
   </script>
 </body>
 </html>

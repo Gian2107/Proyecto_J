@@ -144,10 +144,24 @@ async function montarMarco(actual) {
   };
 
   montarMiClave(yo);
+  avisoDemostracion();
   actualizarInsignia();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   avisoInstalar();
   return yo;
+}
+
+// ---------- Licencia de demostración: cuántos días quedan ----------
+async function avisoDemostracion() {
+  const l = await fetch("/licencia").then(r => r.json()).catch(() => null);
+  if (!l?.valida || !l.vence) return;
+  const caja = document.createElement("div");
+  caja.className = "franja-alerta";
+  caja.style.marginBottom = "16px";
+  caja.textContent = `Versión de demostración para ${l.empresa}: ` +
+    (l.dias_restantes > 0 ? `quedan ${l.dias_restantes} ${l.dias_restantes === 1 ? "día" : "días"} (vence el ${fechaISO(l.vence)}).`
+                          : "vence hoy.") + " Para seguir usándola, pide tu licencia.";
+  document.querySelector(".contenido")?.prepend(caja);
 }
 
 // ---------- Agregar a la pantalla de inicio (celular) ----------
@@ -245,6 +259,7 @@ function montarMiClave(yo) {
       ${campoClave("mc-repetir", "Repite la nueva contraseña")}
       ${listaRequisitos("mc-req")}
       <p class="nota">Por seguridad, se cerrará tu sesión en otros dispositivos.</p>
+      <p class="nota">¿Dudas sobre cómo usar la app? Mira el <a href="/manual" target="_blank" rel="noopener">manual de uso</a>.</p>
       <p class="error-form" id="mc-error"></p>
       <div class="hoja-acciones">
         <button type="button" class="btn btn-sec" data-cerrar-cuenta>Cancelar</button>

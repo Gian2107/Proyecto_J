@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manual de uso · Inventario</title>
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <style>
+    :root { --tinta: #1F2937; --suave: #6B7280; --linea: #E5E7EB; --marca: #4F46E5; --fondo: #F7F8FA; --aviso: #FEF3C7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, Arial, sans-serif; color: var(--tinta); background: #EEF0F5; line-height: 1.6; }
+    .hoja { max-width: 860px; margin: 24px auto; background: #fff; border-radius: 10px; box-shadow: 0 6px 30px rgba(0,0,0,.08); overflow: hidden; }
+    header { background: #0B0D24; color: #EEF0FF; padding: 28px 40px; display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+      -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    header img { height: 46px; }
+    header h1 { margin: 0; font-size: 26px; }
+    header p { margin: 2px 0 0; color: #A3A8D4; }
+    .herramientas { margin-left: auto; display: flex; gap: 8px; }
+    .herramientas a, .herramientas button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 6px; border: 1px solid rgba(255,255,255,.3);
+      background: rgba(255,255,255,.08); color: #fff; text-decoration: none; cursor: pointer; }
+    main { padding: 10px 40px 40px; }
+    nav.indice { background: var(--fondo); border: 1px solid var(--linea); border-radius: 8px; padding: 14px 20px; margin: 20px 0; columns: 2; column-gap: 30px; }
+    nav.indice a { display: block; color: var(--marca); text-decoration: none; padding: 2px 0; break-inside: avoid; }
+    h2 { margin: 36px 0 8px; padding-top: 10px; border-top: 2px solid var(--linea); font-size: 21px; }
+    h3 { margin: 18px 0 4px; font-size: 16px; }
+    ol, ul { padding-left: 22px; }
+    li { margin: 3px 0; }
+    .consejo { background: #EEF2FF; border-left: 4px solid var(--marca); padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+    .ojo { background: var(--aviso); border-left: 4px solid #D97706; padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+    b.btn { display: inline-block; padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; background: var(--fondo); font-weight: 600; }
+    table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+    th, td { border: 1px solid var(--linea); padding: 6px 10px; text-align: left; vertical-align: top; }
+    th { background: var(--fondo); }
+    footer { color: var(--suave); font-size: 13px; text-align: center; padding: 0 40px 30px; }
+    @media (max-width: 640px) {
+      header, main { padding-left: 18px; padding-right: 18px; }
+      nav.indice { columns: 1; }
+      .hoja { margin: 0; border-radius: 0; }
+    }
+    @media print {
+      body { background: #fff; }
+      .hoja { box-shadow: none; margin: 0; max-width: none; }
+      .herramientas { display: none; }
+      h2 { break-after: avoid; }
+      .consejo, .ojo, table { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+<div class="hoja">
+  <header>
+    <img src="/marca/logo" alt="">
+    <div>
+      <h1>Manual de uso del inventario</h1>
+      <p id="empresa">Guía para administradores y operarios</p>
+    </div>
+    <div class="herramientas">
+      <button onclick="print()">Imprimir / PDF</button>
+      <a href="/">Abrir la app</a>
+    </div>
+  </header>
+  <main>
+    <nav class="indice" aria-label="Contenido">
+      <a href="#inicio">1. Primeros pasos</a>
+      <a href="#entrar">2. Entrar y moverse por la app</a>
+      <a href="#productos">3. Productos</a>
+      <a href="#movimientos">4. Entradas y salidas</a>
+      <a href="#presentaciones">5. Presentaciones (cilindros, cajas)</a>
+      <a href="#lotes">6. Lotes y vencimientos</a>
+      <a href="#produccion">7. Recetas y producción</a>
+      <a href="#conteo">8. Conteo físico</a>
+      <a href="#reportes">9. Resumen, historial y reportes</a>
+      <a href="#proveedores">10. Proveedores y compras</a>
+      <a href="#excel">11. Cargar productos desde Excel</a>
+      <a href="#ajustes">12. Ajustes: empresa, usuarios y avisos</a>
+      <a href="#copias">13. Copias de seguridad</a>
+      <a href="#celular">14. Usar la app en el celular</a>
+      <a href="#problemas">15. Si algo no funciona</a>
+    </nav>
+
+    <h2 id="inicio">1. Primeros pasos</h2>
+    <p>El inventario funciona en <b>una PC de la empresa</b> (el «servidor»). Las demás personas lo usan desde el navegador de su PC o
+      celular, conectados al mismo Wi-Fi. No hace falta internet para trabajar.</p>
+    <ol>
+      <li><b>Instalar:</b> ejecuta el instalador en la PC que hará de servidor. Crea un acceso directo «Inventario» en el escritorio.</li>
+      <li><b>Abrir:</b> doble clic en «Inventario». Se abre una ventana negra con las direcciones de la app (<b>déjala abierta</b> o minimizada)
+        y el navegador con la app.</li>
+      <li><b>Activar la licencia:</b> la primera vez, pega la clave que te entregó tu proveedor.</li>
+      <li><b>Configurar:</b> pon los datos de tu empresa, tu logo y crea tu usuario de administrador.</li>
+      <li><b>Cargar productos:</b> uno por uno o todos de una vez desde Excel (sección 11).</li>
+      <li><b>Crear usuarios</b> para los operarios (sección 12).</li>
+    </ol>
+    <div class="consejo">Antes de empezar, haz un <b>conteo del almacén</b> y carga ese stock como inventario inicial. Así la app arranca con números reales.</div>
+
+    <h2 id="entrar">2. Entrar y moverse por la app</h2>
+    <p>Cada persona entra con su usuario y contraseña. Hay dos tipos de usuario:</p>
+    <table>
+      <tr><th>Rol</th><th>Qué puede hacer</th></tr>
+      <tr><td>Operario</td><td>Ver el stock, registrar entradas y salidas, ver el historial y anular sus propios movimientos de los últimos 30 minutos.</td></tr>
+      <tr><td>Administrador</td><td>Todo lo anterior y además: crear y editar productos, recetas, proveedores y usuarios; ver costos y precios;
+        hacer conteos; anular cualquier movimiento; configurar la empresa, avisos y copias de seguridad.</td></tr>
+    </table>
+    <p>Arriba (en el celular, abajo) están las secciones: <b>Resumen</b>, <b>Inventario</b>, <b>Historial</b>, <b>Stock bajo</b>,
+      <b>Proveedores</b> y <b>Ajustes</b>. Tocando tu nombre puedes cambiar tu contraseña. El punto verde «En vivo» indica que la pantalla se
+      actualiza sola cuando otra persona registra algo.</p>
+
+    <h2 id="productos">3. Productos</h2>
+    <h3>Crear un producto</h3>
+    <p>En <b>Inventario</b> toca <b class="btn">+ Nuevo producto</b> y completa:</p>
+    <ul>
+      <li><b>Código</b> (único, por ejemplo INS-001 para insumos y PT-001 para productos terminados) y <b>Nombre</b>.</li>
+      <li><b>Tipo:</b> Insumo (materia prima, envases, etiquetas) o Producto terminado (lo que se vende).</li>
+      <li><b>Unidad:</b> kg, L, unidad… El stock siempre se guarda en esta unidad.</li>
+      <li><b>Stock mínimo:</b> cuando el stock baje de aquí, la app avisa que hay que reponer.</li>
+      <li><b>Costo</b> y <b>precio</b> por unidad (solo los ve el administrador) y el <b>proveedor habitual</b>.</li>
+    </ul>
+    <h3>Editar, desactivar y ver la ficha</h3>
+    <p>El lápiz junto al nombre edita el producto. Tocando el nombre se abre su <b>ficha</b>: stock, gráfico de cómo ha cambiado, últimos
+      movimientos, receta y lotes. Un producto que ya no se usa se <b>desactiva</b> desde la ficha (su stock debe estar en 0): deja de
+      aparecer, pero su historial se conserva.</p>
+
+    <h2 id="movimientos">4. Entradas y salidas</h2>
+    <p>Cada producto tiene los botones <b class="btn">+ Entrada</b> y <b class="btn">− Salida</b>. Se indica la cantidad y el motivo:</p>
+    <table>
+      <tr><th>Entradas</th><th>Salidas</th></tr>
+      <tr><td><b>Compra</b> (se puede elegir el proveedor y, el administrador, el costo),
+        <b>Producción terminada</b> y <b>Ajuste</b>.</td>
+        <td><b>Consumo en producción</b>, <b>Venta</b> y <b>Ajuste</b>.</td></tr>
+    </table>
+    <p>Antes de confirmar, la app muestra cuánto quedará y avisa si el producto quedará bajo el mínimo o agotado. No deja sacar más de lo que hay.</p>
+    <h3>Me equivoqué: anular un movimiento</h3>
+    <p>En <b>Historial</b>, toca <b class="btn">Anular</b> en el movimiento y escribe el motivo. El movimiento queda tachado (no se borra) y el
+      stock se corrige. Si se anula una producción, se devuelven también los insumos que consumió.</p>
+
+    <h2 id="presentaciones">5. Presentaciones (cilindros, bidones, cajas)</h2>
+    <p>Si un producto llega o sale en envases, edítalo y agrega sus <b>presentaciones</b>: por ejemplo <i>1 Cilindro = 200 kg</i> o
+      <i>1 Caja = 12 unidades</i>. Al registrar, en «Registrar en» eliges la presentación: «3 cilindros» suma 600 kg. En las compras, el costo
+      se escribe por cilindro. La app recuerda la última presentación usada. En la lista verás el stock también así: «= 4 × Cilindro + 50 kg».</p>
+
+    <h2 id="lotes">6. Lotes y vencimientos</h2>
+    <p>Al editar un producto marca <b>Controlar lotes y vencimientos</b> (y, si quieres, su vida útil en días). Desde entonces:</p>
+    <ul>
+      <li><b>Cada entrada</b> pide el <b>lote</b> y la fecha de <b>vencimiento</b>. En compras, escribe el lote de la etiqueta del proveedor.
+        En producción la app propone un código (L + fecha, por ejemplo L261112) y el vencimiento según la vida útil.</li>
+      <li><b>Cada salida</b> pide de qué lote sale. Viene elegido el que <b>vence primero</b>.</li>
+      <li>La <b>producción con receta</b> descuenta los insumos de los lotes que vencen antes y guarda cuáles usó.</li>
+      <li>En la ficha del producto, cada lote abre su <b>recorrido</b>: de qué compra o producción salió, con qué lotes de insumos se hizo y en
+        qué producciones o ventas se usó. Sirve para atender un reclamo o retirar un lote.</li>
+      <li>La lista marca «Vencido» o «Vence en N d», y <b>Stock bajo</b> muestra los lotes que vencen en 30 días.</li>
+    </ul>
+    <div class="consejo">El stock que había antes de activar los lotes aparece como «Sin lote» y se usa primero.</div>
+
+    <h2 id="produccion">7. Recetas y producción</h2>
+    <p>En la ficha de un producto terminado, <b class="btn">Crear receta</b>: indica cuántas unidades rinde una tanda y qué insumos lleva.
+      Luego, al registrar una <b>Entrada → Producción terminada</b>, la app muestra los insumos que se descontarán, avisa si no alcanzan y
+      calcula el costo de la producción. Se puede desmarcar «Descontar los insumos de la receta» si ya se descontaron a mano.</p>
+
+    <h2 id="conteo">8. Conteo físico</h2>
+    <p>Para comparar la app con lo que hay en el almacén: <b>Inventario → Conteo físico</b> (administrador). Escribe lo contado de cada
+      producto; la app muestra las diferencias y, al aplicar, registra los ajustes. Si alguien registra movimientos mientras cuentas, la app
+      lo marca para que revises antes de aplicar.</p>
+
+    <h2 id="reportes">9. Resumen, historial y reportes</h2>
+    <ul>
+      <li><b>Resumen:</b> movimientos de hoy, entradas y salidas de los últimos días, productos por reponer y gráficos.</li>
+      <li><b>Historial:</b> todos los movimientos, con filtros por fecha, tipo y búsqueda. Se puede exportar a Excel o imprimir.</li>
+      <li><b>Stock bajo:</b> lo que hay que reponer (primero lo agotado), el costo de reponer y los lotes por vencer.
+        <b>Pedido sugerido / PDF</b> arma la lista agrupada por proveedor.</li>
+      <li><b>Imprimir / PDF</b> en Inventario: inventario valorizado con el logo y los datos de tu empresa.</li>
+    </ul>
+
+    <h2 id="proveedores">10. Proveedores y compras</h2>
+    <p>En <b>Proveedores</b> se registran sus datos (RUC, teléfono, contacto). Cada producto puede tener un proveedor habitual, y en cada
+      compra se elige a quién se compró. La ficha del proveedor muestra lo que se le compró en el período.</p>
+
+    <h2 id="excel">11. Cargar productos desde Excel</h2>
+    <ol>
+      <li>En <b>Inventario → Importar Excel</b>, descarga la <b>plantilla</b>. La hoja «Instrucciones» explica cada columna.</li>
+      <li>Llénala: una fila por producto. Solo Código y Nombre son obligatorios. El «Stock actual» entra como inventario inicial.</li>
+      <li>Súbela. La app muestra qué hará con cada fila (nuevo, se actualiza, sin cambios o con errores). <b>No se guarda nada hasta que
+        confirmes</b>, y si hay errores hay que corregirlos primero.</li>
+    </ol>
+    <p>Con <b>Descargar mis productos</b> obtienes tu lista actual en el mismo formato, para corregirla y volver a subirla.</p>
+
+    <h2 id="ajustes">12. Ajustes: empresa, usuarios y avisos</h2>
+    <ul>
+      <li><b>Tu empresa:</b> logo, nombre corto, dirección y teléfono (salen en la app, reportes y correos). El nombre y el RUC vienen de la licencia.</li>
+      <li><b>Usuarios:</b> crear (operario o administrador), editar, poner una contraseña nueva o desactivar. Nadie más que el administrador ve las contraseñas: ni siquiera él, solo las cambia.</li>
+      <li><b>Avisos por correo:</b> la app envía un correo cuando un producto baja del mínimo o se agota. Con Gmail se necesita una
+        <b>contraseña de aplicación</b> (myaccount.google.com/apppasswords), no la contraseña normal.</li>
+      <li><b>Registro de cambios:</b> quién creó, editó, anuló o configuró cada cosa, con fecha y hora.</li>
+      <li><b>Licencia:</b> muestra a nombre de quién está y, si es de demostración, cuándo vence.</li>
+    </ul>
+
+    <h2 id="copias">13. Copias de seguridad</h2>
+    <p>La app guarda sola una copia cada día (se conservan las últimas 30) y otra antes de cada actualización. También puedes hacer una
+      cuando quieras: <b>Ajustes → Hacer copia ahora</b>. Si tienes OneDrive, las copias se guardan ahí y quedan protegidas aunque la PC se dañe.</p>
+    <h3>Restaurar una copia</h3>
+    <p><b>Ajustes → Restaurar una copia</b>: elige la fecha, confirma con tu contraseña y el inventario vuelve a ese momento. Antes, la app
+      guarda una copia «Antes de restaurar», por si necesitas deshacerlo.</p>
+    <div class="ojo">Al restaurar se pierde lo registrado después de la fecha de la copia. Úsalo solo si algo salió mal.</div>
+
+    <h2 id="celular">14. Usar la app en el celular</h2>
+    <ol>
+      <li>Conecta el celular al <b>mismo Wi-Fi</b> que la PC servidor.</li>
+      <li>Abre el navegador y escribe la dirección que muestra la ventana negra del servidor (por ejemplo <b>http://192.168.1.20:8000</b>).</li>
+      <li>Para tenerla como app: menú <b>⋮ → Agregar a la pantalla principal</b> (en iPhone: <b>Compartir → Agregar a inicio</b>).</li>
+    </ol>
+
+    <h2 id="problemas">15. Si algo no funciona</h2>
+    <table>
+      <tr><th>Problema</th><th>Qué hacer</th></tr>
+      <tr><td>El celular dice «No hay conexión con el servidor»</td><td>Revisa que la PC servidor esté encendida, con la ventana del
+        inventario abierta, y que el celular esté en el mismo Wi-Fi.</td></tr>
+      <tr><td>Los celulares no entran pero la PC sí</td><td>El firewall de Windows bloquea la conexión. Ejecuta de nuevo el instalador
+        como administrador y acepta «Permitir el acceso desde celulares», o al primer arranque elige <b>Permitir</b> en redes privadas.</td></tr>
+      <tr><td>No veo un cambio nuevo de la app</td><td>Recarga la página con <b>Ctrl + F5</b> (en el celular, cierra y abre la app).</td></tr>
+      <tr><td>Olvidé mi contraseña</td><td>Pide a un administrador que te ponga una nueva (Ajustes). Si nadie puede entrar como
+        administrador, contacta a tu proveedor.</td></tr>
+      <tr><td>Pide activar la licencia</td><td>Pega la clave de licencia. Si dice que es para otra computadora, envía a tu proveedor el
+        «código de esta PC» que aparece en esa pantalla.</td></tr>
+    </table>
+  </main>
+  <footer>Sistema de inventario por <b>GVA · Technological Solution</b></footer>
+</div>
+<script>
+  fetch("/marca").then(r => r.json()).then(m => {
+    if (m.configurada) document.getElementById("empresa").textContent = `${m.nombre} · Guía para administradores y operarios`;
+  }).catch(() => {});
+</script>
+</body>
+</html>
