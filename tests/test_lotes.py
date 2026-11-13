@@ -123,6 +123,7 @@ class TestLotes(PruebaBase):
         self.mov(self.hipo, 10, lote="LEJOS", vencimiento=dia(300))
         r = self.op.get("/lotes/vencimientos").json()
         self.assertEqual([(l["codigo"], l["vencido"]) for l in r["lotes"]], [("VENCIDO", True), ("PRONTO", False)])
+        self.assertEqual(r["productos_con_lotes"], 2)
         # Conteo: faltan 15 kg → salen del lote que vence antes; sobran → quedan sin lote
         r = self.admin.post("/conteo", json={"lineas": [{"producto_id": self.hipo, "esperado": 30, "contado": 15}]})
         self.assertEqual(r.status_code, 200, r.text)

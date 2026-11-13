@@ -80,10 +80,11 @@
       <div id="lista"></div>
     </div>
 
-    <section class="tarjeta-graf vencimientos" id="vencimientos" hidden>
+    <section class="tarjeta-graf vencimientos" id="vencimientos">
       <h2>Lotes vencidos o por vencer</h2>
       <p class="sub">Lotes con stock que vencen en los próximos 30 días. Úsalos primero o retíralos.</p>
       <ul class="venc-lista" id="venc-lista"></ul>
+      <p class="tenue" id="venc-vacio" style="margin:10px 0 4px" hidden></p>
     </section>
   </main>
 
@@ -100,7 +101,11 @@
   <script>
     async function cargarVencimientos() {
       const r = await (await api("/lotes/vencimientos?dias=30")).json();
-      document.getElementById("vencimientos").hidden = !r.lotes.length;
+      const vacio = document.getElementById("venc-vacio");
+      vacio.hidden = r.lotes.length > 0;
+      vacio.textContent = !r.productos_con_lotes
+        ? "Ningún producto controla lotes todavía. Actívalo al editar un producto (Controlar lotes y vencimientos)."
+        : `Ningún lote vence en los próximos 30 días (${r.productos_con_lotes} ${r.productos_con_lotes === 1 ? "producto controla" : "productos controlan"} lotes). Los lotes se crean al registrar entradas.`;
       document.getElementById("venc-lista").innerHTML = r.lotes.map(l => `
         <li><span class="venc-prod">${esc(l.producto)}</span><span class="codigo">${esc(l.codigo_producto)}</span>
           <span class="venc-dato">Lote <b>${esc(l.codigo)}</b> · ${num(l.stock)} ${esc(l.unidad)} · vence ${fechaISO(l.vencimiento)}</span>

@@ -1529,13 +1529,14 @@ def lotes_por_vencer(dias: int = DIAS_POR_VENCER, db: Session = Depends(get_db),
     dias = max(0, min(dias, 3650))
     limite = date.today() + timedelta(days=dias)
     resultado = []
-    for p in db.scalars(select(Producto).where(Producto.usa_lotes, Producto.activo)):
+    con_lotes = db.scalars(select(Producto).where(Producto.usa_lotes, Producto.activo)).all()
+    for p in con_lotes:
         for l in lotes_con_stock(db, p):
             if l["vencimiento"] and date.fromisoformat(l["vencimiento"]) <= limite:
                 resultado.append({**l, "producto_id": p.id, "producto": p.nombre, "codigo_producto": p.codigo,
                                   "unidad": p.unidad, "vencido": l["dias"] < 0})
     resultado.sort(key=lambda l: (l["dias"], l["producto"]))
-    return {"dias": dias, "lotes": resultado}
+    return {"dias": dias, "lotes": resultado, "productos_con_lotes": len(con_lotes)}
 
 
 @app.get("/lotes/{lote_id}")
