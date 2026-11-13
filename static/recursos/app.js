@@ -306,6 +306,8 @@ function conectarEnVivo(alMensaje, alConectar, reconexion = false) {
   };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
+    // Se restauró una copia de seguridad: todo cambió, se recarga la página
+    if (m.evento === "restaurado") { location.reload(); return; }
     if (["stock_cambiado", "producto_nuevo", "producto_editado"].includes(m.evento)) actualizarInsignia();
     alMensaje(m);
   };

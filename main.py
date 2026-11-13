@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote)
+                    Presentacion, Lote, Registro)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -37,7 +37,7 @@ BLOQUEO = timedelta(minutes=10)
 Base.metadata.create_all(engine)
 if columnas_faltantes():
     # Antes de modificar la base se guarda una copia, por si algo sale mal
-    print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo())
+    print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo("antes-de-actualizar"))
     actualizar_esquema()
 
 
@@ -401,6 +401,40 @@ def puede_anular(m: Movimiento, usuario: Usuario) -> bool:
     return m.usuario_id == usuario.id and datetime.now() - m.fecha <= VENTANA_ANULAR
 
 
+# ---------- Registro de cambios ----------
+def registrar(db: Session, usuario: Usuario | None, tipo: str, descripcion: str) -> None:
+    """Anota un cambio. Se guarda junto con el cambio (mismo commit): si el cambio falla, no queda anotado."""
+    db.add(Registro(usuario_id=usuario.id if usuario else None, usuario=usuario.nombre if usuario else "Sistema",
+                    tipo=tipo, descripcion=descripcion[:1000]))
+
+
+def mostrar_valor(v) -> str:
+    if v is None or v == "":
+        return "vacío"
+    if isinstance(v, bool):
+        return "sí" if v else "no"
+    if isinstance(v, float):
+        return f"{v:g}"
+    return str(v)
+
+
+def diferencias(antes: dict, despues: dict, nombres: dict[str, str]) -> list[str]:
+    """['nombre: Lejía → Lejía 1 L', 'stock mínimo: 10 → 40'] con los campos que cambiaron."""
+    return [f"{nombre}: {mostrar_valor(antes.get(clave))} → {mostrar_valor(despues[clave])}"
+            for clave, nombre in nombres.items() if clave in despues and antes.get(clave) != despues[clave]]
+
+
+CAMPOS_PRODUCTO = {"codigo": "código", "nombre": "nombre", "tipo": "tipo", "unidad": "unidad",
+                   "stock_minimo": "stock mínimo", "costo": "costo", "precio": "precio", "proveedor": "proveedor",
+                   "usa_lotes": "controla lotes", "vida_util_dias": "vida útil (días)"}
+
+
+def datos_para_registro(db: Session, producto: Producto) -> dict:
+    proveedor = db.get(Proveedor, producto.proveedor_id) if producto.proveedor_id else None
+    return {**{c: getattr(producto, c) for c in CAMPOS_PRODUCTO if c != "proveedor"},
+            "proveedor": proveedor.nombre if proveedor else None}
+
+
 def calcular_stock(db: Session, producto_id: int) -> float:
     return db.scalar(
         select(func.coalesce(func.sum(Movimiento.cantidad), 0))
@@ -614,9 +648,14 @@ def ver_empresa(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin))
 
 
 @app.put("/empresa")
-def guardar_empresa(datos: DatosEmpresa, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+def guardar_empresa(datos: DatosEmpresa, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     limpio = limpiar_empresa(datos)
     e = db.get(Empresa, 1) or Empresa(id=1)
+    cambios = diferencias({c: getattr(e, c, None) for c in limpio}, limpio,
+                          {"nombre": "nombre", "nombre_corto": "nombre corto", "ruc": "RUC",
+                           "direccion": "dirección", "telefono": "teléfono"})
+    if cambios:
+        registrar(db, admin, "empresa", "Cambió los datos de la empresa. " + "; ".join(cambios))
     for campo, valor in limpio.items():
         setattr(e, campo, valor)
     e.actualizado = datetime.now()
@@ -626,19 +665,21 @@ def guardar_empresa(datos: DatosEmpresa, db: Session = Depends(get_db), _: Usuar
 
 
 @app.put("/empresa/logo")
-def guardar_logo(datos: LogoEmpresa, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+def guardar_logo(datos: LogoEmpresa, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     e = db.get(Empresa, 1)
     if not e or not e.nombre:
         raise HTTPException(400, "Primero guarda el nombre de la empresa")
     aplicar_logo(e, datos)
+    registrar(db, admin, "empresa", f"Cambió el logo de la empresa (fondo {datos.fondo})")
     db.commit()
     return datos_empresa_admin(db)
 
 
 @app.delete("/empresa/logo")
-def quitar_logo(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+def quitar_logo(db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     e = db.get(Empresa, 1)
     if e:
+        registrar(db, admin, "empresa", "Quitó el logo de la empresa")
         e.logo = e.icono_64 = e.icono_180 = e.icono_192 = e.icono_512 = None
         e.logo_tipo = ""
         e.actualizado = datetime.now()
@@ -686,6 +727,7 @@ def configuracion_inicial(datos: ConfiguracionInicial, response: Response, db: S
     db.flush()
     token = nuevo_token()
     db.add(Sesion(token=token, usuario_id=admin.id))
+    registrar(db, admin, "empresa", f"Configuró la app por primera vez para {empresa['nombre']}")
     db.commit()
     response.set_cookie(COOKIE, token, httponly=True, samesite="lax", max_age=int(DURACION_SESION.total_seconds()))
     return {"nombre": nombre, "username": username}
@@ -826,6 +868,7 @@ def cambiar_mi_clave(
     validar_clave(datos.nueva)
     usuario.clave_hash = hashear_clave(datos.nueva)
     cerrar_otras_sesiones(db, usuario.id, conservar=request.cookies.get(COOKIE))
+    registrar(db, usuario, "usuario", "Cambió su propia contraseña")
     db.commit()
     return {"ok": True}
 
@@ -843,7 +886,7 @@ def listar_usuarios(db: Session = Depends(get_db), _: Usuario = Depends(solo_adm
 @app.post("/usuarios")
 def crear_usuario(
     datos: UsuarioNuevo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     username, nombre = limpiar_usuario(datos.username, datos.nombre, datos.rol)
     validar_clave(datos.clave)
@@ -853,6 +896,8 @@ def crear_usuario(
         username=username, nombre=nombre,
         clave_hash=hashear_clave(datos.clave), rol=datos.rol,
     ))
+    registrar(db, admin, "usuario", f"Creó el usuario {nombre} ({username}) como "
+                                    f"{'administrador' if datos.rol == 'admin' else 'operario'}")
     db.commit()
     return {"ok": True}
 
@@ -872,6 +917,11 @@ def editar_usuario(
     if usuario.id == admin.id and datos.rol != "admin":
         raise HTTPException(400, "No puedes quitarte a ti mismo el rol de administrador. "
                                  "Pídeselo a otro administrador.")
+    cambios = diferencias({"username": usuario.username, "nombre": usuario.nombre, "rol": usuario.rol},
+                          {"username": username, "nombre": nombre, "rol": datos.rol},
+                          {"nombre": "nombre", "username": "usuario para entrar", "rol": "rol"})
+    if cambios:
+        registrar(db, admin, "usuario", f"Editó al usuario {usuario.nombre}. " + "; ".join(cambios))
     usuario.username, usuario.nombre, usuario.rol = username, nombre, datos.rol
     db.commit()
     return {"id": usuario.id, "username": username, "nombre": nombre, "rol": datos.rol}
@@ -880,7 +930,7 @@ def editar_usuario(
 @app.post("/usuarios/{usuario_id}/clave")
 def cambiar_clave_usuario(
     usuario_id: int, datos: ClaveNueva, request: Request,
-    db: Session = Depends(get_db), _: Usuario = Depends(solo_admin),
+    db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin),
 ):
     usuario = db.get(Usuario, usuario_id)
     if not usuario:
@@ -888,6 +938,7 @@ def cambiar_clave_usuario(
     validar_clave(datos.clave)
     usuario.clave_hash = hashear_clave(datos.clave)
     cerrar_otras_sesiones(db, usuario.id, conservar=request.cookies.get(COOKIE))
+    registrar(db, admin, "usuario", f"Puso una contraseña nueva a {usuario.nombre} ({usuario.username})")
     db.commit()
     return {"ok": True}
 
@@ -903,6 +954,8 @@ def alternar_usuario(
     if usuario.id == admin.id:
         raise HTTPException(400, "No puedes desactivarte a ti mismo")
     usuario.activo = not usuario.activo
+    registrar(db, admin, "usuario", f"{'Activó' if usuario.activo else 'Desactivó'} al usuario "
+                                    f"{usuario.nombre} ({usuario.username})")
     db.commit()
     return {"activo": usuario.activo}
 
@@ -936,7 +989,7 @@ def ver_config_correo(_: Usuario = Depends(solo_admin)):
 
 
 @app.put("/correo")
-def guardar_config_correo(datos: ConfigCorreo, _: Usuario = Depends(solo_admin)):
+def guardar_config_correo(datos: ConfigCorreo, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     actual = correo.leer()
     destinatarios = [d.strip().lower() for d in datos.destinatarios.replace(";", ",").split(",") if d.strip()]
     for d in destinatarios:
@@ -954,6 +1007,10 @@ def guardar_config_correo(datos: ConfigCorreo, _: Usuario = Depends(solo_admin))
         enlace = "http://" + enlace
     correo.guardar({**actual, "activo": datos.activo, "servidor": datos.servidor.strip(), "puerto": datos.puerto,
                     "usuario": usuario, "clave": clave, "destinatarios": destinatarios, "enlace": enlace})
+    registrar(db, admin, "ajustes", "Cambió los avisos por correo: " +
+              (f"activos, se avisa a {', '.join(destinatarios)}" if datos.activo else "desactivados") +
+              ("; cambió la contraseña de aplicación" if datos.clave is not None else ""))
+    db.commit()
     return config_publica(correo.leer())
 
 
@@ -996,19 +1053,95 @@ def ver_respaldos(_: Usuario = Depends(solo_admin)):
 
 
 @app.post("/respaldos")
-async def respaldar_ahora(_: Usuario = Depends(solo_admin)):
+async def respaldar_ahora(db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     try:
-        await asyncio.to_thread(respaldo.hacer_respaldo)
+        ruta = await asyncio.to_thread(respaldo.hacer_respaldo)
     except Exception as e:
         raise HTTPException(500, f"No se pudo hacer el respaldo: {e}")
+    registrar(db, admin, "copias", f"Hizo una copia de seguridad ({ruta.name})")
+    db.commit()
     return estado_respaldos()
+
+
+ETIQUETAS_COPIA = {"antes-de-restaurar": "Antes de restaurar", "antes-de-actualizar": "Antes de actualizar la app"}
+
+
+def copia_por_nombre(archivo: str) -> Path:
+    """Solo se aceptan copias de la carpeta de respaldos, por su nombre exacto."""
+    for ruta in respaldo.copias():
+        if ruta.name == archivo:
+            return ruta
+    raise HTTPException(404, "No se encontró esa copia. Recarga la página.")
+
+
+@app.get("/respaldos/lista")
+def lista_respaldos(_: Usuario = Depends(solo_admin)):
+    resultado = []
+    for ruta in reversed(respaldo.copias()):
+        fecha = datetime.fromtimestamp(ruta.stat().st_mtime)
+        etiqueta = next((t for clave, t in ETIQUETAS_COPIA.items() if clave in ruta.stem), "")
+        resultado.append({"archivo": ruta.name, "fecha": fecha.strftime("%d/%m/%Y %H:%M"),
+                          "tamano_kb": round(ruta.stat().st_size / 1024), "etiqueta": etiqueta,
+                          **respaldo.resumen_copia(ruta)})
+    return resultado
+
+
+class Restauracion(BaseModel):
+    archivo: str = Field(max_length=200)
+    clave: str = Field(max_length=200)   # la del administrador, para confirmar
+
+
+@app.post("/respaldos/restaurar")
+async def restaurar_respaldo(datos: Restauracion, request: Request, db: Session = Depends(get_db),
+                             admin: Usuario = Depends(solo_admin)):
+    """Vuelve la base al estado de una copia. Antes guarda una copia del estado actual."""
+    if not verificar_clave(datos.clave, admin.clave_hash):
+        raise HTTPException(400, "La contraseña no es correcta")
+    ruta = copia_por_nombre(datos.archivo)
+    resumen = respaldo.resumen_copia(ruta)
+    if not resumen["ok"]:
+        raise HTTPException(400, "Esa copia está dañada o no es una base del inventario. Elige otra.")
+    if not resumen["usuarios"]:
+        raise HTTPException(400, "Esa copia no tiene usuarios: nadie podría entrar. Elige otra.")
+    fecha_copia = datetime.fromtimestamp(ruta.stat().st_mtime).strftime("%d/%m/%Y %H:%M")
+    yo = {"username": admin.username, "nombre": admin.nombre}
+    token = request.cookies.get(COOKIE)
+    db.rollback()
+    db.close()   # que esta conexión no estorbe a la restauración
+
+    try:
+        previa = await asyncio.to_thread(respaldo.hacer_respaldo, "antes-de-restaurar", False)
+        engine.dispose()   # cierra las conexiones abiertas a la base actual
+        await asyncio.to_thread(respaldo.restaurar, ruta)
+    except Exception as e:
+        raise HTTPException(500, f"No se pudo restaurar: {e}")
+    engine.dispose()
+    # La copia puede ser de una versión anterior de la app: se completa su estructura
+    Base.metadata.create_all(engine)
+    if columnas_faltantes():
+        actualizar_esquema()
+    alertas_pendientes.clear()
+
+    sigue_dentro = False
+    with SessionLocal() as nueva:
+        quien = nueva.scalar(select(Usuario).where(Usuario.username == yo["username"]))
+        if quien and quien.activo and quien.rol == "admin" and token:
+            # Quien restauró sigue con su sesión, aunque en la copia no existiera
+            if not nueva.get(Sesion, token):
+                nueva.add(Sesion(token=token, usuario_id=quien.id))
+            sigue_dentro = True
+        registrar(nueva, quien, "copias", f"Restauró la copia del {fecha_copia} ({ruta.name}). "
+                                          f"El estado anterior quedó guardado en {previa.name}")
+        nueva.commit()
+    await gestor.avisar({"evento": "restaurado"})
+    return {"ok": True, "copia": fecha_copia, "previa": previa.name, "sigue_dentro": sigue_dentro}
 
 
 # ---------- Productos y movimientos ----------
 @app.post("/productos")
 async def crear_producto(
     datos: ProductoNuevo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     limpio = limpiar_producto(datos)
     existe = db.scalar(select(Producto).where(Producto.codigo == limpio["codigo"]))
@@ -1019,6 +1152,7 @@ async def crear_producto(
         limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
     producto = Producto(**limpio)
     db.add(producto)
+    registrar(db, admin, "producto", f"Creó el producto {producto.codigo} {producto.nombre}")
     db.commit()
     db.refresh(producto)
     await gestor.avisar({"evento": "producto_nuevo", "producto_id": producto.id})
@@ -1029,7 +1163,7 @@ async def crear_producto(
 @app.put("/productos/{producto_id}")
 async def editar_producto(
     producto_id: int, datos: ProductoNuevo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     producto = db.get(Producto, producto_id)
     if not producto:
@@ -1046,8 +1180,13 @@ async def editar_producto(
         if con_stock:
             raise HTTPException(400, f"No se pueden quitar los lotes: todavía hay stock en {len(con_stock)} "
                                      f"{'lote' if len(con_stock) == 1 else 'lotes'}. Sácalo o ajústalo primero.")
+    antes = datos_para_registro(db, producto)
     for campo, valor in limpio.items():
         setattr(producto, campo, valor)
+    db.flush()
+    cambios = diferencias(antes, datos_para_registro(db, producto), CAMPOS_PRODUCTO)
+    if cambios:
+        registrar(db, admin, "producto", f"Editó {producto.codigo} {producto.nombre}. " + "; ".join(cambios))
     db.commit()
     await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
     return {"id": producto.id, **limpio}
@@ -1313,6 +1452,9 @@ async def importar_productos(datos: ArchivoImportar, db: Session = Depends(get_d
         if not cuenta["nuevo"] and not cuenta["actualizar"]:
             raise HTTPException(400, "No hay nada que importar: todo está igual que en la app.")
         aplicar_importacion(db, analisis, usuario)
+        registrar(db, usuario, "producto", f"Importó desde {datos.nombre[:80]}: {cuenta['nuevo']} productos nuevos y "
+                                           f"{cuenta['actualizar']} actualizados" +
+                  (f"; proveedores nuevos: {', '.join(analisis['proveedores_nuevos'])}" if analisis["proveedores_nuevos"] else ""))
         db.commit()
         await gestor.avisar({"evento": "productos_importados"})
     for fila in analisis["filas"]:
@@ -1353,7 +1495,7 @@ def exportar_productos(db: Session = Depends(get_db), _: Usuario = Depends(solo_
 @app.post("/productos/{producto_id}/activo")
 async def cambiar_activo(
     producto_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     bloquear_escritura(db)
     producto = db.get(Producto, producto_id)
@@ -1364,6 +1506,8 @@ async def cambiar_activo(
         if stock > 0:
             raise HTTPException(400, f"Todavía hay {stock:g} {producto.unidad} de {producto.nombre}. "
                                      "Registra la salida o un ajuste hasta dejarlo en 0 antes de desactivarlo.")
+    if producto.activo != datos.activo:
+        registrar(db, admin, "producto", f"{'Reactivó' if datos.activo else 'Desactivó'} {producto.codigo} {producto.nombre}")
     producto.activo = datos.activo
     db.commit()
     await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
@@ -1397,6 +1541,39 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
+
+
+# ---------- Registro de cambios: consulta (solo administrador) ----------
+TIPOS_REGISTRO = {"producto": "Productos", "anulacion": "Anulaciones", "conteo": "Conteos", "usuario": "Usuarios",
+                  "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias"}
+
+
+@app.get("/registro")
+def ver_registro(desde: date | None = None, hasta: date | None = None, tipo: str = "", limite: int = 500,
+                 db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    consulta = select(Registro).order_by(Registro.fecha.desc(), Registro.id.desc())
+    if desde:
+        consulta = consulta.where(Registro.fecha >= datetime.combine(desde, time.min))
+    if hasta:
+        consulta = consulta.where(Registro.fecha < datetime.combine(hasta + timedelta(days=1), time.min))
+    if tipo:
+        consulta = consulta.where(Registro.tipo == tipo)
+    limite = max(1, min(limite, 2000))
+    filas = db.scalars(consulta.limit(limite + 1)).all()
+    return {"truncado": len(filas) > limite, "tipos": TIPOS_REGISTRO, "registro": [
+        {"id": r.id, "fecha": r.fecha.strftime("%d/%m/%Y %H:%M"), "usuario": r.usuario, "tipo": r.tipo,
+         "tipo_nombre": TIPOS_REGISTRO.get(r.tipo, r.tipo), "descripcion": r.descripcion}
+        for r in filas[:limite]]}
+
+
+@app.get("/registro-cambios")
+def pagina_registro(request: Request, db: Session = Depends(get_db)):
+    usuario = usuario_desde_token(db, request.cookies.get(COOKIE))
+    if not usuario:
+        return RedirectResponse("/login")
+    if usuario.rol != "admin":
+        return RedirectResponse("/")
+    return pagina("registro.html")
 
 
 # ---------- Lotes y vencimientos ----------
@@ -1611,7 +1788,7 @@ class ListaPresentaciones(BaseModel):
 
 @app.put("/productos/{producto_id}/presentaciones")
 async def guardar_presentaciones(producto_id: int, datos: ListaPresentaciones, db: Session = Depends(get_db),
-                                 _: Usuario = Depends(solo_admin)):
+                                 admin: Usuario = Depends(solo_admin)):
     """Reemplaza las presentaciones del producto. Los movimientos ya registrados no cambian."""
     producto = db.get(Producto, producto_id)
     if not producto:
@@ -1639,6 +1816,8 @@ async def guardar_presentaciones(producto_id: int, datos: ListaPresentaciones, d
         pr = actuales[d.id] if d.id is not None else Presentacion(producto_id=producto_id)
         pr.nombre, pr.factor = d.nombre.strip(), round(d.factor, 6)
         db.add(pr)
+    lista = ", ".join(f"{d.nombre.strip()} = {d.factor:g} {producto.unidad}" for d in datos.presentaciones) or "ninguna"
+    registrar(db, admin, "producto", f"Cambió las presentaciones de {producto.codigo} {producto.nombre}: {lista}")
     db.commit()
     await gestor.avisar({"evento": "producto_editado", "producto_id": producto_id})
     return presentaciones_por_producto(db).get(producto_id, [])
@@ -1802,6 +1981,10 @@ def guardar_receta(
     db.add_all(RecetaInsumo(producto_id=producto_id, insumo_id=l.insumo_id, cantidad=l.cantidad)
                for l in datos.insumos)
     producto.rinde = datos.rinde
+    nombres = {i.id: i.nombre for i in db.scalars(select(Producto).where(Producto.id.in_(ids)))} if ids else {}
+    detalle = ", ".join(f"{l.cantidad:g} {nombres.get(l.insumo_id, '?')}" for l in datos.insumos) or "sin insumos"
+    registrar(db, usuario, "producto", f"Cambió la receta de {producto.codigo} {producto.nombre} "
+                                       f"(rinde {datos.rinde:g} {producto.unidad} por tanda): {detalle}")
     db.commit()
     return ver_receta(producto_id, db, usuario)
 
@@ -1917,6 +2100,9 @@ async def anular_movimiento(
         insumo = db.get(Producto, c.producto_id)
         antes = calcular_stock(db, insumo.id)
         devoluciones.append((insumo, antes, antes - c.cantidad))
+    registrar(db, usuario, "anulacion", f"Anuló {'+' if m.cantidad > 0 else '−'}{abs(m.cantidad):g} {producto.unidad} de "
+                                        f"{producto.nombre} ({m.motivo}, del {m.fecha:%d/%m/%Y %H:%M}, registrado por "
+                                        f"{m.usuario}). Motivo: {motivo}")
     db.commit()
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
     for insumo, antes, despues in devoluciones:
@@ -1981,6 +2167,10 @@ async def aplicar_conteo(
                 costo_unitario=p.costo, lote_id=lote_id,
             ))
         ajustes.append((productos[l.producto_id], actuales[l.producto_id], l.contado, diferencia))
+    detalle = "; ".join(f"{p.nombre}: {antes:g} → {ahora:g} {p.unidad}" for p, antes, ahora, _d in ajustes[:30])
+    registrar(db, usuario, "conteo", f"Aplicó un conteo físico: {len(datos.lineas)} productos contados, "
+                                     f"{len(ajustes)} ajustados" + (f". {detalle}" if detalle else "") +
+                                     ("…" if len(ajustes) > 30 else ""))
     db.commit()
 
     for p, antes, ahora, _dif in ajustes:
@@ -2147,11 +2337,12 @@ def listar_proveedores(
 
 
 @app.post("/proveedores")
-def crear_proveedor(datos: ProveedorNuevo, db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+def crear_proveedor(datos: ProveedorNuevo, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
     limpio = limpiar_proveedor(datos)
     nombre_libre(db, limpio["nombre"])
     proveedor = Proveedor(**limpio)
     db.add(proveedor)
+    registrar(db, admin, "proveedor", f"Creó el proveedor {proveedor.nombre}")
     db.commit()
     return datos_proveedor(proveedor)
 
@@ -2159,13 +2350,17 @@ def crear_proveedor(datos: ProveedorNuevo, db: Session = Depends(get_db), _: Usu
 @app.put("/proveedores/{proveedor_id}")
 def editar_proveedor(
     proveedor_id: int, datos: ProveedorNuevo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     proveedor = db.get(Proveedor, proveedor_id)
     if not proveedor:
         raise HTTPException(404, "Proveedor no encontrado")
     limpio = limpiar_proveedor(datos)
     nombre_libre(db, limpio["nombre"], excepto=proveedor_id)
+    cambios = diferencias({c: getattr(proveedor, c) for c in limpio}, limpio,
+                          {"nombre": "nombre", "ruc": "RUC", "telefono": "teléfono", "contacto": "contacto", "notas": "notas"})
+    if cambios:
+        registrar(db, admin, "proveedor", f"Editó al proveedor {proveedor.nombre}. " + "; ".join(cambios))
     for campo, valor in limpio.items():
         setattr(proveedor, campo, valor)
     db.commit()
@@ -2175,11 +2370,13 @@ def editar_proveedor(
 @app.post("/proveedores/{proveedor_id}/activo")
 def cambiar_activo_proveedor(
     proveedor_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
-    _: Usuario = Depends(solo_admin),
+    admin: Usuario = Depends(solo_admin),
 ):
     proveedor = db.get(Proveedor, proveedor_id)
     if not proveedor:
         raise HTTPException(404, "Proveedor no encontrado")
+    if proveedor.activo != datos.activo:
+        registrar(db, admin, "proveedor", f"{'Reactivó' if datos.activo else 'Desactivó'} al proveedor {proveedor.nombre}")
     proveedor.activo = datos.activo
     db.commit()
     return datos_proveedor(proveedor)

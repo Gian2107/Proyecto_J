@@ -97,6 +97,19 @@ class Movimiento(Base):
     lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes.id"), default=None, index=True)
 
 
+class Registro(Base):
+    """Registro de cambios: quién hizo qué y cuándo (productos, usuarios, ajustes, anulaciones…).
+    Las entradas y salidas ya quedan en el historial de movimientos."""
+    __tablename__ = "registro"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fecha: Mapped[datetime] = mapped_column(default=datetime.now, index=True)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), default=None)
+    usuario: Mapped[str] = mapped_column(String(100))
+    tipo: Mapped[str] = mapped_column(String(20))      # producto, usuario, proveedor, empresa, anulacion…
+    descripcion: Mapped[str] = mapped_column(String(1000))
+
+
 class Presentacion(Base):
     """Cómo viene o se despacha un producto: 1 Cilindro = 200 kg, 1 Caja = 12 unidades.
     El stock siempre se guarda en la unidad del producto; la presentación solo multiplica."""

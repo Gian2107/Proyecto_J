@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Registro de cambios</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0B0D24">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <link rel="apple-touch-icon" href="/marca/icono/180">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Inventario GVA">
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .reg .lista-cab, .reg-fila { grid-template-columns: 140px 150px 120px minmax(0, 1fr); }
+    .reg-fecha { font-size: 14px; color: var(--tinta-suave); }
+    .reg-usuario { font-weight: 600; }
+    .reg-tipo .pastilla { background: rgba(255, 255, 255, .08); color: var(--tinta); }
+    .reg-tipo .pastilla.anulacion { background: var(--salida-claro); color: var(--salida); }
+    .reg-tipo .pastilla.copias { background: var(--marca-claro); color: var(--marca); }
+    .reg-desc { line-height: 1.45; overflow-wrap: anywhere; }
+    .fechas { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .fechas input { min-height: 44px; }
+    .volver { display: inline-block; margin-bottom: 8px; font-size: 14px; }
+    @media (max-width: 760px) {
+      .reg-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 14px 16px;
+        grid-template-areas: "usuario tipo" "fecha fecha" "desc desc"; }
+      .reg-usuario { grid-area: usuario; } .reg-tipo { grid-area: tipo; } .reg-fecha { grid-area: fecha; }
+      .reg-desc { grid-area: desc; margin-top: 4px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contenido">
+    <a class="volver" href="/admin">‹ Volver a Ajustes</a>
+    <div class="encabezado-pag">
+      <div>
+        <h1>Registro de cambios</h1>
+        <p id="resumen">Quién cambió qué: productos, recetas, usuarios, proveedores, anulaciones, conteos y ajustes.
+          Las entradas y salidas están en el Historial.</p>
+      </div>
+      <div class="chips">
+        <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
+      </div>
+    </div>
+
+    <div class="filtros">
+      <div class="fechas">
+        <label><span class="visualmente-oculto">Desde</span><input type="date" id="desde" aria-label="Desde"></label>
+        <span class="tenue">a</span>
+        <label><span class="visualmente-oculto">Hasta</span><input type="date" id="hasta" aria-label="Hasta"></label>
+      </div>
+      <label class="buscador">
+        <span hidden>Buscar</span>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="buscar" type="search" placeholder="Buscar por producto, persona o detalle" autocomplete="off">
+      </label>
+    </div>
+    <div class="chips" role="group" aria-label="Filtrar por tipo" id="tipos" style="margin-bottom:16px"></div>
+
+    <div class="lista reg">
+      <div class="lista-cab"><span>Fecha</span><span>Quién</span><span>Tipo</span><span>Qué hizo</span></div>
+      <div id="lista"><div class="vacio">Cargando…</div></div>
+    </div>
+  </main>
+
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    let filas = [], tipos = {}, tipo = "", pedido = 0;
+    const iso = f => `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+    const hace = new Date(); hace.setDate(hace.getDate() - 30);
+    $("desde").value = iso(hace);
+    $("hasta").value = iso(new Date());
+
+    async function cargar() {
+      const n = ++pedido;
+      const q = new URLSearchParams({ limite: 2000 });
+      if ($("desde").value) q.set("desde", $("desde").value);
+      if ($("hasta").value) q.set("hasta", $("hasta").value);
+      if (tipo) q.set("tipo", tipo);
+      const r = await api("/registro?" + q);
+      if (n !== pedido) return;   // llegó una respuesta vieja
+      if (r.status === 403) { location.href = "/"; return; }
+      if (!r.ok) { $("lista").innerHTML = `<div class="vacio">${esc((await r.json()).detail || "No se pudo cargar")}</div>`; return; }
+      const d = await r.json();
+      filas = d.registro;
+      tipos = d.tipos;
+      dibujarTipos();
+      dibujar(d.truncado);
+    }
+
+    function dibujarTipos() {
+      $("tipos").innerHTML = [["", "Todo"], ...Object.entries(tipos)].map(([clave, nombre]) =>
+        `<button class="chip" data-tipo="${clave}" aria-pressed="${clave === tipo}">${esc(nombre)}</button>`).join("");
+      $("tipos").querySelectorAll("[data-tipo]").forEach(b => b.onclick = () => { tipo = b.dataset.tipo; cargar(); });
+    }
+
+    const visibles = () => {
+      const t = $("buscar").value.trim().toLowerCase();
+      return filas.filter(f => !t || (f.usuario + " " + f.descripcion + " " + f.tipo_nombre).toLowerCase().includes(t));
+    };
+
+    function dibujar(truncado) {
+      const v = visibles();
+      $("lista").innerHTML = v.length ? v.map(f => `
+        <div class="fila reg-fila">
+          <span class="reg-fecha">${esc(f.fecha)}</span>
+          <span class="reg-usuario">${esc(f.usuario)}</span>
+          <span class="reg-tipo"><span class="pastilla ${esc(f.tipo)}">${esc(f.tipo_nombre)}</span></span>
+          <span class="reg-desc">${esc(f.descripcion)}</span>
+        </div>`).join("") + (truncado ? '<div class="vacio">Se muestran los 2,000 más recientes. Acorta las fechas para ver el resto.</div>' : "")
+        : '<div class="vacio"><strong>No hay cambios registrados</strong>Prueba con otras fechas o quita el filtro.</div>';
+    }
+
+    $("buscar").addEventListener("input", () => dibujar(false));
+    ["desde", "hasta"].forEach(id => $(id).addEventListener("change", cargar));
+    $("btn-exportar").onclick = () => descargarCSV(`registro-cambios-${iso(new Date())}.csv`,
+      ["Fecha", "Quién", "Tipo", "Qué hizo"], visibles().map(f => [f.fecha, f.usuario, f.tipo_nombre, f.descripcion]));
+
+    montarMarco("usuarios").then(cargar);
+  </script>
+</body>
+</html>

@@ -33,6 +33,16 @@
     .interruptor { display: flex; gap: 10px; align-items: center; font-weight: 600; cursor: pointer; }
     .interruptor input { width: 20px; height: 20px; min-height: 0; accent-color: var(--marca-osc); }
     .rejilla-servidor { display: grid; grid-template-columns: 1fr 100px; gap: 12px; }
+    .respaldo-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+    .copias { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border-top: 1px solid var(--linea); }
+    .copias li { border-bottom: 1px solid var(--linea); }
+    .copias label { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 10px 4px; cursor: pointer; align-items: start; }
+    .copias input { width: 18px; height: 18px; min-height: 0; margin-top: 3px; accent-color: var(--marca-osc); }
+    .copias .c-fecha { font-weight: 600; }
+    .copias .c-dato { display: block; font-size: 13px; color: var(--tinta-suave); }
+    .copias .danada { opacity: .55; cursor: not-allowed; }
+    .advertencia { padding: 12px 14px; border-radius: var(--radio-chico); background: var(--alerta-claro);
+      border: 1px solid var(--alerta-borde); color: var(--tinta); font-size: 14px; line-height: 1.5; }
     .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
     .u-accion { display: flex; gap: 8px; }
@@ -93,7 +103,18 @@
         <p class="sub" id="respaldo-texto">Revisando…</p>
         <p class="sub respaldo-carpeta" id="respaldo-carpeta"></p>
       </div>
-      <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
+      <div class="respaldo-botones">
+        <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
+        <button class="btn btn-sec" id="btn-restaurar">Restaurar una copia</button>
+      </div>
+    </section>
+
+    <section class="tarjeta-graf respaldo-caja">
+      <div>
+        <h2>Registro de cambios</h2>
+        <p class="sub">Quién creó, editó, anuló o configuró cada cosa, con fecha y hora.</p>
+      </div>
+      <a class="btn btn-sec" href="/registro-cambios">Ver registro</a>
     </section>
 
     <section class="tarjeta-graf respaldo-caja correo-caja" id="correo-caja">
@@ -110,6 +131,28 @@
       <div id="lista"></div>
     </div>
   </main>
+
+  <dialog id="dlg-restaurar" class="hoja">
+    <form id="form-restaurar">
+      <h2>Restaurar una copia</h2>
+      <p class="hoja-sub">El inventario vuelve a como estaba en la fecha de la copia que elijas.</p>
+      <div class="advertencia">Se perderá todo lo registrado <strong>después</strong> de esa copia: movimientos,
+        productos y cambios. Antes de restaurar, la app guarda una copia del estado actual, así que puedes deshacerlo
+        restaurando la copia marcada «Antes de restaurar». Todos los que estén usando la app verán el cambio al momento.</div>
+      <ul class="copias" id="copias"><li class="tenue" style="padding:10px 0">Cargando copias…</li></ul>
+      <label class="campo"><span>Tu contraseña, para confirmar</span>
+        <div class="clave-caja">
+          <input id="rs-clave" type="password" autocomplete="current-password" required>
+          <button type="button" class="ver-clave" data-ver-clave aria-label="Mostrar contraseña">Mostrar</button>
+        </div>
+      </label>
+      <p class="error-form" id="rs-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-salida" id="rs-ok" disabled>Restaurar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-empresa" class="hoja">
     <form id="em-form">
@@ -415,6 +458,46 @@
       dibujarRespaldo(r.datos);
       aviso("Copia de seguridad guardada", { tipo: "exito" });
     };
+
+    // ---------- Restaurar una copia ----------
+    const dlgRestaurar = document.getElementById("dlg-restaurar");
+    const rs = id => document.getElementById("rs-" + id);
+    const copiaElegida = () => document.querySelector('[name="copia"]:checked')?.value;
+    const revisarRestaurar = () => { rs("ok").disabled = !copiaElegida() || !rs("clave").value; };
+
+    document.getElementById("btn-restaurar").onclick = async () => {
+      rs("clave").value = "";
+      rs("error").textContent = "";
+      revisarRestaurar();
+      dlgRestaurar.showModal();
+      const lista = await (await api("/respaldos/lista")).json();
+      document.getElementById("copias").innerHTML = lista.length ? lista.map(c => `
+        <li><label class="${c.ok ? "" : "danada"}">
+          <input type="radio" name="copia" value="${esc(c.archivo)}" ${c.ok ? "" : "disabled"}>
+          <span><span class="c-fecha">${esc(c.fecha)}</span>${c.etiqueta ? ` <span class="pastilla bajo">${esc(c.etiqueta)}</span>` : ""}
+            <span class="c-dato">${c.ok
+              ? `${num(c.productos)} productos · ${num(c.movimientos)} movimientos${c.ultimo_movimiento
+                  ? ` · último movimiento: ${fechaISO(c.ultimo_movimiento.slice(0, 10))} ${esc(c.ultimo_movimiento.slice(11, 16))}` : ""}`
+              : "Copia dañada: no se puede restaurar"} · ${num(c.tamano_kb)} KB</span></span>
+        </label></li>`).join("")
+        : '<li class="tenue" style="padding:10px 0">Todavía no hay copias. Usa «Hacer copia ahora».</li>';
+      document.querySelectorAll('[name="copia"]').forEach(r => r.onchange = revisarRestaurar);
+    };
+    rs("clave").addEventListener("input", revisarRestaurar);
+
+    document.getElementById("form-restaurar").addEventListener("submit", async e => {
+      e.preventDefault();
+      const elegida = document.querySelector('[name="copia"]:checked');
+      const fecha = elegida.closest("label").querySelector(".c-fecha").textContent;
+      if (!confirm(`¿Seguro? El inventario volverá a como estaba el ${fecha}.`)) return;
+      rs("ok").disabled = true;
+      rs("ok").textContent = "Restaurando…";
+      const r = await enviar("/respaldos/restaurar", { archivo: elegida.value, clave: rs("clave").value });
+      rs("ok").textContent = "Restaurar";
+      if (!r.ok) { rs("error").textContent = r.datos.detail; revisarRestaurar(); return; }
+      rs("clave").value = "";
+      location.href = r.datos.sigue_dentro ? "/admin" : "/login";
+    });
 
     // ---------- Avisos por correo ----------
     const dlgCorreo = document.getElementById("dlg-correo");

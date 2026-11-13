@@ -87,10 +87,18 @@ Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define 
 
 ### Recuperar una copia
 
+Desde la app: **Ajustes → Copias de seguridad → Restaurar una copia**. Se elige la copia (muestra cuántos productos y movimientos tiene y su último movimiento), se confirma con la contraseña del administrador y el inventario vuelve a ese momento. Antes de restaurar, la app guarda una copia del estado actual («Antes de restaurar»), así que se puede deshacer restaurando esa. Las copias dañadas no se pueden elegir.
+
+Si la app no abre, a mano:
+
 1. Cierra la ventana del servidor.
 2. Renombra el `inventario.db` actual (por ejemplo, a `inventario_dañado.db`) para no perderlo.
 3. Copia el respaldo elegido a la carpeta del proyecto y renómbralo a `inventario.db`.
 4. Vuelve a abrir `iniciar_servidor.bat`.
+
+## Registro de cambios
+
+En **Ajustes → Registro de cambios** queda anotado quién creó o editó productos, recetas, presentaciones, usuarios y proveedores, quién anuló movimientos, aplicó conteos, importó desde Excel, cambió los datos de la empresa o los avisos, e hizo o restauró copias; con fecha, hora y qué cambió (por ejemplo «stock mínimo: 10 → 40»). Nunca se anotan contraseñas. Se puede filtrar por fechas y tipo, buscar y exportar a Excel.
 
 ## Avisos por correo
 

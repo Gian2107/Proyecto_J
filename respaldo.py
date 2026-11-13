@@ -30,10 +30,12 @@ def copias(carpeta: Path | None = None) -> list[Path]:
     return sorted(carpeta.glob("inventario_*.db")) if carpeta.is_dir() else []
 
 
-def hacer_respaldo() -> Path:
+def hacer_respaldo(etiqueta: str = "", podar: bool = True) -> Path:
+    """etiqueta: se agrega al nombre (por ejemplo "antes-de-restaurar").
+    podar=False no borra copias viejas (al restaurar, la elegida podría ser la más antigua)."""
     carpeta = carpeta_respaldos()
     carpeta.mkdir(parents=True, exist_ok=True)
-    nombre = f"inventario_{datetime.now():%Y-%m-%d_%H%M%S}"
+    nombre = f"inventario_{datetime.now():%Y-%m-%d_%H%M%S}" + (f"_{etiqueta}" if etiqueta else "")
     destino = carpeta / f"{nombre}.db"
     n = 2
     while destino.exists():  # dos copias en el mismo segundo
@@ -49,9 +51,39 @@ def hacer_respaldo() -> Path:
         copia.close()
         origen.close()
 
-    for vieja in copias(carpeta)[:-CONSERVAR]:
-        vieja.unlink()
+    if podar:
+        for vieja in copias(carpeta)[:-CONSERVAR]:
+            vieja.unlink()
     return destino
+
+
+def resumen_copia(ruta: Path) -> dict:
+    """Qué hay dentro de una copia, sin abrirla para escribir. ok=False si está dañada."""
+    try:
+        con = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+        try:
+            if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                return {"ok": False}
+            productos = con.execute("SELECT COUNT(*) FROM productos").fetchone()[0]
+            movimientos = con.execute("SELECT COUNT(*), MAX(fecha) FROM movimientos").fetchone()
+            usuarios = con.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return {"ok": False}
+    return {"ok": True, "productos": productos, "movimientos": movimientos[0],
+            "ultimo_movimiento": movimientos[1], "usuarios": usuarios}
+
+
+def restaurar(ruta: Path) -> None:
+    """Reemplaza el contenido de la base por el de la copia (con la API de SQLite, sin borrar el archivo)."""
+    origen = sqlite3.connect(f"file:{ruta.as_posix()}?mode=ro", uri=True)
+    destino = sqlite3.connect(RUTA_BD, timeout=30)
+    try:
+        origen.backup(destino)
+    finally:
+        destino.close()
+        origen.close()
 
 
 def ultimo_respaldo() -> datetime | None:
