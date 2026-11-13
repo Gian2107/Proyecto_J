@@ -410,3 +410,24 @@ function enPresentacion(stock, unidad, presentaciones) {
 
 // Cómo se registró un movimiento: "3 × Cilindro (200 kg)"
 const textoPresentacion = m => m.presentacion ? `${num(m.cantidad_presentacion)} × ${m.presentacion}` : "";
+
+// ---------- Lotes y vencimientos ----------
+const fechaISO = s => s ? s.split("-").reverse().join("/") : "";
+// Días que faltan para una fecha "2026-12-31" (negativo = ya pasó)
+function diasHasta(iso) {
+  if (!iso) return null;
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  return Math.round((new Date(iso + "T00:00:00") - hoy) / 864e5);
+}
+function textoVence(dias) {
+  if (dias === null || dias === undefined) return "sin vencimiento";
+  if (dias < 0) return `venció hace ${-dias} ${-dias === 1 ? "día" : "días"}`;
+  if (dias === 0) return "vence hoy";
+  return `vence en ${dias} ${dias === 1 ? "día" : "días"}`;
+}
+// Etiqueta para lotes vencidos o que vencen en 30 días o menos
+function pastillaVence(dias) {
+  if (dias === null || dias === undefined || dias > 30) return "";
+  return dias < 0 ? '<span class="pastilla agotado">Vencido</span>'
+    : `<span class="pastilla bajo">${dias === 0 ? "Vence hoy" : `Vence en ${dias} d`}</span>`;
+}

@@ -256,7 +256,8 @@
           <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.unidad)}</span>${
             m.valor ? `<span class="m-valor">${soles(m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : m.valor)}</span>` : ""}</span>
           <span class="m-motivo">${esc(m.motivo)}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${
-            m.presentacion ? `<span class="tenue"> · ${esc(textoPresentacion(m))}</span>` : ""}</span>
+            m.presentacion ? `<span class="tenue"> · ${esc(textoPresentacion(m))}</span>` : ""}${
+            m.lote ? `<span class="tenue"> · Lote ${esc(m.lote)}</span>` : ""}</span>
           <span class="m-acc">${m.puede_anular
             ? `<button class="btn btn-sec btn-anular" onclick="abrirAnular(${m.id})">Anular</button>` : ""}</span>
           ${m.anulado ? `<div class="m-anulacion"><span class="pastilla anulado">Anulado</span>

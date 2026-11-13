@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion)
+                    Presentacion, Lote)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -281,6 +281,9 @@ class ProductoNuevo(BaseModel):
     costo: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
     precio: float | None = Field(None, allow_inf_nan=False, le=MAX_PRECIO)
     proveedor_id: int | None = None  # proveedor habitual; si no se envía, se conserva
+    # None = no se envió: al crear vale False / 0, al editar se conserva
+    usa_lotes: bool | None = None
+    vida_util_dias: int | None = Field(None, ge=0, le=36500)
 
 
 class ProveedorNuevo(BaseModel):
@@ -327,6 +330,10 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
             if valor < 0:
                 raise HTTPException(400, f"{nombre} no puede ser negativo")
             limpio[campo] = round(valor, 4)
+    if datos.usa_lotes is not None:
+        limpio["usa_lotes"] = datos.usa_lotes
+    if datos.vida_util_dias is not None:
+        limpio["vida_util_dias"] = datos.vida_util_dias
     return limpio
 
 
@@ -341,6 +348,11 @@ class MovimientoNuevo(BaseModel):
     usar_receta: bool = True
     # Si se registra en una presentación (cilindros, cajas…): cantidad y costo_unitario van por presentación
     presentacion_id: int | None = None
+    # Productos con lotes. Entradas: código del lote (nuevo o existente) y vencimiento.
+    # Salidas: de qué lote sale (0 = el stock que quedó sin lote)
+    lote: str | None = Field(None, max_length=50)
+    vencimiento: date | None = None
+    lote_id: int | None = None
 
 
 MOTIVO_PRODUCCION = "producción terminada"
@@ -1029,6 +1041,11 @@ async def editar_producto(
         raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {otro.nombre}")
     if "proveedor_id" in datos.model_fields_set:
         limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
+    if producto.usa_lotes and limpio.get("usa_lotes") is False:
+        con_stock = [l for l in lotes_con_stock(db, producto) if l["id"]]
+        if con_stock:
+            raise HTTPException(400, f"No se pueden quitar los lotes: todavía hay stock en {len(con_stock)} "
+                                     f"{'lote' if len(con_stock) == 1 else 'lotes'}. Sácalo o ajústalo primero.")
     for campo, valor in limpio.items():
         setattr(producto, campo, valor)
     db.commit()
@@ -1358,6 +1375,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
     consulta, _stock, _estado = consulta_stock()
     con_receta = set(db.scalars(select(RecetaInsumo.producto_id).distinct()).all())
     presentaciones = presentaciones_por_producto(db)
+    vencimientos = proximos_vencimientos(db)
     return [
         {
             **(montos(p, stock) if es_admin(usuario) else {}),
@@ -1373,9 +1391,196 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "proveedor_id": p.proveedor_id,
             "tiene_receta": p.id in con_receta,
             "presentaciones": presentaciones.get(p.id, []),
+            "usa_lotes": p.usa_lotes,
+            "vida_util_dias": p.vida_util_dias,
+            "vencimiento": vencimientos.get(p.id) if p.usa_lotes else None,
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
+
+
+# ---------- Lotes y vencimientos ----------
+DIAS_POR_VENCER = 30
+
+
+def stock_por_lote(db: Session, producto_id: int) -> dict[int | None, float]:
+    """Stock de cada lote del producto. None = stock sin lote (de antes de activar los lotes)."""
+    return dict(db.execute(
+        select(Movimiento.lote_id, func.sum(Movimiento.cantidad))
+        .where(Movimiento.producto_id == producto_id, VIGENTE).group_by(Movimiento.lote_id)).all())
+
+
+def stock_de_lote(db: Session, producto_id: int, lote_id: int | None) -> float:
+    return stock_por_lote(db, producto_id).get(lote_id, 0) or 0
+
+
+def lotes_con_stock(db: Session, producto: Producto) -> list[dict]:
+    """Lotes con stock, en el orden en que conviene sacarlos: primero lo que no tiene lote
+    (es lo más antiguo), luego lo que vence antes, y al final lo que no tiene vencimiento."""
+    stocks = stock_por_lote(db, producto.id)
+    hoy = date.today()
+    lotes = []
+    if (stocks.get(None) or 0) > 1e-9:
+        lotes.append({"id": 0, "codigo": "Sin lote", "vencimiento": None, "dias": None,
+                      "stock": round(stocks[None], 6), "orden": (0, date.min, datetime.min)})
+    for l in db.scalars(select(Lote).where(Lote.producto_id == producto.id)):
+        s = stocks.get(l.id) or 0
+        if s > 1e-9:
+            lotes.append({"id": l.id, "codigo": l.codigo, "vencimiento": l.vencimiento.isoformat() if l.vencimiento else None,
+                          "dias": (l.vencimiento - hoy).days if l.vencimiento else None, "stock": round(s, 6),
+                          "orden": (1, l.vencimiento or date.max, l.creado)})
+    lotes.sort(key=lambda l: l["orden"])
+    for l in lotes:
+        del l["orden"]
+    return lotes
+
+
+def repartir_por_lotes(db: Session, producto: Producto, cantidad: float) -> list[tuple[int | None, float]]:
+    """Qué sacar de cada lote para completar la cantidad, empezando por lo que vence antes."""
+    partes, falta = [], cantidad
+    for l in lotes_con_stock(db, producto):
+        if falta <= 1e-9:
+            break
+        parte = round(min(falta, l["stock"]), 6)
+        partes.append((l["id"] or None, parte))
+        falta = round(falta - parte, 6)
+    if falta > 1e-9:   # el stock total alcanzaba, pero no el de los lotes (no debería pasar)
+        partes.append((None, falta))
+    return partes
+
+
+def sugerir_lote(db: Session, producto: Producto) -> str:
+    """Código para un lote nuevo: L + fecha (L261112); si ya existe, L261112-2, -3…"""
+    base = "L" + date.today().strftime("%y%m%d")
+    usados = set(db.scalars(select(Lote.codigo).where(Lote.producto_id == producto.id, Lote.codigo.like(base + "%"))))
+    if base not in usados:
+        return base
+    n = 2
+    while f"{base}-{n}" in usados:
+        n += 1
+    return f"{base}-{n}"
+
+
+def lote_del_movimiento(db: Session, producto: Producto, datos: "MovimientoNuevo", motivo: str) -> Lote | None:
+    """Entradas: crea el lote o suma al existente. Salidas: revisa que el lote elegido alcance."""
+    if datos.cantidad > 0:
+        codigo = (datos.lote or "").strip().upper()
+        if not codigo:
+            raise HTTPException(400, f"{producto.nombre} lleva control de lotes: indica el lote de esta entrada")
+        lote = db.scalar(select(Lote).where(Lote.producto_id == producto.id, Lote.codigo == codigo))
+        if lote:
+            if datos.vencimiento and lote.vencimiento and datos.vencimiento != lote.vencimiento:
+                raise HTTPException(400, f"El lote {codigo} ya existe y vence el {lote.vencimiento:%d/%m/%Y}. "
+                                         "Si es otro lote, usa otro código.")
+            if datos.vencimiento and not lote.vencimiento:
+                lote.vencimiento = datos.vencimiento
+            return lote
+        vencimiento = datos.vencimiento
+        if vencimiento is None and producto.vida_util_dias and motivo == MOTIVO_PRODUCCION:
+            vencimiento = date.today() + timedelta(days=producto.vida_util_dias)
+        lote = Lote(producto_id=producto.id, codigo=codigo, vencimiento=vencimiento)
+        db.add(lote)
+        db.flush()
+        return lote
+    # Salida
+    if datos.lote_id is None:
+        raise HTTPException(400, f"{producto.nombre} lleva control de lotes: elige de qué lote sale")
+    lote = None
+    if datos.lote_id:
+        lote = db.get(Lote, datos.lote_id)
+        if not lote or lote.producto_id != producto.id:
+            raise HTTPException(400, "Ese lote no es de este producto. Recarga la página.")
+    hay = stock_de_lote(db, producto.id, lote.id if lote else None)
+    if hay + datos.cantidad < -1e-9:
+        nombre = f"El lote {lote.codigo}" if lote else "El stock sin lote"
+        raise HTTPException(400, f"{nombre} solo tiene {hay:g} {producto.unidad}. "
+                                 "Registra el resto como otra salida, desde otro lote.")
+    return lote
+
+
+def proximos_vencimientos(db: Session) -> dict[int, str]:
+    """Para cada producto, el vencimiento más cercano entre sus lotes con stock."""
+    stock = func.sum(Movimiento.cantidad)
+    filas = db.execute(
+        select(Lote.producto_id, func.min(Lote.vencimiento))
+        .where(Lote.vencimiento.is_not(None), Lote.id.in_(
+            select(Movimiento.lote_id).where(VIGENTE, Movimiento.lote_id.is_not(None))
+            .group_by(Movimiento.lote_id).having(stock > 1e-9)))
+        .group_by(Lote.producto_id)).all()
+    return {pid: v.isoformat() for pid, v in filas if v}
+
+
+@app.get("/productos/{producto_id}/lotes")
+def ver_lotes(producto_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    sugerido = sugerir_lote(db, producto)
+    vence = (date.today() + timedelta(days=producto.vida_util_dias)).isoformat() if producto.vida_util_dias else None
+    todos = [{"codigo": l.codigo, "vencimiento": l.vencimiento.isoformat() if l.vencimiento else None}
+             for l in db.scalars(select(Lote).where(Lote.producto_id == producto_id).order_by(Lote.creado.desc()))]
+    return {"con_stock": lotes_con_stock(db, producto), "todos": todos[:200],
+            "sugerido": sugerido, "vencimiento_sugerido": vence}
+
+
+@app.get("/lotes/vencimientos")
+def lotes_por_vencer(dias: int = DIAS_POR_VENCER, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    """Lotes con stock que ya vencieron o vencen en los próximos días."""
+    dias = max(0, min(dias, 3650))
+    limite = date.today() + timedelta(days=dias)
+    resultado = []
+    for p in db.scalars(select(Producto).where(Producto.usa_lotes, Producto.activo)):
+        for l in lotes_con_stock(db, p):
+            if l["vencimiento"] and date.fromisoformat(l["vencimiento"]) <= limite:
+                resultado.append({**l, "producto_id": p.id, "producto": p.nombre, "codigo_producto": p.codigo,
+                                  "unidad": p.unidad, "vencido": l["dias"] < 0})
+    resultado.sort(key=lambda l: (l["dias"], l["producto"]))
+    return {"dias": dias, "lotes": resultado}
+
+
+@app.get("/lotes/{lote_id}")
+def trazabilidad_lote(lote_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
+    """De dónde vino un lote y a dónde fue: compra o producción (con los lotes de insumos que usó),
+    ventas, y en qué producciones se usó."""
+    lote = db.get(Lote, lote_id)
+    if not lote:
+        raise HTTPException(404, "Lote no encontrado")
+    producto = db.get(Producto, lote.producto_id)
+    nombre_lote = lambda i: (db.get(Lote, i).codigo if i else "sin lote")
+
+    def resumen(m: Movimiento) -> dict:
+        proveedor = db.get(Proveedor, m.proveedor_id).nombre if m.proveedor_id else None
+        return {"id": m.id, "fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
+                "motivo": m.motivo, "usuario": m.usuario, "proveedor": proveedor, "anulado": m.anulado,
+                "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion}
+
+    movimientos = []
+    for m in db.scalars(select(Movimiento).where(Movimiento.lote_id == lote_id).order_by(Movimiento.fecha, Movimiento.id)):
+        dato = resumen(m)
+        if m.cantidad > 0 and m.motivo == MOTIVO_PRODUCCION:
+            # Producción de este lote: qué insumos (y de qué lotes) llevó
+            dato["insumos"] = [
+                {"producto": i.nombre, "codigo": i.codigo, "unidad": i.unidad, "cantidad": -c.cantidad,
+                 "lote": nombre_lote(c.lote_id), "lote_id": c.lote_id}
+                for c, i in db.execute(select(Movimiento, Producto).join(Producto, Producto.id == Movimiento.producto_id)
+                                       .where(Movimiento.origen_id == m.id).order_by(Producto.nombre))]
+        if m.origen_id:
+            # Se usó en una producción: qué se produjo y en qué lote
+            origen = db.get(Movimiento, m.origen_id)
+            hecho = db.get(Producto, origen.producto_id)
+            dato["produccion"] = {"producto": hecho.nombre, "codigo": hecho.codigo, "unidad": hecho.unidad,
+                                  "cantidad": origen.cantidad, "lote": nombre_lote(origen.lote_id),
+                                  "lote_id": origen.lote_id, "fecha": origen.fecha.strftime("%d/%m/%Y")}
+        movimientos.append(dato)
+    stock = sum(m["cantidad"] for m in movimientos if not m["anulado"])
+    hoy = date.today()
+    return {
+        "id": lote.id, "codigo": lote.codigo, "producto_id": producto.id, "producto": producto.nombre,
+        "codigo_producto": producto.codigo, "unidad": producto.unidad, "stock": round(stock, 6),
+        "vencimiento": lote.vencimiento.isoformat() if lote.vencimiento else None,
+        "dias": (lote.vencimiento - hoy).days if lote.vencimiento else None,
+        "creado": lote.creado.strftime("%d/%m/%Y"), "movimientos": movimientos,
+    }
 
 
 # ---------- Presentaciones: cilindros, bidones, cajas… ----------
@@ -1471,6 +1676,7 @@ async def registrar_movimiento(
     stock_actual = calcular_stock(db, producto_id)
     if stock_actual + datos.cantidad < -1e-9:
         raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
+    lote = lote_del_movimiento(db, producto, datos, motivo) if producto.usa_lotes else None
 
     proveedor_id = None
     if motivo == "compra" and datos.cantidad > 0:
@@ -1501,16 +1707,20 @@ async def registrar_movimiento(
         proveedor_id=proveedor_id,
         presentacion=texto_presentacion(presentacion, producto) if presentacion else None,
         cantidad_presentacion=abs(cantidad_presentacion) if presentacion else None,
+        lote_id=lote.id if lote else None,
     )
     db.add(movimiento)
     db.flush()   # para tener el id de la producción
     for insumo, cantidad, _stock in consumos:
-        db.add(Movimiento(
-            producto_id=insumo.id, cantidad=-cantidad,
-            motivo=f"consumo en producción: {datos.cantidad:g} {producto.nombre}"[:100],
-            usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=insumo.costo,
-            origen_id=movimiento.id,
-        ))
+        # Insumos con lotes: se descuenta primero de lo que vence antes (puede tocar varios lotes)
+        partes = repartir_por_lotes(db, insumo, cantidad) if insumo.usa_lotes else [(None, cantidad)]
+        for lote_id, parte in partes:
+            db.add(Movimiento(
+                producto_id=insumo.id, cantidad=-parte,
+                motivo=f"consumo en producción: {datos.cantidad:g} {producto.nombre}"[:100],
+                usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=insumo.costo,
+                origen_id=movimiento.id, lote_id=lote_id,
+            ))
     db.commit()
 
     nuevo_stock = stock_actual + datos.cantidad
@@ -1521,6 +1731,7 @@ async def registrar_movimiento(
         "producto": producto.nombre,
         "stock_anterior": stock_actual,
         "stock_actual": nuevo_stock,
+        "lote": lote.codigo if lote else None,
         "consumos": [{"nombre": i.nombre, "cantidad": c, "unidad": i.unidad} for i, c, _s in consumos],
     }
 
@@ -1686,6 +1897,12 @@ async def anular_movimiento(
         raise HTTPException(400, f"No se puede anular: el stock de {producto.nombre} quedaría en "
                                  f"{nuevo_stock:g} {producto.unidad}, porque parte de esa entrada "
                                  "ya salió. Anula primero esas salidas.")
+    if m.lote_id and m.cantidad > 0:
+        en_lote = stock_de_lote(db, m.producto_id, m.lote_id)
+        if en_lote - m.cantidad < -1e-9:
+            lote = db.get(Lote, m.lote_id)
+            raise HTTPException(400, f"No se puede anular: parte del lote {lote.codigo} ya salió "
+                                     f"(quedan {en_lote:g} {producto.unidad}). Anula primero esas salidas.")
 
     # Si es una producción, se devuelven los insumos que consumió
     consumos = db.scalars(select(Movimiento).where(Movimiento.origen_id == m.id, VIGENTE)).all()
@@ -1752,11 +1969,16 @@ async def aplicar_conteo(
         diferencia = l.contado - actuales[l.producto_id]
         if abs(diferencia) < 1e-9:
             continue
-        db.add(Movimiento(
-            producto_id=l.producto_id, cantidad=diferencia, motivo=motivo,
-            usuario=usuario.nombre, usuario_id=usuario.id,
-            costo_unitario=productos[l.producto_id].costo,
-        ))
+        p = productos[l.producto_id]
+        # Con lotes: lo que falta se descuenta de lo que vence antes; lo que sobra queda "sin lote"
+        partes = (repartir_por_lotes(db, p, -diferencia) if p.usa_lotes and diferencia < 0
+                  else [(None, -diferencia)])
+        for lote_id, parte in partes:
+            db.add(Movimiento(
+                producto_id=l.producto_id, cantidad=-parte, motivo=motivo,
+                usuario=usuario.nombre, usuario_id=usuario.id,
+                costo_unitario=p.costo, lote_id=lote_id,
+            ))
         ajustes.append((productos[l.producto_id], actuales[l.producto_id], l.contado, diferencia))
     db.commit()
 
@@ -1796,11 +2018,14 @@ def detalle_producto(
         "activo": producto.activo,
         **(montos(producto, stock) if es_admin(usuario) else {}),
         "presentaciones": presentaciones_por_producto(db).get(producto.id, []),
+        "usa_lotes": producto.usa_lotes,
+        "lotes": lotes_con_stock(db, producto) if producto.usa_lotes else [],
         "serie": serie[-200:],
         "ultimos": [
             {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
              "motivo": m.motivo, "usuario": m.usuario,
-             "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion}
+             "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion,
+             "lote": db.get(Lote, m.lote_id).codigo if m.lote_id else None}
             for m in reversed(movimientos[-5:])
         ],
     }
@@ -1831,6 +2056,8 @@ def listar_movimientos(
     filas = filas[:limite]
     consulta_s, _stock, _estado = consulta_stock()
     stocks = {p.id: stock for p, stock, _u, _e in db.execute(consulta_s).all()}
+    ids_lote = {m.lote_id for m, *_ in filas if m.lote_id}
+    lotes = dict(db.execute(select(Lote.id, Lote.codigo).where(Lote.id.in_(ids_lote))).all()) if ids_lote else {}
     return {"truncado": truncado, "limite": limite, "movimientos": [
         {
             "id": m.id,
@@ -1842,6 +2069,8 @@ def listar_movimientos(
             "motivo": m.motivo,
             "presentacion": m.presentacion,
             "cantidad_presentacion": m.cantidad_presentacion,
+            "lote": lotes.get(m.lote_id),
+            "lote_id": m.lote_id,
             "proveedor": proveedor,
             "usuario": m.usuario,
             "stock_producto": stocks.get(p.id, 0),

@@ -99,6 +99,27 @@
     .mov-equiv strong { color: var(--tinta); }
     .ficha-pres { margin: -4px 0 0; font-size: 14px; color: var(--tinta-suave); }
 
+    /* Lotes */
+    .mov-lote { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radio-chico);
+      border: 1px solid var(--linea); background: rgba(255, 255, 255, .04); }
+    .mov-lote .nota { margin: 0; }
+    .mov-lote .nota.mal { color: var(--salida); }
+    .ficha-lotes { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--linea); }
+    .ficha-lotes li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--linea); font-size: 15px; }
+    .ficha-lotes .l-stock { margin-left: auto; font-weight: 600; white-space: nowrap; }
+    .btn-lote { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--marca);
+      cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    .traza { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--linea); }
+    .traza > li { padding: 10px 0; border-bottom: 1px solid var(--linea); font-size: 15px; }
+    .traza .t-linea { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+    .traza .cant { font-family: var(--fuente-cifra); font-weight: 700; font-size: 18px; min-width: 64px; }
+    .traza .mas { color: var(--entrada); } .traza .menos { color: var(--salida); }
+    .traza .t-fecha { margin-left: auto; font-size: 13px; color: var(--tinta-suave); }
+    .traza .t-detalle { margin: 6px 0 0 74px; padding: 8px 12px; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: 14px; }
+    .traza .t-detalle ul { margin: 4px 0 0; padding-left: 18px; }
+    .traza .anulado { opacity: .5; text-decoration: line-through; }
+    @media (max-width: 760px) { .traza .t-detalle { margin-left: 0; } }
+
     /* Importar desde Excel */
     .imp { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
     .imp h2 { margin: 0; }
@@ -193,6 +214,15 @@
         </div>
       </label>
       <p class="mov-equiv" id="mov-equiv" hidden></p>
+      <div class="mov-lote" id="mov-lote-caja" hidden>
+        <div class="rejilla-2" id="mov-lote-entrada">
+          <label class="campo"><span>Lote</span><input id="mov-lote" maxlength="50" list="mov-lotes-lista" autocomplete="off" autocapitalize="characters"></label>
+          <label class="campo"><span>Vence</span><input id="mov-vence" type="date"></label>
+        </div>
+        <datalist id="mov-lotes-lista"></datalist>
+        <label class="campo" id="mov-lote-salida"><span>Sale del lote</span><select id="mov-lote-sel"></select></label>
+        <p class="nota" id="mov-lote-nota"></p>
+      </div>
       <fieldset>
         <legend>Motivo</legend>
         <div class="chips" id="mov-motivos"></div>
@@ -288,6 +318,13 @@
         <div class="ed-lineas" id="n-pres"></div>
         <button type="button" class="btn btn-sec ed-agregar" id="n-pres-agregar">+ Agregar presentación</button>
       </div>
+      <div class="campo">
+        <label class="casilla" style="margin:0"><input type="checkbox" id="n-lotes"> <strong>Controlar lotes y vencimientos</strong></label>
+        <p class="nota" style="margin:0">Cada entrada lleva su lote y fecha de vencimiento, y cada salida dice de qué lote sale.
+          Así se sabe qué lote de insumo se usó en cada producción.</p>
+      </div>
+      <label class="campo" id="n-vida-caja" hidden><span>Vida útil en días <span class="tenue" style="font-weight:400">(para proponer el vencimiento al producir)</span></span>
+        <input id="n-vida" type="number" inputmode="numeric" min="0" step="1" placeholder="Ej.: 180"></label>
       <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
@@ -295,6 +332,11 @@
         <button type="submit" class="btn" id="n-ok">Guardar producto</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Trazabilidad de un lote -->
+  <dialog id="dlg-lote" class="hoja ancha">
+    <div class="ficha" id="lote-ficha"></div>
   </dialog>
 
   <!-- Importar productos desde Excel (solo administrador) -->
@@ -439,8 +481,9 @@
           <div class="p-stock">
             <div class="p-linea">
               <span><span class="cifra">${num(p.stock)}</span><span class="unidad">${esc(p.unidad)}</span></span>
-              ${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
+              <span class="p-linea">${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
                 : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
+              ${p.activo ? pastillaVence(diasHasta(p.vencimiento)) : ""}</span>
             </div>
             ${p.activo && enPresentacion(p.stock, p.unidad, p.presentaciones)
               ? `<span class="p-pres">= ${esc(enPresentacion(p.stock, p.unidad, p.presentaciones))}</span>` : ""}
@@ -493,11 +536,56 @@
       llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
       document.getElementById("mov-receta").innerHTML = "";
       cargarRecetaMov(producto);
+      prepararLotes(producto, tipo);
       cant.value = 1;
       prever();
       dlgMov.showModal();
       cant.select();
     }
+
+    // ---------- Lotes del movimiento ----------
+    const loteElegido = () => mov?.tipo === "salida" && mov.lotes
+      ? mov.lotes.con_stock.find(l => String(l.id) === document.getElementById("mov-lote-sel").value) || null : null;
+
+    async function prepararLotes(producto, tipo) {
+      const caja = document.getElementById("mov-lote-caja");
+      caja.hidden = !producto.usa_lotes;
+      delete mov.lotes;
+      if (!producto.usa_lotes) return;
+      document.getElementById("mov-lote-entrada").hidden = tipo !== "entrada";
+      document.getElementById("mov-lote-salida").hidden = tipo !== "salida";
+      document.getElementById("mov-lote-nota").textContent = "Cargando lotes…";
+      const datos = await (await api(`/productos/${producto.id}/lotes`)).json();
+      if (mov?.producto.id !== producto.id) return;
+      mov.lotes = datos;
+      if (tipo === "entrada") {
+        document.getElementById("mov-lote").value = datos.sugerido;
+        document.getElementById("mov-vence").value = datos.vencimiento_sugerido || "";
+        document.getElementById("mov-lotes-lista").innerHTML = datos.todos.map(l => `<option value="${esc(l.codigo)}">`).join("");
+        revisarLoteEntrada();
+      } else {
+        document.getElementById("mov-lote-sel").innerHTML = datos.con_stock.length
+          ? datos.con_stock.map(l => `<option value="${l.id}">${esc(l.codigo)} · ${num(l.stock)} ${esc(producto.unidad)}${
+              l.vencimiento ? ` · vence ${fechaISO(l.vencimiento)}` : ""}</option>`).join("")
+          : '<option value="">No hay lotes con stock</option>';
+      }
+      prever();
+    }
+
+    // Si se escribe un lote que ya existe, se suma a ese lote y se usa su vencimiento
+    function revisarLoteEntrada() {
+      if (!mov?.lotes) return;
+      const codigo = document.getElementById("mov-lote").value.trim().toUpperCase();
+      const existe = mov.lotes.todos.find(l => l.codigo === codigo);
+      const vence = document.getElementById("mov-vence");
+      vence.disabled = !!existe?.vencimiento;
+      if (existe?.vencimiento) vence.value = existe.vencimiento;
+      document.getElementById("mov-lote-nota").className = "nota";
+      document.getElementById("mov-lote-nota").textContent = !codigo ? "Escribe el lote (está en la etiqueta del proveedor o en tu orden de producción)."
+        : existe ? `Se suma al lote ${codigo}, que ya existe.` : "Lote nuevo.";
+    }
+    document.getElementById("mov-lote").addEventListener("input", revisarLoteEntrada);
+    document.getElementById("mov-lote-sel").addEventListener("change", prever);
 
     // Presentación elegida (null = la unidad del producto) y cantidad convertida a la unidad
     const presMov = () => (mov?.producto.presentaciones || []).find(pr => String(pr.id) === document.getElementById("mov-pres").value) || null;
@@ -534,7 +622,19 @@
       else if (queda <= producto.stock_minimo) { clase = "bajo"; nota = `Quedará bajo el mínimo (${num(producto.stock_minimo)} ${u})`; }
       caja.className = "prevista " + clase;
       caja.innerHTML = `<span>Quedarán</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${u}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
-      document.getElementById("mov-ok").disabled = c <= 0 || queda < 0;
+      const loteSalida = loteElegido();
+      const noAlcanza = !!loteSalida && c > loteSalida.stock + 1e-9;
+      if (mov.lotes !== undefined) {
+        const nota = document.getElementById("mov-lote-nota");
+        if (tipo === "salida" && loteSalida) {
+          nota.className = "nota" + (noAlcanza || (loteSalida.dias ?? 1) < 0 ? " mal" : "");
+          nota.textContent = noAlcanza ? `Este lote solo tiene ${num(loteSalida.stock)} ${producto.unidad}. Saca el resto en otra salida, desde otro lote.`
+            : loteSalida.id ? `${textoVence(loteSalida.dias)[0].toUpperCase() + textoVence(loteSalida.dias).slice(1)}.` +
+                ((loteSalida.dias ?? 1) < 0 ? " Revisa si se puede usar." : "")
+            : "Stock registrado antes de activar los lotes.";
+        }
+      }
+      document.getElementById("mov-ok").disabled = c <= 0 || queda < 0 || noAlcanza || (tipo === "salida" && producto.usa_lotes && !loteSalida);   // mientras cargan los lotes, también
       preverCompra();
     }
 
@@ -614,6 +714,16 @@
       const base = cantidadBase();
       const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo };
       if (pr) datosMov.presentacion_id = pr.id;
+      if (producto.usa_lotes) {
+        if (tipo === "entrada") {
+          datosMov.lote = document.getElementById("mov-lote").value.trim();
+          const vence = document.getElementById("mov-vence").value;
+          if (vence && !document.getElementById("mov-vence").disabled) datosMov.vencimiento = vence;
+          if (!datosMov.lote) { document.getElementById("mov-error").textContent = "Indica el lote."; ok.disabled = false; return; }
+        } else {
+          datosMov.lote_id = Number(document.getElementById("mov-lote-sel").value);
+        }
+      }
       const costo = parseFloat(document.getElementById("mov-costo").value);
       if (esCompra() && !isNaN(costo)) datosMov.costo_unitario = costo;
       if (!document.getElementById("mov-proveedor-caja").hidden) {
@@ -627,7 +737,7 @@
       dlgMov.close();
       const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
       aviso(tipo === "entrada" ? (descontado.length ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
-        { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}. Ahora hay ${num(r.datos.stock_actual)}.` +
+        { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}. Ahora hay ${num(r.datos.stock_actual)}.` +
             (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : ""), tipo: "exito", ms: descontado.length ? 7000 : 4000 });
     });
 
@@ -675,13 +785,22 @@
           </div>
           <div id="graf-stock"></div>
         </section>
+        ${d.usa_lotes ? `<section>
+          <h3 style="margin-bottom:6px">Lotes con stock</h3>
+          ${d.lotes.length ? `<ul class="ficha-lotes">${d.lotes.map(l => `
+            <li>${l.id ? `<button class="btn-lote" onclick="abrirLote(${l.id})">${esc(l.codigo)}</button>` : `<strong>${esc(l.codigo)}</strong>`}
+              <span class="tenue" style="font-size:14px">${l.vencimiento ? `Vence ${fechaISO(l.vencimiento)}` : "Sin vencimiento"}</span>
+              ${pastillaVence(l.dias)}<span class="l-stock">${num(l.stock)} ${u}</span></li>`).join("")}</ul>`
+            : '<p class="tenue">No hay stock en ningún lote.</p>'}
+        </section>` : ""}
         <section id="ficha-receta" hidden></section>
         <section>
           <h3 style="margin-bottom:6px">Últimos movimientos</h3>
           ${d.ultimos.length ? `<ul class="ficha-movs">${d.ultimos.map(m => `
             <li><span class="cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}</span>
               <span class="m-motivo">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}${
-                m.presentacion ? `<br><span class="tenue" style="font-size:13px">${esc(textoPresentacion(m))}</span>` : ""}</span>
+                m.presentacion || m.lote ? `<br><span class="tenue" style="font-size:13px">${[m.presentacion && esc(textoPresentacion(m)),
+                  m.lote && `Lote ${esc(m.lote)}`].filter(Boolean).join(" · ")}</span>` : ""}</span>
               <span class="quien">${esc(m.fecha)}<br>${esc(m.usuario)}</span></li>`).join("")}</ul>`
             : '<p class="tenue">Todavía no tiene movimientos.</p>'}
         </section>
@@ -863,6 +982,9 @@
         campo("n-precio").value = producto.precio || "";
       }
       dibujarPresentaciones(producto?.presentaciones || []);
+      campo("n-lotes").checked = !!producto?.usa_lotes;
+      campo("n-vida").value = producto?.vida_util_dias || "";
+      campo("n-vida-caja").hidden = !campo("n-lotes").checked;
       preverMinimo();
       dlgNuevo.showModal();
       (producto ? campo("n-nombre") : campo("n-codigo")).focus();
@@ -903,6 +1025,44 @@
       campo("n-pres").querySelectorAll("[data-unidad]").forEach(s => { s.textContent = u; });
     });
 
+    campo("n-lotes").addEventListener("change", () => { campo("n-vida-caja").hidden = !campo("n-lotes").checked; });
+
+    // ---------- Trazabilidad de un lote ----------
+    const dlgLote = document.getElementById("dlg-lote");
+    async function abrirLote(id) {
+      const r = await api(`/lotes/${id}`);
+      if (!r.ok) { aviso("No se encontró el lote", { tipo: "error" }); return; }
+      const l = await r.json();
+      const u = esc(l.unidad);
+      const enlace = (loteId, codigo) => loteId ? `<button class="btn-lote" onclick="abrirLote(${loteId})">${esc(codigo)}</button>` : esc(codigo);
+      document.getElementById("lote-ficha").innerHTML = `
+        <div class="ficha-cab">
+          <div><span class="codigo">${esc(l.codigo_producto)} · ${esc(l.producto)}</span>
+            <h2 style="margin-top:4px">Lote ${esc(l.codigo)}</h2></div>
+          <button class="ficha-cerrar" aria-label="Cerrar" onclick="document.getElementById('dlg-lote').close()">×</button>
+        </div>
+        <div class="ficha-datos">
+          <div><span class="etq">Stock del lote</span><span class="cifra">${num(l.stock)}</span><span class="unidad">${u}</span></div>
+          <div><span class="etq">Vencimiento</span><span class="cifra" style="font-size:28px">${l.vencimiento ? fechaISO(l.vencimiento) : "—"}</span>
+            ${l.vencimiento ? `<span class="tenue" style="display:block;font-size:13px">${textoVence(l.dias)}</span>` : ""}</div>
+          <div><span class="etq">Creado</span><span class="cifra" style="font-size:28px">${esc(l.creado)}</span></div>
+        </div>
+        <section>
+          <h3 style="margin-bottom:6px">Recorrido del lote</h3>
+          <ul class="traza">${l.movimientos.map(m => `
+            <li class="${m.anulado ? "anulado" : ""}">
+              <div class="t-linea"><span class="cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}</span>
+                <span>${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${m.anulado ? " (anulado)" : ""}</span>
+                <span class="t-fecha">${esc(m.fecha)} · ${esc(m.usuario)}</span></div>
+              ${m.insumos?.length ? `<div class="t-detalle">Se hizo con:<ul>${m.insumos.map(i =>
+                `<li>${num(i.cantidad)} ${esc(i.unidad)} de ${esc(i.producto)}, lote ${enlace(i.lote_id, i.lote)}</li>`).join("")}</ul></div>` : ""}
+              ${m.produccion ? `<div class="t-detalle">Se usó para producir ${num(m.produccion.cantidad)} ${esc(m.produccion.unidad)} de
+                ${esc(m.produccion.producto)}, lote ${enlace(m.produccion.lote_id, m.produccion.lote)} (${esc(m.produccion.fecha)})</div>` : ""}
+            </li>`).join("")}</ul>
+        </section>`;
+      if (!dlgLote.open) dlgLote.showModal();
+    }
+
     function abrirEditar(id) {
       abrirProducto(productos.find(p => p.id === id));
     }
@@ -938,6 +1098,8 @@
         costo: parseFloat(campo("n-costo").value) || 0,
         precio: parseFloat(campo("n-precio").value) || 0,
         proveedor_id: campo("n-proveedor").value ? Number(campo("n-proveedor").value) : null,
+        usa_lotes: campo("n-lotes").checked,
+        vida_util_dias: parseInt(campo("n-vida").value) || 0,
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }

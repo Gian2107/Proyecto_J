@@ -1,5 +1,5 @@
-from datetime import datetime
-from sqlalchemy import ForeignKey, LargeBinary, String
+from datetime import date, datetime
+from sqlalchemy import ForeignKey, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
 
@@ -53,6 +53,21 @@ class Producto(Base):
     precio: Mapped[float] = mapped_column(default=0)  # precio de venta por unidad
     proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # habitual
     rinde: Mapped[float] = mapped_column(default=1)  # unidades que salen de una tanda de su receta
+    # Lotes: cada entrada indica su lote y vencimiento, y cada salida de qué lote sale
+    usa_lotes: Mapped[bool] = mapped_column(default=False)
+    vida_util_dias: Mapped[int] = mapped_column(default=0)  # para proponer el vencimiento (0 = no se sabe)
+
+
+class Lote(Base):
+    """Un lote de un producto: el del proveedor (insumos) o el de producción (productos terminados)."""
+    __tablename__ = "lotes"
+    __table_args__ = (UniqueConstraint("producto_id", "codigo"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
+    codigo: Mapped[str] = mapped_column(String(50))
+    vencimiento: Mapped[date | None] = mapped_column(default=None)
+    creado: Mapped[datetime] = mapped_column(default=datetime.now)
 
 
 class Movimiento(Base):
@@ -79,6 +94,7 @@ class Movimiento(Base):
     # Si se registró en una presentación: "Cilindro (200 kg)" y cuántas (3). cantidad sigue en la unidad base
     presentacion: Mapped[str | None] = mapped_column(String(60), default=None)
     cantidad_presentacion: Mapped[float | None] = mapped_column(default=None)
+    lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes.id"), default=None, index=True)
 
 
 class Presentacion(Base):

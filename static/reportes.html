@@ -79,10 +79,33 @@
       <div class="lista-cab"><span>Producto</span><span>Stock actual</span><span>Falta reponer</span><span>Último movimiento</span></div>
       <div id="lista"></div>
     </div>
+
+    <section class="tarjeta-graf vencimientos" id="vencimientos" hidden>
+      <h2>Lotes vencidos o por vencer</h2>
+      <p class="sub">Lotes con stock que vencen en los próximos 30 días. Úsalos primero o retíralos.</p>
+      <ul class="venc-lista" id="venc-lista"></ul>
+    </section>
   </main>
 
+  <style>
+    .vencimientos { margin-top: 20px; }
+    .vencimientos h2 { margin: 0 0 4px; font-size: 18px; }
+    .venc-lista { margin: 10px 0 0; padding: 0; list-style: none; }
+    .venc-lista li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--linea); }
+    .venc-lista .venc-prod { font-weight: 600; }
+    .venc-lista .venc-dato { color: var(--tinta-suave); font-size: 14px; }
+    .venc-lista .pastilla { margin-left: auto; }
+  </style>
   <script src="/recursos/app.js"></script>
   <script>
+    async function cargarVencimientos() {
+      const r = await (await api("/lotes/vencimientos?dias=30")).json();
+      document.getElementById("vencimientos").hidden = !r.lotes.length;
+      document.getElementById("venc-lista").innerHTML = r.lotes.map(l => `
+        <li><span class="venc-prod">${esc(l.producto)}</span><span class="codigo">${esc(l.codigo_producto)}</span>
+          <span class="venc-dato">Lote <b>${esc(l.codigo)}</b> · ${num(l.stock)} ${esc(l.unidad)} · vence ${fechaISO(l.vencimiento)}</span>
+          ${pastillaVence(l.dias)}</li>`).join("");
+    }
     let reporte = { agotados: 0, bajos: 0, productos: [] };
     let tipo = "";
 
@@ -150,7 +173,10 @@
       filtrados().map(p => [NOMBRE_ESTADO[p.estado], p.codigo, p.nombre, p.tipo, p.stock,
                             p.stock_minimo, p.faltante, p.unidad, p.ultimo_movimiento]));
 
-    montarMarco("reportes").then(() => conectarEnVivo(cargar, cargar));
+    montarMarco("reportes").then(() => {
+      cargarVencimientos();
+      conectarEnVivo(() => { cargar(); cargarVencimientos(); }, () => { cargar(); cargarVencimientos(); });
+    });
   </script>
 </body>
 </html>

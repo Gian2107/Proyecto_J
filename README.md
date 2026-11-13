@@ -44,6 +44,17 @@ Con **Descargar mis productos** se baja la lista actual en el mismo formato, par
 
 Al editar un producto se le pueden agregar presentaciones: «1 Cilindro = 200 kg», «1 Caja = 12 unidades». Al registrar una entrada o salida se elige en qué presentación (la app recuerda la última usada por producto): «3 Cilindros» suma 600 kg, y en las compras el costo se escribe por cilindro. El stock siempre se guarda en la unidad del producto; la lista lo muestra también en la presentación más grande («= 4 × Cilindro + 50 kg») y el historial dice en qué presentación se registró.
 
+## Lotes, vencimientos y trazabilidad
+
+Se activa por producto, al editarlo: **Controlar lotes y vencimientos** (y, si se quiere, la vida útil en días para proponer el vencimiento al producir).
+
+- **Entradas** (compras, producción, ajustes): se indica el lote y su vencimiento. La app propone un código (L + fecha, por ejemplo L261112); si el lote ya existe, se suma a él.
+- **Salidas**: se elige de qué lote sale; viene elegido el que vence primero. No deja sacar más de lo que tiene el lote.
+- **Producción con receta**: descuenta los insumos de sus lotes, primero los que vencen antes, y guarda qué lotes se usaron.
+- **Trazabilidad**: en la ficha del producto, cada lote abre su recorrido: de qué compra o producción salió (con los lotes de insumos que llevó) y en qué producciones o ventas se usó.
+- **Vencimientos**: la lista marca los productos con lotes vencidos o que vencen en 30 días, y la página **Stock bajo** los detalla.
+- El stock de antes de activar los lotes aparece como «Sin lote» y se usa primero. En el **conteo físico**, lo que falta se descuenta de los lotes que vencen antes y lo que sobra queda «sin lote».
+
 ## Usar la app
 
 Haz doble clic en **`iniciar_servidor.bat`**. Se abre una ventana que muestra las direcciones:

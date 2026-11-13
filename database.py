@@ -29,6 +29,8 @@ COLUMNAS_NUEVAS = {
         "precio": "FLOAT NOT NULL DEFAULT 0",
         "proveedor_id": "INTEGER",
         "rinde": "FLOAT NOT NULL DEFAULT 1",
+        "usa_lotes": "BOOLEAN NOT NULL DEFAULT 0",
+        "vida_util_dias": "INTEGER NOT NULL DEFAULT 0",
     },
     "movimientos": {
         "usuario_id": "INTEGER",
@@ -42,6 +44,7 @@ COLUMNAS_NUEVAS = {
         "origen_id": "INTEGER",
         "presentacion": "VARCHAR(60)",
         "cantidad_presentacion": "FLOAT",
+        "lote_id": "INTEGER",
     },
 }
 
