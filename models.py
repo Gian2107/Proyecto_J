@@ -76,6 +76,20 @@ class Movimiento(Base):
     proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)  # en compras
     # Consumo de insumos de una producción: apunta al movimiento de la producción
     origen_id: Mapped[int | None] = mapped_column(ForeignKey("movimientos.id"), default=None)
+    # Si se registró en una presentación: "Cilindro (200 kg)" y cuántas (3). cantidad sigue en la unidad base
+    presentacion: Mapped[str | None] = mapped_column(String(60), default=None)
+    cantidad_presentacion: Mapped[float | None] = mapped_column(default=None)
+
+
+class Presentacion(Base):
+    """Cómo viene o se despacha un producto: 1 Cilindro = 200 kg, 1 Caja = 12 unidades.
+    El stock siempre se guarda en la unidad del producto; la presentación solo multiplica."""
+    __tablename__ = "presentaciones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
+    nombre: Mapped[str] = mapped_column(String(40))
+    factor: Mapped[float]   # cuántas unidades del producto trae una presentación
 
 
 class RecetaInsumo(Base):

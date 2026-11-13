@@ -40,6 +40,8 @@ COLUMNAS_NUEVAS = {
         "precio_unitario": "FLOAT",
         "proveedor_id": "INTEGER",
         "origen_id": "INTEGER",
+        "presentacion": "VARCHAR(60)",
+        "cantidad_presentacion": "FLOAT",
     },
 }
 

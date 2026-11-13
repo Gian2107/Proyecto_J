@@ -40,6 +40,10 @@ En **Inventario → Importar Excel** (solo el administrador):
 
 Con **Descargar mis productos** se baja la lista actual en el mismo formato, para corregirla en Excel y volver a subirla.
 
+## Presentaciones (cilindros, bidones, cajas)
+
+Al editar un producto se le pueden agregar presentaciones: «1 Cilindro = 200 kg», «1 Caja = 12 unidades». Al registrar una entrada o salida se elige en qué presentación (la app recuerda la última usada por producto): «3 Cilindros» suma 600 kg, y en las compras el costo se escribe por cilindro. El stock siempre se guarda en la unidad del producto; la lista lo muestra también en la presentación más grande («= 4 × Cilindro + 50 kg») y el historial dice en qué presentación se registró.
+
 ## Usar la app
 
 Haz doble clic en **`iniciar_servidor.bat`**. Se abre una ventana que muestra las direcciones:

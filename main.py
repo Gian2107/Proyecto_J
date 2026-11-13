@@ -21,7 +21,8 @@ from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
-from models import Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa
+from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
+                    Presentacion)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -338,6 +339,8 @@ class MovimientoNuevo(BaseModel):
     proveedor_id: int | None = None
     # Solo en "producción terminada": descontar los insumos de la receta
     usar_receta: bool = True
+    # Si se registra en una presentación (cilindros, cajas…): cantidad y costo_unitario van por presentación
+    presentacion_id: int | None = None
 
 
 MOTIVO_PRODUCCION = "producción terminada"
@@ -1354,6 +1357,7 @@ async def cambiar_activo(
 def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
     consulta, _stock, _estado = consulta_stock()
     con_receta = set(db.scalars(select(RecetaInsumo.producto_id).distinct()).all())
+    presentaciones = presentaciones_por_producto(db)
     return [
         {
             **(montos(p, stock) if es_admin(usuario) else {}),
@@ -1368,9 +1372,70 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "activo": p.activo,
             "proveedor_id": p.proveedor_id,
             "tiene_receta": p.id in con_receta,
+            "presentaciones": presentaciones.get(p.id, []),
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
+
+
+# ---------- Presentaciones: cilindros, bidones, cajas… ----------
+MAX_PRESENTACIONES = 10
+
+
+def presentaciones_por_producto(db: Session) -> dict[int, list[dict]]:
+    resultado: dict[int, list[dict]] = {}
+    for pr in db.scalars(select(Presentacion).order_by(Presentacion.factor)):
+        resultado.setdefault(pr.producto_id, []).append({"id": pr.id, "nombre": pr.nombre, "factor": pr.factor})
+    return resultado
+
+
+def texto_presentacion(pr: Presentacion, producto: Producto) -> str:
+    return f"{pr.nombre} ({pr.factor:g} {producto.unidad})"[:60]
+
+
+class PresentacionDatos(BaseModel):
+    id: int | None = None   # None = nueva
+    nombre: str = Field(max_length=40)
+    factor: float = Field(allow_inf_nan=False)
+
+
+class ListaPresentaciones(BaseModel):
+    presentaciones: list[PresentacionDatos] = Field(max_length=MAX_PRESENTACIONES)
+
+
+@app.put("/productos/{producto_id}/presentaciones")
+async def guardar_presentaciones(producto_id: int, datos: ListaPresentaciones, db: Session = Depends(get_db),
+                                 _: Usuario = Depends(solo_admin)):
+    """Reemplaza las presentaciones del producto. Los movimientos ya registrados no cambian."""
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    actuales = {pr.id: pr for pr in db.scalars(select(Presentacion).where(Presentacion.producto_id == producto_id))}
+    vistos = set()
+    for d in datos.presentaciones:
+        nombre = d.nombre.strip()
+        if not nombre:
+            raise HTTPException(400, "Cada presentación necesita un nombre (por ejemplo: Cilindro, Caja, Bidón)")
+        if nombre.lower() in vistos:
+            raise HTTPException(400, f"La presentación «{nombre}» está repetida")
+        if nombre.lower() == producto.unidad.strip().lower():
+            raise HTTPException(400, f"«{nombre}» ya es la unidad del producto: no hace falta agregarla")
+        if not 0 < d.factor <= MAX_CANTIDAD:
+            raise HTTPException(400, f"Indica cuántos {producto.unidad} trae un(a) {nombre} (un número mayor que cero)")
+        if d.id is not None and d.id not in actuales:
+            raise HTTPException(400, "Una de las presentaciones ya no existe. Recarga la página.")
+        vistos.add(nombre.lower())
+    conservar = {d.id for d in datos.presentaciones if d.id is not None}
+    for pr_id, pr in actuales.items():
+        if pr_id not in conservar:
+            db.delete(pr)
+    for d in datos.presentaciones:
+        pr = actuales[d.id] if d.id is not None else Presentacion(producto_id=producto_id)
+        pr.nombre, pr.factor = d.nombre.strip(), round(d.factor, 6)
+        db.add(pr)
+    db.commit()
+    await gestor.avisar({"evento": "producto_editado", "producto_id": producto_id})
+    return presentaciones_por_producto(db).get(producto_id, [])
 
 
 @app.post("/productos/{producto_id}/movimientos")
@@ -1391,8 +1456,20 @@ async def registrar_movimiento(
     if not producto.activo:
         raise HTTPException(400, f"{producto.nombre} está desactivado. Reactívalo para registrar movimientos.")
 
+    presentacion = None
+    if datos.presentacion_id is not None:
+        presentacion = db.get(Presentacion, datos.presentacion_id)
+        if not presentacion or presentacion.producto_id != producto_id:
+            raise HTTPException(400, "Esa presentación no es de este producto. Recarga la página.")
+        cantidad_presentacion = datos.cantidad
+        datos.cantidad = round(datos.cantidad * presentacion.factor, 6)
+        if abs(datos.cantidad) > MAX_CANTIDAD:
+            raise HTTPException(400, "La cantidad es demasiado grande")
+        if datos.costo_unitario is not None:
+            datos.costo_unitario = round(datos.costo_unitario / presentacion.factor, 6)
+
     stock_actual = calcular_stock(db, producto_id)
-    if stock_actual + datos.cantidad < 0:
+    if stock_actual + datos.cantidad < -1e-9:
         raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
 
     proveedor_id = None
@@ -1422,6 +1499,8 @@ async def registrar_movimiento(
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
         costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
         proveedor_id=proveedor_id,
+        presentacion=texto_presentacion(presentacion, producto) if presentacion else None,
+        cantidad_presentacion=abs(cantidad_presentacion) if presentacion else None,
     )
     db.add(movimiento)
     db.flush()   # para tener el id de la producción
@@ -1716,10 +1795,12 @@ def detalle_producto(
         "estado": estado_stock(stock, producto.stock_minimo),
         "activo": producto.activo,
         **(montos(producto, stock) if es_admin(usuario) else {}),
+        "presentaciones": presentaciones_por_producto(db).get(producto.id, []),
         "serie": serie[-200:],
         "ultimos": [
             {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
-             "motivo": m.motivo, "usuario": m.usuario}
+             "motivo": m.motivo, "usuario": m.usuario,
+             "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion}
             for m in reversed(movimientos[-5:])
         ],
     }
@@ -1759,6 +1840,8 @@ def listar_movimientos(
             "cantidad": m.cantidad,
             "unidad": p.unidad,
             "motivo": m.motivo,
+            "presentacion": m.presentacion,
+            "cantidad_presentacion": m.cantidad_presentacion,
             "proveedor": proveedor,
             "usuario": m.usuario,
             "stock_producto": stocks.get(p.id, 0),

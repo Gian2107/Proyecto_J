@@ -90,6 +90,15 @@
     .estado-agotado .cifra { color: var(--salida); }
     .estado-bajo .cifra { color: var(--alerta-texto); }
 
+    /* Presentaciones */
+    .p-pres { font-size: 13px; color: var(--tinta-suave); margin-top: -4px; }
+    .pres-linea { display: grid; grid-template-columns: minmax(0, 1fr) auto 100px minmax(48px, auto) 36px; gap: 8px; align-items: center; }
+    .pres-linea .igual { color: var(--tinta-suave); }
+    .pres-linea .unidad { margin: 0; white-space: nowrap; }
+    .mov-equiv { margin: -6px 0 0; font-size: 14px; color: var(--tinta-suave); }
+    .mov-equiv strong { color: var(--tinta); }
+    .ficha-pres { margin: -4px 0 0; font-size: 14px; color: var(--tinta-suave); }
+
     /* Importar desde Excel */
     .imp { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
     .imp h2 { margin: 0; }
@@ -171,14 +180,19 @@
     <form id="form-mov">
       <h2 id="mov-titulo"></h2>
       <p class="hoja-sub" id="mov-actual"></p>
+      <label class="campo" id="mov-pres-caja" hidden>
+        <span>Registrar en</span>
+        <select id="mov-pres"></select>
+      </label>
       <label class="campo">
-        <span>Cantidad</span>
+        <span id="mov-cant-etq">Cantidad</span>
         <div class="paso">
           <button type="button" data-paso="-1" aria-label="Restar uno">−</button>
           <input id="mov-cant" type="number" inputmode="decimal" min="0" step="any" required>
           <button type="button" data-paso="1" aria-label="Sumar uno">+</button>
         </div>
       </label>
+      <p class="mov-equiv" id="mov-equiv" hidden></p>
       <fieldset>
         <legend>Motivo</legend>
         <div class="chips" id="mov-motivos"></div>
@@ -188,7 +202,7 @@
         <select id="mov-proveedor"></select>
       </label>
       <label class="campo" id="mov-costo-caja" hidden>
-        <span>Costo por unidad de esta compra (S/)</span>
+        <span id="mov-costo-etq">Costo por unidad de esta compra (S/)</span>
         <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
       </label>
       <p class="total-compra" id="mov-total" hidden></p>
@@ -267,6 +281,13 @@
         <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Si se vende"></label>
       </div>
       <label class="campo"><span>Proveedor habitual</span><select id="n-proveedor"></select></label>
+      <div class="campo">
+        <span>Presentaciones <span class="tenue" style="font-weight:400">(opcional)</span></span>
+        <p class="nota" style="margin:0">Cómo llega o sale el producto. Por ejemplo: 1 Cilindro = 200 kg, 1 Caja = 12 unidades.
+          Así se puede registrar «3 cilindros» y la app suma 600 kg.</p>
+        <div class="ed-lineas" id="n-pres"></div>
+        <button type="button" class="btn btn-sec ed-agregar" id="n-pres-agregar">+ Agregar presentación</button>
+      </div>
       <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
@@ -421,6 +442,8 @@
               ${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
                 : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
             </div>
+            ${p.activo && enPresentacion(p.stock, p.unidad, p.presentaciones)
+              ? `<span class="p-pres">= ${esc(enPresentacion(p.stock, p.unidad, p.presentaciones))}</span>` : ""}
             <div class="nivel" role="img" aria-label="Nivel de stock"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
             <span class="p-min"><span>Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>${
               esAdmin && p.activo ? `<span class="p-valor" title="Valor del stock a ${soles(p.costo)} por ${esc(p.unidad)}">${soles(p.valor)}</span>` : ""}</span>
@@ -457,7 +480,16 @@
       ok.textContent = tipo === "entrada" ? "Registrar entrada" : "Registrar salida";
       ok.className = "btn " + (tipo === "entrada" ? "btn-entrada" : "btn-salida");
       document.getElementById("mov-error").textContent = "";
-      document.getElementById("mov-costo").value = producto.costo || "";
+      // Presentaciones: se recuerda la última que se usó para este producto
+      const selPres = document.getElementById("mov-pres");
+      const lista = producto.presentaciones || [];
+      document.getElementById("mov-pres-caja").hidden = !lista.length;
+      selPres.innerHTML = `<option value="">${esc(producto.unidad)}</option>` + lista.map(pr =>
+        `<option value="${pr.id}">${esc(pr.nombre)} (${num(pr.factor)} ${esc(producto.unidad)})</option>`).join("");
+      let usada = "";
+      try { usada = localStorage.getItem(`presentacion_${producto.id}_${tipo}`) || ""; } catch (_) {}
+      selPres.value = lista.some(pr => String(pr.id) === usada) ? usada : "";
+      cambiarPresentacion();
       llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
       document.getElementById("mov-receta").innerHTML = "";
       cargarRecetaMov(producto);
@@ -467,9 +499,32 @@
       cant.select();
     }
 
+    // Presentación elegida (null = la unidad del producto) y cantidad convertida a la unidad
+    const presMov = () => (mov?.producto.presentaciones || []).find(pr => String(pr.id) === document.getElementById("mov-pres").value) || null;
+    const cantidadBase = () => (parseFloat(cant.value) || 0) * (presMov()?.factor || 1);
+
+    function cambiarPresentacion() {
+      const pr = presMov();
+      const { producto } = mov;
+      document.getElementById("mov-cant-etq").textContent = `Cantidad (${pr ? pr.nombre : producto.unidad})`;
+      document.getElementById("mov-costo-etq").textContent =
+        `Costo por ${pr ? pr.nombre.toLowerCase() : producto.unidad} de esta compra (S/)`;
+      const costo = (producto.costo || 0) * (pr?.factor || 1);
+      document.getElementById("mov-costo").value = costo ? Math.round(costo * 100) / 100 : "";
+      prever();
+    }
+    document.getElementById("mov-pres").addEventListener("change", () => {
+      try { localStorage.setItem(`presentacion_${mov.producto.id}_${mov.tipo}`, document.getElementById("mov-pres").value); } catch (_) {}
+      cambiarPresentacion();
+    });
+
     function prever() {
       const { producto, tipo } = mov;
-      const c = parseFloat(cant.value) || 0;
+      const c = cantidadBase();
+      const pr = presMov();
+      const equiv = document.getElementById("mov-equiv");
+      equiv.hidden = !pr;
+      if (pr) equiv.innerHTML = `= <strong>${num(c)} ${esc(producto.unidad)}</strong>`;
       const queda = producto.stock + (tipo === "entrada" ? c : -c);
       const caja = document.getElementById("mov-prevista");
       const u = esc(producto.unidad);
@@ -506,7 +561,7 @@
       caja.hidden = !visible;
       if (!visible) return;
       const usar = document.getElementById("usar-receta")?.checked ?? true;
-      const c = parseFloat(cant.value) || 0;
+      const c = cantidadBase();
       const tandas = c / (recetaMov.rinde || 1);
       const lineas = recetaMov.insumos.map(i => ({ ...i, necesita: i.cantidad * tandas }));
       const falta = usar && lineas.some(l => l.necesita > l.stock + 1e-9);
@@ -534,7 +589,7 @@
       const costo = parseFloat(document.getElementById("mov-costo").value);
       total.hidden = !visible;
       if (!visible) return;
-      const c = parseFloat(cant.value) || 0;
+      const c = parseFloat(cant.value) || 0;   // el costo también va por presentación
       total.innerHTML = isNaN(costo)
         ? "Sin costo: se usará el costo actual del producto."
         : `Total de la compra: <strong>${soles(c * costo)}</strong>. Este pasará a ser el costo del producto.`;
@@ -555,7 +610,10 @@
       const motivo = document.querySelector('input[name="motivo"]:checked').value;
       const ok = document.getElementById("mov-ok");
       ok.disabled = true;
+      const pr = presMov();
+      const base = cantidadBase();
       const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo };
+      if (pr) datosMov.presentacion_id = pr.id;
       const costo = parseFloat(document.getElementById("mov-costo").value);
       if (esCompra() && !isNaN(costo)) datosMov.costo_unitario = costo;
       if (!document.getElementById("mov-proveedor-caja").hidden) {
@@ -569,7 +627,7 @@
       dlgMov.close();
       const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
       aviso(tipo === "entrada" ? (descontado.length ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
-        { texto: `${num(c)} ${producto.unidad} de ${producto.nombre}. Ahora hay ${num(r.datos.stock_actual)}.` +
+        { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}. Ahora hay ${num(r.datos.stock_actual)}.` +
             (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : ""), tipo: "exito", ms: descontado.length ? 7000 : 4000 });
     });
 
@@ -604,6 +662,9 @@
           ${d.precio ? `<div><span class="etq">Precio de venta</span><span class="cifra" style="font-size:28px">${soles(d.precio)}</span></div>` : ""}
           <div><span class="etq">Valor en stock</span><span class="cifra" style="font-size:28px">${soles(d.valor)}</span></div>` : ""}
         </div>
+        ${d.presentaciones.length ? `<p class="ficha-pres">Presentaciones: ${d.presentaciones.map(pr =>
+            `1 ${esc(pr.nombre)} = ${num(pr.factor)} ${u}`).join(" · ")}${enPresentacion(d.stock, d.unidad, d.presentaciones)
+            ? ` — hay ${esc(enPresentacion(d.stock, d.unidad, d.presentaciones))}` : ""}</p>` : ""}
         <section>
           <div class="tarjeta-graf-cab" style="margin-bottom:6px">
             <h3>Cómo ha cambiado el stock</h3>
@@ -619,7 +680,8 @@
           <h3 style="margin-bottom:6px">Últimos movimientos</h3>
           ${d.ultimos.length ? `<ul class="ficha-movs">${d.ultimos.map(m => `
             <li><span class="cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}</span>
-              <span class="m-motivo">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}</span>
+              <span class="m-motivo">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}${
+                m.presentacion ? `<br><span class="tenue" style="font-size:13px">${esc(textoPresentacion(m))}</span>` : ""}</span>
               <span class="quien">${esc(m.fecha)}<br>${esc(m.usuario)}</span></li>`).join("")}</ul>`
             : '<p class="tenue">Todavía no tiene movimientos.</p>'}
         </section>
@@ -800,10 +862,46 @@
         campo("n-proveedor").value = producto.proveedor_id ?? "";
         campo("n-precio").value = producto.precio || "";
       }
+      dibujarPresentaciones(producto?.presentaciones || []);
       preverMinimo();
       dlgNuevo.showModal();
       (producto ? campo("n-nombre") : campo("n-codigo")).focus();
     }
+
+    // Filas "Cilindro = 200 kg" del formulario de producto
+    let presOriginal = "[]";
+    function filaPresentacion(pr = {}) {
+      const u = esc(campo("n-unidad").value.trim() || "unidad");
+      return `<div class="pres-linea" data-id="${pr.id ?? ""}">
+        <input data-nombre maxlength="40" placeholder="Cilindro, Caja, Bidón…" value="${esc(pr.nombre ?? "")}" aria-label="Nombre de la presentación">
+        <span class="igual">=</span>
+        <input data-factor type="number" inputmode="decimal" min="0" step="any" placeholder="200" value="${pr.factor ?? ""}" aria-label="Cuánto trae">
+        <span class="unidad" data-unidad>${u}</span>
+        <button type="button" class="ed-quitar" aria-label="Quitar presentación">×</button>
+      </div>`;
+    }
+    function dibujarPresentaciones(lista) {
+      campo("n-pres").innerHTML = lista.map(filaPresentacion).join("");
+      presOriginal = JSON.stringify(leerPresentaciones());
+    }
+    function leerPresentaciones() {
+      return [...campo("n-pres").querySelectorAll(".pres-linea")].map(f => ({
+        id: f.dataset.id ? Number(f.dataset.id) : null,
+        nombre: f.querySelector("[data-nombre]").value.trim(),
+        factor: parseFloat(f.querySelector("[data-factor]").value),
+      })).filter(p => p.nombre || !isNaN(p.factor));   // las filas vacías no cuentan
+    }
+    campo("n-pres-agregar").onclick = () => {
+      campo("n-pres").insertAdjacentHTML("beforeend", filaPresentacion());
+      campo("n-pres").lastElementChild.querySelector("[data-nombre]").focus();
+    };
+    campo("n-pres").addEventListener("click", e => {
+      if (e.target.closest(".ed-quitar")) e.target.closest(".pres-linea").remove();
+    });
+    campo("n-unidad").addEventListener("input", () => {
+      const u = campo("n-unidad").value.trim() || "unidad";
+      campo("n-pres").querySelectorAll("[data-unidad]").forEach(s => { s.textContent = u; });
+    });
 
     function abrirEditar(id) {
       abrirProducto(productos.find(p => p.id === id));
@@ -843,6 +941,13 @@
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }
+      const presentaciones = leerPresentaciones();
+      const malPres = presentaciones.find(p => !p.nombre || !(p.factor > 0));
+      if (malPres) {
+        campo("n-error").textContent = malPres.nombre
+          ? `Indica cuántos ${datos.unidad} trae un(a) ${malPres.nombre}.` : "Ponle nombre a cada presentación (Cilindro, Caja…).";
+        return;
+      }
       const ok = campo("n-ok");
       ok.disabled = true;
       const r = editando
@@ -850,6 +955,16 @@
         : await enviar("/productos", datos);
       ok.disabled = false;
       if (!r.ok) { campo("n-error").textContent = r.datos.detail; return; }
+      if (JSON.stringify(presentaciones) !== presOriginal) {
+        const rp = await enviarJSON(`/productos/${editando ? editando.id : r.datos.id}/presentaciones`, { presentaciones }, "PUT");
+        if (!rp.ok) {
+          // El producto ya se guardó: queda abierto para corregir solo las presentaciones
+          if (!editando) editando = { ...datos, id: r.datos.id, stock: 0, presentaciones: [] };
+          campo("n-titulo").textContent = "Editar producto";
+          campo("n-error").textContent = "El producto se guardó, pero falta corregir las presentaciones: " + rp.datos.detail;
+          return;
+        }
+      }
       dlgNuevo.close();
       aviso(editando ? "Cambios guardados" : "Producto guardado",
         { texto: `${r.datos.codigo} ${r.datos.nombre}`, tipo: "exito" });

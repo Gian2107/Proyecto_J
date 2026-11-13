@@ -397,3 +397,16 @@ async function prepararLogo(archivo) {
   if (vista.length > 1_400_000) vista = c.toDataURL("image/jpeg", .9);   // fotos: JPG pesa menos
   return { img, vista, imagen: sinPrefijo(vista), fondo: detectarFondo(img) };
 }
+
+// ---------- Presentaciones (cilindros, bidones, cajas…) ----------
+// El stock en la presentación más grande: "4 × Cilindro + 50 kg"
+function enPresentacion(stock, unidad, presentaciones) {
+  const grande = (presentaciones || []).filter(p => p.factor > 1).sort((a, b) => b.factor - a.factor)[0];
+  if (!grande || stock < grande.factor) return "";
+  const enteras = Math.floor(stock / grande.factor + 1e-9);
+  const resto = Math.round((stock - enteras * grande.factor) * 1000) / 1000;
+  return `${num(enteras)} × ${grande.nombre}` + (resto > 0 ? ` + ${num(resto)} ${unidad}` : "");
+}
+
+// Cómo se registró un movimiento: "3 × Cilindro (200 kg)"
+const textoPresentacion = m => m.presentacion ? `${num(m.cantidad_presentacion)} × ${m.presentacion}` : "";
