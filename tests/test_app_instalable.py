@@ -38,3 +38,9 @@ class TestAppInstalable(PruebaBase):
         for ruta in ("/recursos/app.js", "/recursos/app.css", "/login"):
             with self.subTest(ruta):
                 self.assertEqual(cliente.get(ruta).headers["cache-control"], "no-cache")
+
+    def test_direccion_para_celulares(self):
+        r = self.admin.get("/red")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["esta_pc"].startswith("http://localhost"))
+        self.assertEqual(self.op.get("/red").status_code, 403)

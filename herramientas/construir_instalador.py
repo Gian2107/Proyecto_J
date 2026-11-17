@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -24,7 +25,7 @@ VERSION = datetime.now().strftime("%Y.%m.%d")
 NOMBRE = "Inventario GVA"
 EDITOR = "GVA · Technological Solution"
 
-ARCHIVOS_APP = ["main.py", "models.py", "database.py", "correo.py", "excel.py", "licencia.py", "respaldo.py",
+ARCHIVOS_APP = ["arrancar.py", "main.py", "models.py", "database.py", "correo.py", "excel.py", "licencia.py", "respaldo.py",
                 "seguridad.py", "crear_admin.py", "resetear_clave.py"]
 # Partes de Python que la app no usa (documentación, interfaz gráfica, pruebas…)
 SIN_PYTHON = {"Doc", "include", "libs", "Scripts", "tcl", "Tools", "test", "tests", "idlelib", "tkinter",
@@ -146,22 +147,26 @@ try {
 
   if (-not $SinAccesos) {
     $shell = New-Object -ComObject WScript.Shell
+    # Sin ventana negra: pythonw.exe + arrancar.py (Inventario.bat queda para soporte, con ventana)
+    $pythonw = "$Destino\python\pythonw.exe"
+    $arrancar = "-E -s `"$Destino\app\arrancar.py`" --instalado"
     function Acceso($ruta, $objetivo, $argumentos = "", $estilo = 1) {
       $s = $shell.CreateShortcut($ruta)
       $s.TargetPath = $objetivo; $s.Arguments = $argumentos; $s.WorkingDirectory = $Destino
       $s.WindowStyle = $estilo; $s.IconLocation = "$Destino\inventario.ico"; $s.Description = "__NOMBRE__"
       $s.Save()
     }
-    Acceso ([Environment]::GetFolderPath("Desktop") + "\Inventario.lnk") "$Destino\Inventario.bat"
+    Acceso ([Environment]::GetFolderPath("Desktop") + "\Inventario.lnk") $pythonw $arrancar
     $menu = [Environment]::GetFolderPath("Programs") + "\__NOMBRE__"
     New-Item -ItemType Directory -Force $menu | Out-Null
-    Acceso "$menu\Inventario.lnk" "$Destino\Inventario.bat"
+    Acceso "$menu\Inventario.lnk" $pythonw $arrancar
+    Acceso "$menu\Detener inventario.lnk" $pythonw "$arrancar --detener"
     Acceso "$menu\Desinstalar Inventario.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\desinstalar.ps1`""
     Set-Content "$menu\Manual de uso.url" "[InternetShortcut]`r`nURL=http://localhost:8000/manual`r`nIconFile=$Destino\inventario.ico`r`nIconIndex=0"
 
     $inicio = [Environment]::GetFolderPath("Startup") + "\Inventario.lnk"
     if (Preguntar "¿Quieres que el inventario arranque solo cada vez que se encienda esta PC? (Recomendado si esta PC es la que usan todos.)") {
-      Acceso $inicio "$Destino\Inventario.bat" "/sinnavegador" 7
+      Acceso $inicio $pythonw "$arrancar --sin-navegador"
     } elseif (Test-Path $inicio) { Remove-Item $inicio }
 
     # Aparece en Configuración > Aplicaciones, con su opción de desinstalar
@@ -184,8 +189,8 @@ try {
     catch { Avisar "No se dio el permiso. Los celulares podrán conectarse si, al abrir el inventario, eliges «Permitir» en redes privadas." "Warning" }
   }
 
-  if (-not $NoAbrir) { Start-Process "$Destino\Inventario.bat" -WorkingDirectory $Destino }
-  Avisar "Listo. __NOMBRE__ __VERSION__ quedó instalado.`n`nSe abre una ventana negra (déjala abierta o minimizada) y el navegador con la app. La primera vez te pedirá la clave de licencia.`n`nAcceso directo: «Inventario» en el escritorio."
+  if (-not $NoAbrir) { Start-Process "$Destino\python\pythonw.exe" -ArgumentList "-E -s `"$Destino\app\arrancar.py`" --instalado" -WorkingDirectory $Destino }
+  Avisar "Listo. __NOMBRE__ __VERSION__ quedó instalado.`n`nSe abre el navegador con la app (sin ventanas negras). Para apagarlo: menú Inicio > __NOMBRE__ > Detener inventario. La primera vez te pedirá la clave de licencia.`n`nAcceso directo: «Inventario» en el escritorio."
 } catch {
   Avisar ("No se pudo instalar: " + $_.Exception.Message) "Error"
   exit 1
@@ -217,8 +222,10 @@ Start-Process cmd.exe -WindowStyle Hidden -ArgumentList "/c timeout /t 2 >nul & 
 LEEME = '''__NOMBRE__ __VERSION__
 Sistema de inventario por __EDITOR__
 
-- Abrir: acceso directo «Inventario» en el escritorio. Se abre una ventana negra (dejarla abierta o
-  minimizada) y el navegador con la app. Desde los celulares, usar la dirección que muestra esa ventana.
+- Abrir: acceso directo «Inventario» en el escritorio. Arranca sin ventana y abre el navegador con la app.
+  Apagar: menú Inicio > __NOMBRE__ > Detener inventario.
+- Celulares: la dirección está en la app, Ajustes > Conectar celulares (mismo Wi-Fi que esta PC).
+- Si algo falla al arrancar: el detalle queda en datos\servidor.log. Inventario.bat arranca con ventana, para soporte.
 - La primera vez pide la clave de licencia y luego los datos de la empresa y del administrador.
 - Manual de uso: dentro de la app (Ajustes > Manual de uso) o en http://localhost:8000/manual
 - Los datos están en %LOCALAPPDATA%\\InventarioGVA\\datos. Las copias de seguridad diarias van a
@@ -237,9 +244,14 @@ def construir():
     if not licencia.CLAVE_PUBLICA:
         sys.exit("licencia.py no tiene clave pública. Primero: python herramientas/generar_licencia.py --crear-claves")
 
-    if DIST.exists():
-        shutil.rmtree(DIST)
-    armado = DIST / "armado"
+    # Se arma en una carpeta temporal: así no importa si dist está abierta en el Explorador.
+    # En dist solo quedan el .exe y el .zip finales.
+    DIST.mkdir(exist_ok=True)
+    for vieja in ("armado", "instalador", "instalador.sed"):   # restos de versiones anteriores del constructor
+        ruta = DIST / vieja
+        shutil.rmtree(ruta, ignore_errors=True) if ruta.is_dir() else ruta.unlink(missing_ok=True)
+    trabajo = Path(tempfile.mkdtemp(prefix="gva-armado"))
+    armado = trabajo / "armado"
     print(f"Armando {NOMBRE} {VERSION}…")
 
     # 1) Python propio: el de la instalación base + los paquetes del entorno virtual
@@ -254,6 +266,14 @@ def construir():
     copiar_arbol(RAIZ / "static", armado / "app" / "static", {"__pycache__"})
     (armado / "app" / "version.txt").write_text(VERSION, encoding="utf-8")
 
+    # Python preparado de antemano (.pyc): sin esto, la primera apertura en el cliente tarda casi un minuto.
+    # CHECKED_HASH: válidos aunque cambien las fechas de los archivos al instalar
+    import compileall
+    import py_compile
+    for carpeta in (armado / "python" / "Lib", armado / "app"):
+        compileall.compile_dir(carpeta, quiet=1, workers=0,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+
     # 3) Lanzador, soporte, desinstalador, ícono y léeme
     escribir(armado / "Inventario.bat", LANZADOR)
     escribir(armado / "resetear_clave.bat", RESETEAR)
@@ -262,7 +282,7 @@ def construir():
     ico_desde_png(RAIZ / "static" / "recursos" / "icono-192.png", armado / "inventario.ico")
 
     # 4) paquete.zip + instalar.ps1 + instalar.cmd
-    instalador = DIST / "instalador"
+    instalador = trabajo / "instalador"
     instalador.mkdir()
     with zipfile.ZipFile(instalador / "paquete.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for ruta in sorted(armado.rglob("*")):
@@ -334,6 +354,7 @@ SourceFiles0={temporal}\\
     else:
         print("No se pudo crear el .exe con IExpress; usa el .zip.", r.returncode, r.stdout, r.stderr)
     shutil.rmtree(temporal, ignore_errors=True)
+    shutil.rmtree(trabajo, ignore_errors=True)
 
     tam = lambda p: f"{p.stat().st_size / 1_048_576:.1f} MB"
     print("Listo:")

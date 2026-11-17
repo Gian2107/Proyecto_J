@@ -20,3 +20,8 @@ privado/
 
 # Instalador generado
 dist/
+
+# Archivos del arranque sin ventana
+servidor.pid
+servidor.log
+servidor.anterior.log

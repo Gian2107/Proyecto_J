@@ -34,6 +34,7 @@
     .interruptor input { width: 20px; height: 20px; min-height: 0; accent-color: var(--marca-osc); }
     .rejilla-servidor { display: grid; grid-template-columns: 1fr 100px; gap: 12px; }
     .respaldo-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+    .direccion-red { margin: 6px 0 0; font-family: var(--fuente-cifra); font-size: 26px; font-weight: 700; letter-spacing: .02em; word-break: break-all; }
     .copias { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border-top: 1px solid var(--linea); }
     .copias li { border-bottom: 1px solid var(--linea); }
     .copias label { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 10px 4px; cursor: pointer; align-items: start; }
@@ -95,6 +96,15 @@
         </div>
       </div>
       <button class="btn btn-sec" id="btn-empresa">Editar</button>
+    </section>
+
+    <section class="tarjeta-graf respaldo-caja" id="red-caja" hidden>
+      <div>
+        <h2>Conectar celulares</h2>
+        <p class="sub">Con el celular en el mismo Wi-Fi que esta PC, abre el navegador y escribe:</p>
+        <p class="direccion-red" id="red-direccion"></p>
+      </div>
+      <button class="btn btn-sec" id="btn-copiar-red">Copiar dirección</button>
     </section>
 
     <section class="tarjeta-graf respaldo-caja" id="licencia-caja" hidden>
@@ -490,6 +500,21 @@
       aviso("Copia de seguridad guardada", { tipo: "exito" });
     };
 
+    // ---------- Dirección para los celulares ----------
+    async function cargarRed() {
+      const r = await api("/red");
+      if (!r.ok) return;
+      const d = await r.json();
+      if (!d.celulares) return;
+      document.getElementById("red-caja").hidden = false;
+      document.getElementById("red-direccion").textContent = d.celulares;
+    }
+    document.getElementById("btn-copiar-red").onclick = async () => {
+      const texto = document.getElementById("red-direccion").textContent;
+      try { await navigator.clipboard.writeText(texto); aviso("Dirección copiada", { texto, tipo: "exito" }); }
+      catch (_) { aviso("Cópiala a mano", { texto }); }
+    };
+
     // ---------- Licencia ----------
     let lic = null;
     async function cargarLicencia() {
@@ -731,7 +756,7 @@
       }
     });
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); });
   </script>
 </body>
 </html>

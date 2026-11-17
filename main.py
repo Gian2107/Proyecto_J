@@ -3,6 +3,7 @@ import base64
 import binascii
 import math
 import re
+import socket
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
@@ -1118,6 +1119,25 @@ async def probar_correo(db: Session = Depends(get_db), _: Usuario = Depends(solo
         raise HTTPException(400, str(e))
     correo.anotar(None)
     return {"ok": True, "destinatarios": config["destinatarios"]}
+
+
+# ---------- Dirección para conectar los celulares ----------
+def ip_local() -> str | None:
+    """IP de esta PC en la red del local (la que usan los celulares). No envía nada a internet."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            ip = s.getsockname()[0]
+            return None if ip.startswith(("127.", "169.254.")) else ip
+    except OSError:
+        return None
+
+
+@app.get("/red")
+def direccion_red(request: Request, _: Usuario = Depends(solo_admin)):
+    puerto = request.url.port or 80
+    ip = ip_local()
+    return {"celulares": f"http://{ip}:{puerto}" if ip else None, "esta_pc": f"http://localhost:{puerto}"}
 
 
 # ---------- Respaldos (solo administrador) ----------
