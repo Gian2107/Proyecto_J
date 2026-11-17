@@ -74,7 +74,7 @@
       <a href="#excel">11. Cargar productos desde Excel</a>
       <a href="#ajustes">12. Ajustes: empresa, usuarios y avisos</a>
       <a href="#copias">13. Copias de seguridad</a>
-      <a href="#celular">14. Usar la app en el celular</a>
+      <a href="#celular">14. Otras PC y celulares</a>
       <a href="#problemas">15. Si algo no funciona</a>
     </nav>
 
@@ -83,8 +83,8 @@
       celular, conectados al mismo Wi-Fi. No hace falta internet para trabajar.</p>
     <ol>
       <li><b>Instalar:</b> ejecuta el instalador en la PC que hará de servidor. Crea un acceso directo «Inventario» en el escritorio.</li>
-      <li><b>Abrir:</b> doble clic en «Inventario». Se abre una ventana negra con las direcciones de la app (<b>déjala abierta</b> o minimizada)
-        y el navegador con la app.</li>
+      <li><b>Abrir:</b> doble clic en «Inventario». La app se abre en su propia ventana; el servidor queda funcionando por detrás, sin ventanas.
+        Para apagarlo: menú Inicio → Detener inventario.</li>
       <li><b>Activar la licencia:</b> la primera vez, pega la clave que te entregó tu proveedor.</li>
       <li><b>Configurar:</b> pon los datos de tu empresa, tu logo y crea tu usuario de administrador.</li>
       <li><b>Cargar productos:</b> uno por uno o todos de una vez desde Excel (sección 11).</li>
@@ -200,18 +200,25 @@
       guarda una copia «Antes de restaurar», por si necesitas deshacerlo.</p>
     <div class="ojo">Al restaurar se pierde lo registrado después de la fecha de la copia. Úsalo solo si algo salió mal.</div>
 
-    <h2 id="celular">14. Usar la app en el celular</h2>
+    <h2 id="celular">14. Usar la app en otras PC y en el celular</h2>
+    <h3>En las PC de la empresa, como un programa</h3>
+    <ol>
+      <li>En una PC, entra al inventario con el navegador y ve a <b>Ajustes → Descargar acceso para PC</b> (o pide el archivo al administrador).</li>
+      <li>Abre el archivo descargado («Crear acceso Inventario») en cada PC. Si Windows pregunta, elige <b>Ejecutar de todas formas</b>.</li>
+      <li>En el escritorio aparece <b>Inventario</b>: abre la app en su propia ventana, sin pestañas ni barra de direcciones.</li>
+    </ol>
+    <h3>En el celular</h3>
     <ol>
       <li>Conecta el celular al <b>mismo Wi-Fi</b> que la PC servidor.</li>
-      <li>Abre el navegador y escribe la dirección que muestra la ventana negra del servidor (por ejemplo <b>http://192.168.1.20:8000</b>).</li>
+      <li>Abre el navegador y escribe la dirección que aparece en <b>Ajustes → Conectar celulares</b> (por ejemplo <b>http://192.168.1.20:8000</b>).</li>
       <li>Para tenerla como app: menú <b>⋮ → Agregar a la pantalla principal</b> (en iPhone: <b>Compartir → Agregar a inicio</b>).</li>
     </ol>
 
     <h2 id="problemas">15. Si algo no funciona</h2>
     <table>
       <tr><th>Problema</th><th>Qué hacer</th></tr>
-      <tr><td>El celular dice «No hay conexión con el servidor»</td><td>Revisa que la PC servidor esté encendida, con la ventana del
-        inventario abierta, y que el celular esté en el mismo Wi-Fi.</td></tr>
+      <tr><td>Dice «No hay conexión con el servidor»</td><td>Revisa que el servidor (o la PC donde está instalado) esté encendido y que
+        el celular o la PC estén en la red de la empresa.</td></tr>
       <tr><td>Los celulares no entran pero la PC sí</td><td>El firewall de Windows bloquea la conexión. Ejecuta de nuevo el instalador
         como administrador y acepta «Permitir el acceso desde celulares», o al primer arranque elige <b>Permitir</b> en redes privadas.</td></tr>
       <tr><td>No veo un cambio nuevo de la app</td><td>Recarga la página con <b>Ctrl + F5</b> (en el celular, cierra y abre la app).</td></tr>

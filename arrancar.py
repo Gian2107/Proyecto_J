@@ -80,10 +80,31 @@ def detener(datos: Path, puerto: int):
     mensaje("Listo. El inventario se detuvo: nadie podrá usarlo hasta que lo vuelvas a abrir.")
 
 
+def navegador_app() -> str | None:
+    """Edge (viene con Windows) o Chrome: pueden abrir la app en su propia ventana."""
+    variables = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+    rutas = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"]
+    for ruta in rutas:
+        for var in variables:
+            base = os.environ.get(var)
+            if base and (Path(base) / ruta).exists():
+                return str(Path(base) / ruta)
+    return None
+
+
+def abrir_app(url: str):
+    """En su propia ventana, sin pestañas ni barra de direcciones, como un programa normal."""
+    navegador = navegador_app()
+    if navegador:
+        subprocess.Popen([navegador, f"--app={url}"])
+    else:
+        webbrowser.open(url)
+
+
 def abrir_cuando_este_listo(puerto: int):
-    for _ in range(60):
+    for _ in range(120):
         if en_uso(puerto):
-            webbrowser.open(f"http://localhost:{puerto}")
+            abrir_app(f"http://localhost:{puerto}")
             return
         time.sleep(0.5)
 
@@ -92,7 +113,7 @@ def arrancar(datos: Path, puerto: int, navegador: bool):
     if en_uso(puerto):
         # Ya está funcionando (o el puerto lo usa otro programa): solo se abre la app
         if navegador:
-            webbrowser.open(f"http://localhost:{puerto}")
+            abrir_app(f"http://localhost:{puerto}")
         return
 
     # Sin consola, lo que la app escribe va a servidor.log (se empieza de nuevo si crece mucho)

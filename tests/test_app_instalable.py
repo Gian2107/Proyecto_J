@@ -44,3 +44,13 @@ class TestAppInstalable(PruebaBase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["esta_pc"].startswith("http://localhost"))
         self.assertEqual(self.op.get("/red").status_code, 403)
+
+    def test_acceso_directo_para_pcs(self):
+        r = self.op.get("/acceso-pc", headers={"host": "192.168.1.50:8000"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment", r.headers["content-disposition"])
+        texto = r.content.decode("ascii")
+        self.assertIn('set "URL=http://192.168.1.50:8000/"', texto)
+        self.assertIn("--app=", texto)
+        self.assertIn("\r\n", texto)
+        self.assertEqual(TestClient(main.app).get("/acceso-pc").status_code, 401)   # hay que haber entrado

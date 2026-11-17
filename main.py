@@ -1140,6 +1140,52 @@ def direccion_red(request: Request, _: Usuario = Depends(solo_admin)):
     return {"celulares": f"http://{ip}:{puerto}" if ip else None, "esta_pc": f"http://localhost:{puerto}"}
 
 
+# Se descarga desde Ajustes y se abre en cada PC: crea en el escritorio el acceso "Inventario",
+# que abre la app del servidor en su propia ventana (Edge o Chrome en modo aplicación).
+# Solo letras sin tildes: cmd.exe no las muestra bien.
+ACCESO_PC_BAT = r'''@echo off
+rem Crea en el escritorio el acceso "Inventario": abre el inventario de la empresa en su propia ventana.
+setlocal
+set "URL=__URL__"
+set "CARPETA=%LOCALAPPDATA%\InventarioGVA"
+set "ESCRITORIO=%~1"
+if "%ESCRITORIO%"=="" for /f "usebackq delims=" %%d in (`powershell -NoProfile -Command "[Environment]::GetFolderPath('Desktop')"`) do set "ESCRITORIO=%%d"
+if not exist "%CARPETA%" mkdir "%CARPETA%"
+powershell -NoProfile -Command "try { Invoke-WebRequest ($env:URL + 'recursos/inventario.ico') -OutFile ($env:CARPETA + '\inventario.ico') -UseBasicParsing } catch { }"
+set "NAV="
+for %%n in ("%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe") do if not defined NAV if exist %%n set "NAV=%%~n"
+if not defined NAV goto sin_navegador
+powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:ESCRITORIO + '\Inventario.lnk'); $s.TargetPath = $env:NAV; $s.Arguments = '--app=' + $env:URL; $s.IconLocation = $env:CARPETA + '\inventario.ico'; $s.Description = 'Inventario'; $s.Save()"
+echo.
+echo  Listo. En el escritorio tienes el acceso "Inventario".
+echo  Abre el inventario de la empresa (%URL%) en su propia ventana.
+echo.
+if "%~1"=="" start "" "%NAV%" --app=%URL%
+if "%~1"=="" pause
+exit /b 0
+:sin_navegador
+echo No se encontro Edge ni Chrome. Abre %URL% en el navegador.
+if "%~1"=="" pause
+exit /b 1
+'''
+
+
+def direccion_para_pcs(request: Request) -> str:
+    """La dirección con la que las otras PC llegan a este servidor (no 'localhost')."""
+    host = request.url.hostname or "localhost"
+    if host in ("localhost", "127.0.0.1", "::1"):
+        host = ip_local() or host
+    return f"http://{host}:{request.url.port or 80}/"
+
+
+@app.get("/acceso-pc")
+def descargar_acceso_pc(request: Request, _: Usuario = Depends(usuario_actual)):
+    texto = ACCESO_PC_BAT.replace("__URL__", direccion_para_pcs(request))
+    return Response(texto.replace("\n", "\r\n").encode("ascii"), media_type="application/octet-stream",
+                    headers={"Content-Disposition": 'attachment; filename="Crear acceso Inventario.bat"',
+                             "Cache-Control": "no-store"})
+
+
 # ---------- Respaldos (solo administrador) ----------
 def estado_respaldos() -> dict:
     lista = respaldo.copias()
