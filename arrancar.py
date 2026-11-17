@@ -50,10 +50,44 @@ def preparar_carpetas(instalado: bool) -> Path:
     return Path(os.environ["INVENTARIO_DB"]).parent if os.environ.get("INVENTARIO_DB") else AQUI
 
 
-def en_uso(puerto: int) -> bool:
+def ip_local() -> str:
+    """IP de esta PC en la red (la misma que usan los celulares); si no hay red, localhost."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))   # no envía nada: solo elige la tarjeta de red
+            ip = s.getsockname()[0]
+            return "localhost" if ip.startswith(("127.", "169.254.")) else ip
+    except OSError:
+        return "localhost"
+
+
+def direccion(puerto: int) -> str:
+    return f"http://{ip_local()}:{puerto}"
+
+
+def en_uso(puerto: int, host: str = "127.0.0.1") -> bool:
+    """¿Alguien responde en ese puerto?"""
     with socket.socket() as s:
         s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", puerto)) == 0
+        return s.connect_ex((host, puerto)) == 0
+
+
+def puerto_libre(puerto: int) -> bool:
+    """¿Se puede abrir el inventario en ese puerto para toda la red?"""
+    with socket.socket() as s:
+        try:
+            s.bind(("0.0.0.0", puerto))
+            return True
+        except OSError:
+            return False
+
+
+def pid_guardado(datos: Path) -> int:
+    archivo = datos / "servidor.pid"
+    try:
+        return int(archivo.read_text().strip() or 0) if archivo.exists() else 0
+    except ValueError:
+        return 0
 
 
 def es_python(pid: int) -> bool:
@@ -65,14 +99,11 @@ def es_python(pid: int) -> bool:
 
 def detener(datos: Path, puerto: int):
     archivo = datos / "servidor.pid"
-    pid = int(archivo.read_text().strip() or 0) if archivo.exists() else 0
+    pid = pid_guardado(datos)
     # Se detiene aunque todavía esté arrancando (el puerto aún no responde)
     if not pid or not es_python(pid):
         archivo.unlink(missing_ok=True)
-        if en_uso(puerto):
-            mensaje("El inventario está funcionando, pero no se encontró cómo detenerlo. Reinicia la PC.", error=True)
-        else:
-            mensaje("El inventario no estaba funcionando.")
+        mensaje("El inventario no estaba funcionando.")
         return
     subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -102,18 +133,25 @@ def abrir_app(url: str):
 
 
 def abrir_cuando_este_listo(puerto: int):
-    for _ in range(120):
-        if en_uso(puerto):
-            abrir_app(f"http://localhost:{puerto}")
+    # Con la dirección de red (como los celulares): "localhost" podría ser otro programa en el mismo puerto
+    host = ip_local()
+    for _ in range(240):
+        if en_uso(puerto, "127.0.0.1" if host == "localhost" else host):
+            abrir_app(direccion(puerto))
             return
         time.sleep(0.5)
 
 
 def arrancar(datos: Path, puerto: int, navegador: bool):
-    if en_uso(puerto):
-        # Ya está funcionando (o el puerto lo usa otro programa): solo se abre la app
+    pid = pid_guardado(datos)
+    if pid and pid != os.getpid() and es_python(pid):
+        # Ya está funcionando: solo se abre la app
         if navegador:
-            abrir_app(f"http://localhost:{puerto}")
+            abrir_app(direccion(puerto))
+        return
+    if not puerto_libre(puerto):
+        mensaje(f"No se puede abrir el inventario: otro programa usa el puerto {puerto} en esta PC.\n\n"
+                "Cierra ese programa (o reinicia la PC) y vuelve a intentarlo.", error=True)
         return
 
     # Sin consola, lo que la app escribe va a servidor.log (se empieza de nuevo si crece mucho)
