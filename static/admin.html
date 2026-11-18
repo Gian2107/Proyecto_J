@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="Inventario GVA">
   <link rel="stylesheet" href="/recursos/app.css">
   <style>
-    .usuarios .lista-cab, .usr { grid-template-columns: 52px minmax(0, 1fr) 130px 110px 350px; }
+    .usuarios .lista-cab, .usr { grid-template-columns: 44px minmax(110px, 1fr) 110px 90px 300px; }
     .avatar {
       width: 40px; height: 40px; border-radius: 50%; background: var(--marca-claro); color: var(--marca);
       display: grid; place-items: center; font-weight: 600;
@@ -22,11 +22,43 @@
     .u-nombre { font-weight: 600; }
     .u-info { display: flex; flex-direction: column; min-width: 0; }
     .inactivo { color: var(--tinta-suave); }
-    .respaldo-caja { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 18px; }
-    .respaldo-caja.viejo { background: var(--alerta-claro); border-color: var(--alerta-borde); }
     .respaldo-carpeta { font-size: 13px; word-break: break-all; }
-    .correo-caja.activo { border-color: rgba(52, 211, 153, .35); }
-    .correo-caja.error { background: var(--salida-claro); border-color: rgba(248, 113, 113, .4); }
+
+    /* ---------- Ajustes: menú de secciones y filas ---------- */
+    .aj-marco { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+    .aj-menu { position: sticky; top: calc(88px + env(safe-area-inset-top, 0px)); display: flex; flex-direction: column; gap: 4px; }
+    .aj-menu a { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; color: var(--tinta-suave);
+      text-decoration: none; font-weight: 600; font-size: 15px; }
+    .aj-menu a:hover { background: rgba(255, 255, 255, .05); color: var(--tinta); }
+    .aj-menu a:focus-visible { outline: 2px solid var(--marca); outline-offset: 2px; }
+    .aj-menu a.activo { background: var(--marca-claro); color: var(--tinta); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .35); }
+    .aj-menu a.activo svg { color: var(--marca); }
+    .aj-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--alerta-texto); margin-left: auto; flex: none; }
+    .aj-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .aj-cab h2 { margin: 0; font-size: 22px; }
+    .aj-cab p { margin: 4px 0 0; color: var(--tinta-suave); font-size: 15px; max-width: 70ch; }
+    .aj-cab-accion { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    .aj-grupo { border-radius: var(--radio); overflow: hidden; }
+    .aj-fila { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 22px; flex-wrap: wrap; }
+    .aj-fila + .aj-fila { border-top: 1px solid var(--linea); }
+    .aj-info { min-width: 0; flex: 1 1 320px; display: flex; flex-direction: column; gap: 4px; }
+    .aj-info h3 { margin: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+    .aj-info .sub { margin: 0; font-size: 14px; color: var(--tinta-suave); line-height: 1.5; }
+    .aj-empresa { flex-direction: row; align-items: center; gap: 16px; }
+    .aj-empresa .marca-gva { --alto-logo: 46px; }
+    .aj-fila.viejo { background: var(--alerta-claro); }
+    .aj-fila.error { background: var(--salida-claro); }
+    .correo-caja.activo h3::after {
+      content: "Activo"; margin-left: 10px; padding: 2px 9px; border-radius: 999px; font-size: 12px; vertical-align: 2px;
+      background: var(--entrada-claro); color: var(--entrada);
+    }
+    @media (max-width: 860px) {
+      .aj-marco { grid-template-columns: 1fr; gap: 16px; }
+      .aj-menu { position: static; flex-direction: row; overflow-x: auto; gap: 6px; scrollbar-width: none; padding-bottom: 2px; }
+      .aj-menu a { white-space: nowrap; padding: 8px 12px; font-size: 14px; gap: 8px; }
+      .aj-menu a svg { width: 18px; height: 18px; }
+      .aj-fila { padding: 16px; }
+    }
     .correo-error { color: var(--salida); font-size: 13px; }
     .ayuda-gmail { font-size: 13px; color: var(--tinta-suave); margin: -6px 0 0; line-height: 1.5; }
     .ayuda-gmail a { color: var(--marca); }
@@ -55,10 +87,7 @@
     .pastilla.apagado { background: var(--fondo); color: var(--tinta-suave); }
     .u-accion { display: flex; gap: 8px; }
     #clave-campos { display: flex; flex-direction: column; gap: 16px; }
-    .empresa-caja { gap: 18px; }
-    .empresa-caja > div:first-child { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
     .empresa-caja .marca-gva { --alto-logo: 46px; }
-    .empresa-caja h2 { overflow-wrap: anywhere; }
     .em-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .em-logo { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; border: 1px solid var(--linea); }
     .em-logo-botones { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -69,7 +98,7 @@
     .em-vista .marca-gva { --alto-logo: 40px; }
     .em-vista .nombre-marca { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     @media (max-width: 560px) { .em-dos { grid-template-columns: 1fr; } }
-    .u-accion .btn { min-height: 38px; flex: 1; padding: 0 12px; white-space: nowrap; }
+    .u-accion .btn { min-height: 38px; flex: 1; padding: 0 10px; white-space: nowrap; }
 
     @media (max-width: 760px) {
       .usr {
@@ -85,102 +114,125 @@
   </style>
 </head>
 <body>
-  <main class="contenido">
+  <main class="contenido ajustes">
     <div class="encabezado-pag">
       <div>
         <h1>Ajustes</h1>
-        <p>Tu empresa, quién puede entrar y qué puede hacer, copias de seguridad y avisos.</p>
+        <p>Tu empresa, quién puede entrar y cómo se protege la información.</p>
       </div>
-      <button class="btn" id="btn-nuevo">+ Nuevo usuario</button>
     </div>
 
-    <section class="tarjeta-graf respaldo-caja empresa-caja" id="empresa-caja">
-      <div>
-        <span id="em-logo-actual"></span>
-        <div>
-          <h2 id="em-titulo">Tu empresa</h2>
-          <p class="sub" id="em-texto">Revisando…</p>
-        </div>
-      </div>
-      <button class="btn btn-sec" id="btn-empresa">Editar</button>
-    </section>
+    <div class="aj-marco">
+      <nav class="aj-menu" aria-label="Secciones de ajustes">
+        <a href="#empresa" data-seccion="empresa"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/></svg><span>Empresa</span></a>
+        <a href="#usuarios" data-seccion="usuarios"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7"/><path d="M18 14.7c1.8.8 3 2.6 3.5 5.3"/></svg><span>Usuarios</span></a>
+        <a href="#conexion" data-seccion="conexion"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6"/><rect x="17" y="8" width="5" height="12" rx="1"/></svg><span>Conexión</span></a>
+        <a href="#avisos" data-seccion="avisos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Avisos</span><i class="aj-punto" data-punto="avisos" hidden></i></a>
+        <a href="#seguridad" data-seccion="seguridad"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Seguridad</span><i class="aj-punto" data-punto="seguridad" hidden></i></a>
+        <a href="#licencia" data-seccion="licencia"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/></svg><span>Licencia y ayuda</span></a>
+      </nav>
 
-    <section class="tarjeta-graf respaldo-caja" id="red-caja" hidden>
-      <div>
-        <h2>Conectar celulares</h2>
-        <p class="sub">Con el celular en el mismo Wi-Fi que esta PC, abre el navegador y escribe:</p>
-        <p class="direccion-red" id="red-direccion"></p>
-      </div>
-      <button class="btn btn-sec" id="btn-copiar-red">Copiar dirección</button>
-    </section>
+      <div class="aj-paneles">
+        <!-- Empresa -->
+        <section class="aj-panel" data-panel="empresa" aria-labelledby="t-empresa">
+          <header class="aj-cab"><h2 id="t-empresa">Empresa</h2><p>El nombre, el logo y los datos que salen en la app, los reportes y los correos.</p></header>
+          <div class="aj-grupo vidrio">
+            <div class="aj-fila empresa-caja" id="empresa-caja">
+              <div class="aj-info aj-empresa">
+                <span id="em-logo-actual"></span>
+                <div><h3 id="em-titulo">Tu empresa</h3><p class="sub" id="em-texto">Revisando…</p></div>
+              </div>
+              <button class="btn btn-sec" id="btn-empresa">Editar</button>
+            </div>
+          </div>
+        </section>
 
-    <section class="tarjeta-graf respaldo-caja">
-      <div>
-        <h2>Usar en otras PC, como un programa</h2>
-        <p class="sub">Descarga este archivo, ábrelo en cada PC de la empresa y aparecerá en su escritorio el acceso
-          «Inventario», que abre la app en su propia ventana (sin pestañas ni barra de direcciones).
-          Si Windows pregunta, elige «Ejecutar de todas formas».</p>
-      </div>
-      <a class="btn btn-sec" href="/acceso-pc" download>Descargar acceso para PC</a>
-    </section>
+        <!-- Usuarios -->
+        <section class="aj-panel" data-panel="usuarios" aria-labelledby="t-usuarios" hidden>
+          <header class="aj-cab aj-cab-accion">
+            <div><h2 id="t-usuarios">Usuarios</h2><p>Quién puede entrar y qué puede hacer. El operario registra; el administrador además configura y ve costos.</p></div>
+            <button class="btn" id="btn-nuevo">+ Nuevo usuario</button>
+          </header>
+          <div class="lista usuarios">
+            <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
+            <div id="lista"></div>
+          </div>
+        </section>
 
-    <section class="tarjeta-graf respaldo-caja" id="licencia-caja" hidden>
-      <div>
-        <h2>Licencia</h2>
-        <p class="sub" id="lic-texto"></p>
-      </div>
-      <button class="btn btn-sec" id="btn-licencia">Cambiar licencia</button>
-    </section>
+        <!-- Conexión -->
+        <section class="aj-panel" data-panel="conexion" aria-labelledby="t-conexion" hidden>
+          <header class="aj-cab"><h2 id="t-conexion">Conexión</h2><p>Cómo entran al inventario las demás PC y los celulares de la empresa.</p></header>
+          <div class="aj-grupo vidrio">
+            <div class="aj-fila" id="red-caja" hidden>
+              <div class="aj-info"><h3>Celulares</h3>
+                <p class="sub">Con el celular en la red de la empresa, abre el navegador y escribe:</p>
+                <p class="direccion-red" id="red-direccion"></p></div>
+              <button class="btn btn-sec" id="btn-copiar-red">Copiar dirección</button>
+            </div>
+            <div class="aj-fila">
+              <div class="aj-info"><h3>Otras PC, como un programa</h3>
+                <p class="sub">Abre este archivo en cada PC: deja en el escritorio el acceso «Inventario», que abre la app en su propia ventana. Si Windows pregunta, elige «Ejecutar de todas formas».</p></div>
+              <a class="btn btn-sec" href="/acceso-pc" download>Descargar acceso</a>
+            </div>
+          </div>
+        </section>
 
-    <section class="tarjeta-graf respaldo-caja" id="respaldo-caja">
-      <div>
-        <h2>Copias de seguridad</h2>
-        <p class="sub" id="respaldo-texto">Revisando…</p>
-        <p class="sub respaldo-carpeta" id="respaldo-carpeta"></p>
-      </div>
-      <div class="respaldo-botones">
-        <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
-        <button class="btn btn-sec" id="btn-restaurar">Restaurar una copia</button>
-      </div>
-    </section>
+        <!-- Avisos -->
+        <section class="aj-panel" data-panel="avisos" aria-labelledby="t-avisos" hidden>
+          <header class="aj-cab"><h2 id="t-avisos">Avisos</h2><p>Correos automáticos: a tu equipo cuando falta stock y a tu proveedor con el estado de la app.</p></header>
+          <div class="aj-grupo vidrio">
+            <div class="aj-fila correo-caja" id="correo-caja">
+              <div class="aj-info"><h3>Avisos de stock por correo</h3>
+                <p class="sub" id="correo-texto">Revisando…</p>
+                <p class="sub correo-error" id="correo-error" hidden></p></div>
+              <button class="btn btn-sec" id="btn-correo">Configurar</button>
+            </div>
+            <div class="aj-fila correo-caja" id="reporte-caja">
+              <div class="aj-info"><h3>Reporte a tu proveedor</h3>
+                <p class="sub" id="reporte-texto">Revisando…</p>
+                <p class="sub correo-error" id="reporte-error" hidden></p></div>
+              <button class="btn btn-sec" id="btn-reporte">Configurar</button>
+            </div>
+          </div>
+        </section>
 
-    <section class="tarjeta-graf respaldo-caja">
-      <div>
-        <h2>Registro de cambios</h2>
-        <p class="sub">Quién creó, editó, anuló o configuró cada cosa, con fecha y hora.</p>
-      </div>
-      <a class="btn btn-sec" href="/registro-cambios">Ver registro</a>
-    </section>
+        <!-- Seguridad -->
+        <section class="aj-panel" data-panel="seguridad" aria-labelledby="t-seguridad" hidden>
+          <header class="aj-cab"><h2 id="t-seguridad">Seguridad</h2><p>Copias de la información y el registro de todo lo que se cambia.</p></header>
+          <div class="aj-grupo vidrio">
+            <div class="aj-fila respaldo-caja" id="respaldo-caja">
+              <div class="aj-info"><h3>Copias de seguridad</h3>
+                <p class="sub" id="respaldo-texto">Revisando…</p>
+                <p class="sub respaldo-carpeta" id="respaldo-carpeta"></p></div>
+              <div class="respaldo-botones">
+                <button class="btn btn-sec" id="btn-respaldar">Hacer copia ahora</button>
+                <button class="btn btn-sec" id="btn-restaurar">Restaurar</button>
+              </div>
+            </div>
+            <div class="aj-fila">
+              <div class="aj-info"><h3>Registro de cambios</h3>
+                <p class="sub">Quién creó, editó, anuló o configuró cada cosa, con fecha y hora.</p></div>
+              <a class="btn btn-sec" href="/registro-cambios">Ver registro</a>
+            </div>
+          </div>
+        </section>
 
-    <section class="tarjeta-graf respaldo-caja">
-      <div>
-        <h2>Manual de uso</h2>
-        <p class="sub">Cómo usar cada parte de la app. Se puede imprimir o guardar en PDF para el equipo.</p>
+        <!-- Licencia y ayuda -->
+        <section class="aj-panel" data-panel="licencia" aria-labelledby="t-licencia" hidden>
+          <header class="aj-cab"><h2 id="t-licencia">Licencia y ayuda</h2><p>A nombre de quién está la app y cómo usarla.</p></header>
+          <div class="aj-grupo vidrio">
+            <div class="aj-fila" id="licencia-caja" hidden>
+              <div class="aj-info"><h3>Licencia</h3><p class="sub" id="lic-texto"></p></div>
+              <button class="btn btn-sec" id="btn-licencia">Cambiar</button>
+            </div>
+            <div class="aj-fila">
+              <div class="aj-info"><h3>Manual de uso</h3>
+                <p class="sub">Cómo usar cada parte de la app. Se puede imprimir o guardar en PDF para el equipo.</p></div>
+              <a class="btn btn-sec" href="/manual" target="_blank" rel="noopener">Abrir manual</a>
+            </div>
+          </div>
+        </section>
       </div>
-      <a class="btn btn-sec" href="/manual" target="_blank" rel="noopener">Abrir manual</a>
-    </section>
-
-    <section class="tarjeta-graf respaldo-caja correo-caja" id="correo-caja">
-      <div>
-        <h2>Avisos por correo</h2>
-        <p class="sub" id="correo-texto">Revisando…</p>
-        <p class="sub correo-error" id="correo-error" hidden></p>
-      </div>
-      <button class="btn btn-sec" id="btn-correo">Configurar</button>
-    </section>
-
-    <section class="tarjeta-graf respaldo-caja correo-caja" id="reporte-caja">
-      <div>
-        <h2>Reporte a tu proveedor</h2>
-        <p class="sub" id="reporte-texto">Revisando…</p>
-        <p class="sub correo-error" id="reporte-error" hidden></p>
-      </div>
-      <button class="btn btn-sec" id="btn-reporte">Configurar</button>
-    </section>
-
-    <div class="lista usuarios">
-      <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
-      <div id="lista"></div>
     </div>
   </main>
 
@@ -878,6 +930,34 @@
         ok.textContent = "Guardar";
       }
     });
+
+    // ---------- Secciones de Ajustes (se recuerda en la dirección: /admin#seguridad) ----------
+    const SECCIONES = ["empresa", "usuarios", "conexion", "avisos", "seguridad", "licencia"];
+    function mostrarSeccion(id) {
+      if (!SECCIONES.includes(id)) id = "empresa";
+      document.querySelectorAll("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== id; });
+      document.querySelectorAll(".aj-menu a").forEach(a => {
+        const es = a.dataset.seccion === id;
+        a.classList.toggle("activo", es);
+        if (es) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      });
+      // En el celular el menú se desliza de lado: que se vea la sección elegida
+      const activo = document.querySelector(".aj-menu a.activo");
+      const menu = document.querySelector(".aj-menu");
+      if (activo && menu.scrollWidth > menu.clientWidth) menu.scrollLeft = activo.offsetLeft - 16;
+    }
+    window.addEventListener("hashchange", () => mostrarSeccion(location.hash.slice(1)));
+    mostrarSeccion(location.hash.slice(1));
+
+    // Punto en el menú cuando algo de esa sección necesita atención
+    function marcarMenu() {
+      document.querySelector('[data-punto="seguridad"]').hidden = !document.getElementById("respaldo-caja").classList.contains("viejo");
+      document.querySelector('[data-punto="avisos"]').hidden =
+        !["correo-caja", "reporte-caja"].some(id => document.getElementById(id).classList.contains("error"));
+    }
+    const vigilar = new MutationObserver(marcarMenu);
+    ["respaldo-caja", "correo-caja", "reporte-caja"].forEach(id =>
+      vigilar.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class"] }));
 
     montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
   </script>
