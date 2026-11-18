@@ -23,7 +23,7 @@ Para **actualizar** a un cliente: arma un instalador nuevo y ejecútalo en su PC
 
 ### Modo servidor (empresas con servidor)
 
-En un servidor nadie suele iniciar sesión, y el inventario debe arrancar igual. Después de instalar: **menú Inicio → Inventario GVA → Activar modo servidor** (Windows pide permiso de administrador). Eso:
+En un servidor nadie suele iniciar sesión, y el inventario debe arrancar igual. **Al instalar, el instalador pregunta «¿Esta PC es el servidor de la empresa?»** y, si se responde Sí, lo activa ahí mismo (en Windows Server se activa sin preguntar; en el .zip, `INSTALAR EN SERVIDOR.bat` lo hace sin preguntas). También se puede activar después: **menú Inicio → Inventario GVA → Activar modo servidor**. Windows pide permiso de administrador. Eso:
 
 - copia el programa a `C:\Program Files\InventarioGVA` y los datos a `C:\ProgramData\InventarioGVA\datos` (si ya había datos de la instalación normal, los pasa y deja la copia vieja renombrada como respaldo);
 - crea en el **Programador de tareas** la tarea «Inventario GVA»: arranca al encender el equipo con la cuenta del sistema, sin que nadie inicie sesión, sin límite de tiempo y **reiniciándose cada minuto si se cae**;

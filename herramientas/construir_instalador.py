@@ -103,7 +103,9 @@ param(
   [switch]$Silencioso,     # sin preguntas (pruebas)
   [switch]$SinAccesos,     # sin accesos directos, inicio automático ni registro en Windows (pruebas)
   [switch]$SinFirewall,
-  [switch]$NoAbrir
+  [switch]$NoAbrir,
+  [switch]$Servidor,         # instalar directamente en modo servidor (INSTALAR EN SERVIDOR.bat)
+  [switch]$SimularServidor   # pruebas: recorre el modo servidor sin cambiar nada
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms
@@ -145,6 +147,28 @@ try {
   $datos = "$env:LOCALAPPDATA\InventarioGVA\datos"
   New-Item -ItemType Directory -Force $datos | Out-Null
 
+  # ¿Es el servidor de la empresa? En Windows Server se activa solo; en otra PC se pregunta.
+  # Si el modo servidor ya estaba activado (una actualización), se mantiene.
+  $yaServidor = [bool](Get-ScheduledTask -TaskName "Inventario GVA" -ErrorAction SilentlyContinue)
+  $esWindowsServer = (Get-CimInstance Win32_OperatingSystem).ProductType -ne 1
+  $modoServidor = $Servidor -or $SimularServidor -or $yaServidor -or ($esWindowsServer -and -not $Silencioso)
+  if (-not $modoServidor -and -not $SinAccesos) {
+    $modoServidor = Preguntar ("¿Esta PC es el SERVIDOR de la empresa?`n`n" +
+      "Sí: el inventario arrancará solo cada vez que se encienda, aunque nadie inicie sesión, y se reiniciará solo si se cae. " +
+      "Windows pedirá permiso de administrador.`n`nNo: es una PC normal (se abre con el acceso «Inventario»).")
+  }
+  if ($modoServidor) {
+    $argumentos = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$Destino\modo_servidor.ps1`"", "-Accion", "activar",
+                    "-Origen", "`"$Destino`"", "-DatosUsuario", "`"$datos`"")
+    if ($SimularServidor) { $argumentos += "-Simular" }
+    if ($Silencioso) { $argumentos += "-Silencioso" }
+    Start-Process powershell.exe -ArgumentList $argumentos -Wait -WindowStyle Hidden
+    if (-not $SimularServidor -and -not (Get-ScheduledTask -TaskName "Inventario GVA" -ErrorAction SilentlyContinue)) {
+      Avisar "No se activó el modo servidor (falta el permiso de administrador). El inventario queda instalado en modo normal; puedes activarlo después desde el menú Inicio > __NOMBRE__ > Activar modo servidor." "Warning"
+      $modoServidor = $false
+    }
+  }
+
   if (-not $SinAccesos) {
     $shell = New-Object -ComObject WScript.Shell
     # Sin ventana negra: pythonw.exe + arrancar.py (Inventario.bat queda para soporte, con ventana)
@@ -156,20 +180,29 @@ try {
       $s.WindowStyle = $estilo; $s.IconLocation = "$Destino\inventario.ico"; $s.Description = "__NOMBRE__"
       $s.Save()
     }
-    Acceso ([Environment]::GetFolderPath("Desktop") + "\Inventario.lnk") $pythonw $arrancar
     $menu = [Environment]::GetFolderPath("Programs") + "\__NOMBRE__"
     New-Item -ItemType Directory -Force $menu | Out-Null
-    Acceso "$menu\Inventario.lnk" $pythonw $arrancar
-    Acceso "$menu\Detener inventario.lnk" $pythonw "$arrancar --detener"
-    # Para un servidor: que arranque solo al encender, sin que nadie inicie sesión (pide administrador)
-    Acceso "$menu\Activar modo servidor.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\modo_servidor.ps1`" -Accion activar"
     Acceso "$menu\Desinstalar Inventario.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\desinstalar.ps1`""
-    Set-Content "$menu\Manual de uso.url" "[InternetShortcut]`r`nURL=http://localhost:8000/manual`r`nIconFile=$Destino\inventario.ico`r`nIconIndex=0"
+    if (-not $modoServidor) {
+      Acceso ([Environment]::GetFolderPath("Desktop") + "\Inventario.lnk") $pythonw $arrancar
+      Acceso "$menu\Inventario.lnk" $pythonw $arrancar
+      Acceso "$menu\Detener inventario.lnk" $pythonw "$arrancar --detener"
+      # Si después esta PC pasa a ser el servidor (pide administrador)
+      Acceso "$menu\Activar modo servidor.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\modo_servidor.ps1`" -Accion activar"
+      Set-Content "$menu\Manual de uso.url" "[InternetShortcut]`r`nURL=http://localhost:8000/manual`r`nIconFile=$Destino\inventario.ico`r`nIconIndex=0"
 
-    $inicio = [Environment]::GetFolderPath("Startup") + "\Inventario.lnk"
-    if (Preguntar "¿Quieres que el inventario arranque solo cada vez que se encienda esta PC? (Recomendado si esta PC es la que usan todos.)") {
-      Acceso $inicio $pythonw "$arrancar --sin-navegador"
-    } elseif (Test-Path $inicio) { Remove-Item $inicio }
+      $inicio = [Environment]::GetFolderPath("Startup") + "\Inventario.lnk"
+      if (Preguntar "¿Quieres que el inventario arranque solo cada vez que se encienda esta PC? (Recomendado si esta PC es la que usan todos.)") {
+        Acceso $inicio $pythonw "$arrancar --sin-navegador"
+      } elseif (Test-Path $inicio) { Remove-Item $inicio }
+    } else {
+      # Los accesos de la instalación normal no se usan en modo servidor
+      foreach ($viejo in "$menu\Inventario.lnk", "$menu\Detener inventario.lnk", "$menu\Activar modo servidor.lnk", "$menu\Manual de uso.url",
+                         ([Environment]::GetFolderPath("Desktop") + "\Inventario.lnk"), ([Environment]::GetFolderPath("Startup") + "\Inventario.lnk")) {
+        if ($SimularServidor) { break }
+        Remove-Item $viejo -ErrorAction SilentlyContinue
+      }
+    }
 
     # Aparece en Configuración > Aplicaciones, con su opción de desinstalar
     $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\InventarioGVA"
@@ -184,13 +217,18 @@ try {
     Set-ItemProperty $reg NoRepair 1 -Type DWord
   }
 
-  if (-not $SinFirewall -and (Preguntar "¿Permitir que los celulares y otras PC de la red se conecten al inventario?`n`nWindows pedirá permiso de administrador para abrir el puerto 8000 solo en redes privadas.")) {
+  if (-not $modoServidor -and -not $SinFirewall -and (Preguntar "¿Permitir que los celulares y otras PC de la red se conecten al inventario?`n`nWindows pedirá permiso de administrador para abrir el puerto 8000 solo en redes privadas.")) {
     $reglas = "netsh advfirewall firewall delete rule name=`"__NOMBRE__`" | Out-Null; " +
               "netsh advfirewall firewall add rule name=`"__NOMBRE__`" dir=in action=allow protocol=TCP localport=8000 profile=private,domain | Out-Null"
     try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -Command $reglas" }
     catch { Avisar "No se dio el permiso. Los celulares podrán conectarse si, al abrir el inventario, eliges «Permitir» en redes privadas." "Warning" }
   }
 
+  if ($modoServidor) {
+    # El modo servidor ya avisó cómo quedó (y lo dejó funcionando)
+    Write-Host "Instalado en modo servidor."
+    exit 0
+  }
   if (-not $NoAbrir) { Start-Process "$Destino\python\pythonw.exe" -ArgumentList "-E -s `"$Destino\app\arrancar.py`" --instalado" -WorkingDirectory $Destino }
   Avisar "Listo. __NOMBRE__ __VERSION__ quedó instalado.`n`nSe abre el navegador con la app (sin ventanas negras). Para apagarlo: menú Inicio > __NOMBRE__ > Detener inventario. La primera vez te pedirá la clave de licencia.`n`nAcceso directo: «Inventario» en el escritorio."
 } catch {
@@ -307,6 +345,7 @@ def construir():
         z.write(instalador / "paquete.zip", "paquete.zip")
         z.write(instalador / "instalar.ps1", "instalar.ps1")
         z.writestr("INSTALAR.bat", INSTALAR_CMD.replace("\n", "\r\n"))
+        z.writestr("INSTALAR EN SERVIDOR.bat", INSTALAR_CMD.replace("%*", "-Servidor %*").replace("\n", "\r\n"))
         z.writestr("LEEME.txt", reemplazar(LEEME).replace("\n", "\r\n"))
 
     # 5b) Un solo .exe con IExpress. IExpress no acepta rutas con espacios: trabaja en una carpeta temporal
