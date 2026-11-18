@@ -27,6 +27,12 @@ DEFECTO = {
     "enlace": "",
     "ultimo_envio": None,
     "ultimo_error": None,
+    # Reporte de estado al proveedor de la app (solo datos técnicos y de uso)
+    "reporte_activo": False,
+    "reporte_destino": "",
+    "reporte_frecuencia": "semanal",   # semanal o diaria
+    "reporte_ultimo": None,            # fecha ISO del último envío correcto
+    "reporte_error": None,
 }
 
 LOGO = Path(__file__).parent / "static" / "recursos" / "logo-gva.jpg"
@@ -123,7 +129,8 @@ def _cantidad(n: float) -> str:
     return f"{n:,.2f}".rstrip("0").rstrip(".") if n % 1 else f"{n:,.0f}"
 
 
-def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_boton: str) -> str:
+def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_boton: str,
+               pie: str | None = None) -> str:
     """Estructura común: encabezado con el logo, título, contenido, botón y pie."""
     fecha = datetime.now().strftime("%d/%m/%Y a las %H:%M")
     marca = obtener_marca()
@@ -161,8 +168,8 @@ def _plantilla(titulo: str, resumen: str, cuerpo_html: str, enlace: str, texto_b
     {boton}
     <tr><td class="px" style="background:#F7F8FA;border-top:1px solid #E5E7EB;padding:16px 32px;font-size:12px;line-height:1.5;color:#6B7280">
       Enviado automáticamente el {fecha} por el sistema de inventario de {nombre}.<br>
-      Recibes este correo porque estás en la lista de avisos. Un administrador puede cambiarla en
-      <b>Ajustes &rsaquo; Avisos por correo</b>.{hecho_por}
+      {pie or "Recibes este correo porque estás en la lista de avisos. Un administrador puede cambiarla en "
+             "<b>Ajustes &rsaquo; Avisos por correo</b>."}{hecho_por}
     </td></tr>
   </table>
 </td></tr></table>
@@ -266,3 +273,38 @@ def correo_activacion(enlace: str = "", estado: dict | None = None) -> tuple[str
              (f"Abrir el inventario: {enlace}\n\n" if enlace else "") +
              f"Aviso automático del sistema de inventario de {obtener_marca()['nombre']}.")
     return asunto, texto, _plantilla(titulo, intro, cuerpo, enlace, "Abrir el inventario")
+
+
+# ---------- Reporte de estado al proveedor ----------
+def correo_reporte(datos: dict) -> tuple[str, str, str]:
+    """datos = {"empresa", "periodo", "secciones": [(título, [(etiqueta, valor, alerta)])], "errores": [...]}"""
+    alertas = [etq for _t, filas in datos["secciones"] for etq, _v, alerta in filas if alerta]
+    asunto = f"Reporte de estado · {datos['empresa']}" + (f" · {len(alertas)} por revisar" if alertas else " · todo en orden")
+    titulo = f"Reporte de estado: {datos['empresa']}"
+    resumen = ("Hay puntos por revisar: " + ", ".join(alertas)) if alertas else "Todo en orden."
+    celda = "padding:8px 6px;border-bottom:1px solid #E5E7EB;font-size:14px;vertical-align:top"
+    partes = [f'<p style="margin:0 0 14px">{escape(resumen)} Período: {escape(datos["periodo"])}.</p>']
+    texto = [titulo, "", resumen, f"Período: {datos['periodo']}", ""]
+    for nombre, filas in datos["secciones"]:
+        partes.append(f'<div style="font-size:12px;color:#6B7280;text-transform:uppercase;letter-spacing:1px;'
+                      f'margin:18px 0 4px">{escape(nombre)}</div><table role="presentation" width="100%" '
+                      f'cellpadding="0" cellspacing="0" style="border-collapse:collapse">')
+        texto.append(nombre.upper())
+        for etiqueta, valor, alerta in filas:
+            color = "color:#B45309;font-weight:bold" if alerta else "color:#111827"
+            marca = " (revisar)" if alerta else ""
+            partes.append(f'<tr><td style="{celda};color:#6B7280">{escape(etiqueta)}</td>'
+                          f'<td style="{celda};{color};text-align:right">{escape(str(valor))}{marca}</td></tr>')
+            texto.append(f"- {etiqueta}: {valor}{marca}")
+        partes.append("</table>")
+        texto.append("")
+    if datos["errores"]:
+        partes.append('<div style="font-size:12px;color:#6B7280;text-transform:uppercase;letter-spacing:1px;margin:18px 0 4px">'
+                      'Errores recientes</div>' + "".join(
+                          f'<div style="font-family:Consolas,monospace;font-size:12px;background:#F7F8FA;padding:6px 8px;'
+                          f'margin:4px 0;border-radius:4px;word-break:break-all">{escape(e)}</div>' for e in datos["errores"]))
+        texto += ["ERRORES RECIENTES"] + [f"- {e}" for e in datos["errores"]] + [""]
+    texto.append("Reporte automático. No incluye productos, cantidades ni precios.")
+    pie = ("Reporte automático de estado. Solo incluye datos técnicos y de uso: no lleva productos, cantidades ni precios. "
+           "La empresa puede apagarlo en <b>Ajustes &rsaquo; Reporte a tu proveedor</b>.")
+    return asunto, "\n".join(texto), _plantilla(titulo, resumen, "".join(partes), "", "", pie=pie)

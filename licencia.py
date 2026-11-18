@@ -215,7 +215,7 @@ def _calcular_estado() -> dict:
     dias = (date.fromisoformat(datos["vence"]) - date.today()).days if datos.get("vence") else None
     return {**base, "valida": True, "empresa": datos["empresa"], "ruc": datos.get("ruc", ""),
             "atada_a_pc": bool(datos.get("equipo")), "vence": datos.get("vence"), "dias_restantes": dias,
-            "emitida": datos.get("emitida")}
+            "emitida": datos.get("emitida"), "soporte": datos.get("soporte", "")}
 
 
 def guardar(clave: str) -> dict:

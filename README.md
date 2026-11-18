@@ -132,6 +132,10 @@ Si la app no abre, a mano:
 3. Copia el respaldo elegido a la carpeta del proyecto y renómbralo a `inventario.db`.
 4. Vuelve a abrir `iniciar_servidor.bat`.
 
+## Reporte de estado al proveedor
+
+Para dar soporte sin ir a la empresa: en **Ajustes → Reporte a tu proveedor** el cliente activa un correo semanal (o diario) a tu dirección con el estado de su instalación: licencia, versión, desde cuándo funciona, cuántos movimientos registraron, última copia de seguridad, si los avisos por correo fallan y los errores recientes del servidor. **No lleva productos, cantidades, costos ni precios**, el cliente ve exactamente qué se envía y puede apagarlo. Sale desde el correo configurado en «Avisos por correo». Si al crear la licencia pones tu correo de soporte (`generar_licencia.bat` lo pregunta), ya viene escrito.
+
 ## Registro de cambios
 
 En **Ajustes → Registro de cambios** queda anotado quién creó o editó productos, recetas, presentaciones, usuarios y proveedores, quién anuló movimientos, aplicó conteos, importó desde Excel, cambió los datos de la empresa o los avisos, e hizo o restauró copias; con fecha, hora y qué cambió (por ejemplo «stock mínimo: 10 → 40»). Nunca se anotan contraseñas. Se puede filtrar por fechas y tipo, buscar y exportar a Excel.

@@ -61,8 +61,10 @@ def preguntar(texto: str, defecto: str = "") -> str:
     return r or defecto
 
 
-def emitir(empresa: str, ruc: str, equipo: str, dias: int) -> str:
-    empresa, ruc, equipo = empresa.strip(), ruc.strip(), equipo.strip().upper()
+def emitir(empresa: str, ruc: str, equipo: str, dias: int, soporte: str = "") -> str:
+    empresa, ruc, equipo, soporte = empresa.strip(), ruc.strip(), equipo.strip().upper(), soporte.strip().lower()
+    if soporte and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", soporte):
+        sys.exit("El correo de soporte no es válido")
     if not empresa:
         sys.exit("Falta el nombre de la empresa")
     if ruc and not (ruc.isdigit() and len(ruc) == 11):
@@ -74,6 +76,8 @@ def emitir(empresa: str, ruc: str, equipo: str, dias: int) -> str:
         datos["equipo"] = equipo
     if dias:
         datos["vence"] = (date.today() + timedelta(days=dias)).isoformat()
+    if soporte:   # a dónde llega el reporte de estado (el cliente lo ve y decide si lo activa)
+        datos["soporte"] = soporte
     clave = licencia.crear_clave(secreto(), datos)
     if not equipo:   # comprobación: la clave recién creada tiene que ser válida
         licencia.leer_clave(clave)
@@ -105,15 +109,17 @@ if __name__ == "__main__":
     a.add_argument("--ruc", default="")
     a.add_argument("--equipo", default="", help="código de la PC (opcional)")
     a.add_argument("--dias", type=int, default=0, help="días de demostración (0 = permanente)")
+    a.add_argument("--soporte", default="", help="tu correo para el reporte de estado (opcional)")
     args = a.parse_args()
     if args.crear_claves:
         crear_claves()
     elif args.empresa:
-        emitir(args.empresa, args.ruc, args.equipo, args.dias)
+        emitir(args.empresa, args.ruc, args.equipo, args.dias, args.soporte)
     else:
         print("Nueva licencia de Inventario GVA\n")
         emitir(preguntar("Nombre de la empresa (como debe salir en la app)"),
                preguntar("RUC (11 números, Enter si no tiene)"),
                preguntar("Código de la PC (Enter = funciona en cualquier PC)"),
-               int(preguntar("Días de demostración (Enter = permanente)", "0") or 0))
+               int(preguntar("Días de demostración (Enter = permanente)", "0") or 0),
+               preguntar("Tu correo para el reporte de estado (Enter = ninguno)"))
         input("Presiona Enter para cerrar")

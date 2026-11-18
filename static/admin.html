@@ -34,6 +34,13 @@
     .interruptor input { width: 20px; height: 20px; min-height: 0; accent-color: var(--marca-osc); }
     .rejilla-servidor { display: grid; grid-template-columns: 1fr 100px; gap: 12px; }
     .respaldo-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+    .rp-vista { margin-top: 8px; font-size: 14px; }
+    .rp-vista h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--tinta-suave); margin: 14px 0 4px; }
+    .rp-vista table { width: 100%; border-collapse: collapse; }
+    .rp-vista td { padding: 5px 0; border-bottom: 1px solid var(--linea); vertical-align: top; }
+    .rp-vista td + td { text-align: right; padding-left: 12px; }
+    .rp-vista td.alerta { color: var(--alerta-texto); font-weight: 600; }
+    .rp-vista code { display: block; font-size: 12px; padding: 4px 6px; margin: 4px 0; border-radius: 4px; background: rgba(255,255,255,.06); word-break: break-all; }
     .direccion-red { margin: 6px 0 0; font-family: var(--fuente-cifra); font-size: 26px; font-weight: 700; letter-spacing: .02em; word-break: break-all; }
     .copias { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border-top: 1px solid var(--linea); }
     .copias li { border-bottom: 1px solid var(--linea); }
@@ -162,6 +169,15 @@
       <button class="btn btn-sec" id="btn-correo">Configurar</button>
     </section>
 
+    <section class="tarjeta-graf respaldo-caja correo-caja" id="reporte-caja">
+      <div>
+        <h2>Reporte a tu proveedor</h2>
+        <p class="sub" id="reporte-texto">Revisando…</p>
+        <p class="sub correo-error" id="reporte-error" hidden></p>
+      </div>
+      <button class="btn btn-sec" id="btn-reporte">Configurar</button>
+    </section>
+
     <div class="lista usuarios">
       <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
       <div id="lista"></div>
@@ -237,6 +253,29 @@
       <div class="hoja-acciones">
         <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
         <button type="submit" class="btn" id="em-ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-reporte" class="hoja">
+    <form id="form-reporte">
+      <h2>Reporte a tu proveedor</h2>
+      <p class="hoja-sub">Un resumen técnico que le llega por correo a quien da soporte a la app, para que sepa si todo funciona
+        sin tener que venir. <b>No incluye productos, cantidades, costos ni precios.</b> Lo puedes apagar cuando quieras.</p>
+      <label class="interruptor"><input type="checkbox" id="rp-activo"> Enviar el reporte de estado</label>
+      <label class="campo"><span>Correo del proveedor</span>
+        <input id="rp-destino" type="email" maxlength="120" placeholder="soporte@ejemplo.com" autocomplete="off"></label>
+      <label class="campo"><span>Cada cuánto</span>
+        <select id="rp-frecuencia"><option value="semanal">Una vez por semana</option><option value="diaria">Todos los días</option></select></label>
+      <p class="ayuda-gmail" id="rp-sin-correo" hidden>Para enviarlo, primero configura «Avisos por correo»: el reporte sale desde ese mismo correo.</p>
+      <details>
+        <summary class="tenue" style="cursor:pointer">Ver exactamente qué se envía</summary>
+        <div id="rp-vista" class="rp-vista"></div>
+      </details>
+      <p class="error-form" id="rp-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" id="rp-enviar">Guardar y enviar ahora</button>
+        <button type="submit" class="btn">Guardar</button>
       </div>
     </form>
   </dialog>
@@ -590,6 +629,80 @@
       location.href = r.datos.sigue_dentro ? "/admin" : "/login";
     });
 
+    // ---------- Reporte de estado al proveedor ----------
+    const dlgReporte = document.getElementById("dlg-reporte");
+    const rp = id => document.getElementById("rp-" + id);
+    let reporte = null;
+
+    function dibujarReporte(r) {
+      reporte = r;
+      const ultimo = r.ultimo ? ` Último envío: ${r.ultimo.slice(0, 10).split("-").reverse().join("/")} ${r.ultimo.slice(11, 16)}.` : "";
+      document.getElementById("reporte-texto").textContent = r.activo
+        ? `Activo: se envía ${r.frecuencia === "diaria" ? "cada día" : "cada semana"} a ${r.destino}.${ultimo}`
+        : "Desactivado. Tu proveedor puede saber si la app funciona bien sin venir, con un resumen técnico por correo.";
+      const error = document.getElementById("reporte-error");
+      error.hidden = !r.error;
+      error.textContent = r.error ? "Último error: " + r.error : "";
+      document.getElementById("reporte-caja").classList.toggle("activo", r.activo && !r.error);
+      document.getElementById("reporte-caja").classList.toggle("error", !!r.error);
+      document.getElementById("btn-reporte").textContent = r.activo ? "Cambiar" : "Configurar";
+    }
+
+    function dibujarVista(v) {
+      rp("vista").innerHTML = `<p class="tenue" style="margin:8px 0">Período: ${esc(v.periodo)}</p>` +
+        v.secciones.map(([titulo, filas]) => `<h3>${esc(titulo)}</h3><table>${filas.map(([etq, valor, alerta]) =>
+          `<tr><td>${esc(etq)}</td><td class="${alerta ? "alerta" : ""}">${esc(String(valor))}${alerta ? " (revisar)" : ""}</td></tr>`).join("")}</table>`).join("") +
+        (v.errores.length ? `<h3>Errores recientes</h3>${v.errores.map(e => `<code>${esc(e)}</code>`).join("")}` : "");
+    }
+
+    async function cargarReporte() {
+      const r = await api("/reporte-estado");
+      if (!r.ok) return;
+      const d = await r.json();
+      dibujarReporte(d);
+      dibujarVista(d.vista);
+    }
+
+    document.getElementById("btn-reporte").onclick = async () => {
+      await cargarReporte();
+      rp("activo").checked = reporte.activo || !reporte.ultimo;
+      rp("destino").value = reporte.destino;
+      rp("frecuencia").value = reporte.frecuencia;
+      rp("sin-correo").hidden = reporte.correo_listo;
+      rp("error").textContent = "";
+      dlgReporte.showModal();
+    };
+
+    async function guardarReporte() {
+      const r = await enviarJSON("/reporte-estado", {
+        activo: rp("activo").checked, destino: rp("destino").value, frecuencia: rp("frecuencia").value,
+      }, "PUT");
+      if (!r.ok) { rp("error").textContent = r.datos.detail; return false; }
+      dibujarReporte(r.datos);
+      return true;
+    }
+
+    document.getElementById("form-reporte").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!await guardarReporte()) return;
+      dlgReporte.close();
+      aviso("Configuración guardada", { texto: reporte.activo ? "El reporte de estado está activo." : "El reporte de estado está desactivado.", tipo: "exito" });
+    });
+
+    rp("enviar").onclick = async () => {
+      const b = rp("enviar");
+      if (!await guardarReporte()) return;
+      b.disabled = true;
+      b.textContent = "Enviando…";
+      const r = await enviar("/reporte-estado/enviar");
+      b.disabled = false;
+      b.textContent = "Guardar y enviar ahora";
+      if (!r.ok) { rp("error").textContent = r.datos.detail; cargarReporte(); return; }
+      dibujarReporte(r.datos);
+      dlgReporte.close();
+      aviso("Reporte enviado", { texto: `Le llegó a ${r.datos.destino}.`, tipo: "exito", ms: 6000 });
+    };
+
     // ---------- Avisos por correo ----------
     const dlgCorreo = document.getElementById("dlg-correo");
     const co = id => document.getElementById("co-" + id);
@@ -766,7 +879,7 @@
       }
     });
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
   </script>
 </body>
 </html>

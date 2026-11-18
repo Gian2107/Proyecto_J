@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
-from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema
+from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, RUTA_BD
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
                     Presentacion, Lote, Registro)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
@@ -43,8 +43,11 @@ if columnas_faltantes():
     actualizar_esquema()
 
 
+INICIO = datetime.now()   # desde cuándo está funcionando (va en el reporte de estado)
+
+
 async def respaldos_periodicos():
-    """Revisa cada hora si toca hacer la copia diaria de la base de datos."""
+    """Revisa cada hora si toca hacer la copia diaria de la base de datos y el reporte de estado."""
     while True:
         try:
             ruta = await asyncio.to_thread(respaldo.respaldar_si_toca)
@@ -52,6 +55,10 @@ async def respaldos_periodicos():
                 print(f"Respaldo guardado en {ruta}")
         except Exception as e:
             print(f"No se pudo hacer el respaldo: {e}")
+        try:
+            await asyncio.to_thread(enviar_reporte_si_toca)
+        except Exception as e:
+            print(f"No se pudo enviar el reporte de estado: {e}")
         await asyncio.sleep(3600)
 
 
@@ -1119,6 +1126,178 @@ async def probar_correo(db: Session = Depends(get_db), _: Usuario = Depends(solo
         raise HTTPException(400, str(e))
     correo.anotar(None)
     return {"ok": True, "destinatarios": config["destinatarios"]}
+
+
+# ---------- Reporte de estado al proveedor (solo datos técnicos y de uso) ----------
+DIAS_REPORTE = {"diaria": 1, "semanal": 7}
+PALABRAS_ERROR = ("error", "traceback", "no se pudo", "exception")
+
+
+def version_app() -> str:
+    archivo = BASE_DIR / "version.txt"
+    return archivo.read_text(encoding="utf-8").strip() if archivo.exists() else "copia de desarrollo"
+
+
+def errores_recientes(maximo: int = 10) -> list[str]:
+    """Últimas líneas con errores del registro del servidor (servidor.log, junto a la base)."""
+    log = RUTA_BD.parent / "servidor.log"
+    if not log.exists():
+        return []
+    try:
+        lineas = log.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+    except OSError:
+        return []
+    return [l.strip()[:200] for l in lineas if any(p in l.lower() for p in PALABRAS_ERROR)][-maximo:]
+
+
+def datos_reporte_estado(db: Session, dias: int) -> dict:
+    """Lo que lleva el reporte. Nunca nombres de productos, cantidades, costos ni precios."""
+    ahora = datetime.now()
+    desde = ahora - timedelta(days=dias)
+    lic = licencia.estado()
+    marca = datos_marca(db)
+    si_no = lambda v: "sí" if v else "no"
+
+    if lic["valida"]:
+        texto_lic = (f"demostración, vence el {date.fromisoformat(lic['vence']):%d/%m/%Y} ({lic['dias_restantes']} días)"
+                     if lic.get("vence") else "permanente")
+        lic_alerta = bool(lic.get("vence")) and lic["dias_restantes"] <= 7
+    else:
+        texto_lic, lic_alerta = (lic["mensaje"] or "sin licencia"), licencia.requerida()
+    horas_funcionando = (ahora - INICIO).total_seconds() / 3600
+    empresa = [
+        ("Empresa", marca["nombre"] + (f" · RUC {lic['ruc']}" if lic.get("ruc") else ""), False),
+        ("Licencia", texto_lic, lic_alerta),
+        ("Código de la PC", lic["equipo"], False),
+        ("Versión de la app", version_app(), False),
+        ("Funcionando desde", f"{INICIO:%d/%m/%Y %H:%M} ({horas_funcionando / 24:.1f} días)" if horas_funcionando >= 24
+         else f"{INICIO:%d/%m/%Y %H:%M}", False),
+    ]
+
+    vigentes = select(func.count(Movimiento.id)).where(Movimiento.fecha >= desde, VIGENTE, Movimiento.origen_id.is_(None))
+    entradas = db.scalar(vigentes.where(Movimiento.cantidad > 0)) or 0
+    salidas = db.scalar(vigentes.where(Movimiento.cantidad < 0)) or 0
+    anulados = db.scalar(select(func.count(Movimiento.id)).where(Movimiento.anulado_fecha >= desde)) or 0
+    conteos = db.scalar(select(func.count(Registro.id)).where(Registro.fecha >= desde, Registro.tipo == "conteo")) or 0
+    quienes = db.scalar(select(func.count(func.distinct(Movimiento.usuario_id))).where(Movimiento.fecha >= desde)) or 0
+    ultimo = db.scalar(select(func.max(Movimiento.fecha)))
+    consulta, _s, _e = consulta_stock()
+    estados = [estado for _p, _st, _u, estado in db.execute(consulta.where(Producto.activo)).all()]
+    uso = [
+        ("Movimientos registrados", f"{entradas + salidas} ({entradas} entradas, {salidas} salidas)", entradas + salidas == 0),
+        ("Personas que registraron", quienes, False),
+        ("Movimientos anulados", anulados, False),
+        ("Conteos físicos aplicados", conteos, False),
+        ("Último movimiento", f"{ultimo:%d/%m/%Y %H:%M}" if ultimo else "ninguno", False),
+        ("Usuarios activos", db.scalar(select(func.count(Usuario.id)).where(Usuario.activo)) or 0, False),
+        ("Productos activos", len(estados), False),
+        ("Productos bajo el mínimo / agotados", f"{estados.count('bajo')} / {estados.count('agotado')}", False),
+    ]
+
+    copias = respaldo.copias()
+    ultima = respaldo.ultimo_respaldo()
+    horas = (ahora - ultima).total_seconds() / 3600 if ultima else None
+    tam = RUTA_BD.stat().st_size / 1_048_576 if RUTA_BD.exists() else 0
+    en_onedrive = "onedrive" in str(respaldo.carpeta_respaldos()).lower()
+    seguridad = [
+        ("Última copia de seguridad", f"{ultima:%d/%m/%Y %H:%M} (hace {horas:.0f} h)" if ultima else "ninguna",
+         horas is None or horas > 30),
+        ("Copias guardadas", len(copias), False),
+        ("Copias en OneDrive", si_no(en_onedrive), not en_onedrive),
+        ("Tamaño de la base de datos", f"{tam:.1f} MB", False),
+    ]
+    config = correo.leer()
+    avisos = [("Avisos de stock por correo", "activos" if config["activo"] else "desactivados", False)]
+    if config["ultimo_error"]:
+        avisos.append(("Último error de correo", config["ultimo_error"], True))
+    periodo = "últimas 24 horas" if dias == 1 else f"últimos {dias} días"
+    return {"empresa": marca["nombre"], "periodo": periodo,
+            "secciones": [("La app", empresa), (f"Uso ({periodo})", uso), ("Copias de seguridad", seguridad),
+                          ("Correo", avisos)],
+            "errores": errores_recientes()}
+
+
+def config_reporte() -> dict:
+    c = correo.leer()
+    lic = licencia.estado()
+    return {"activo": c["reporte_activo"], "destino": c["reporte_destino"] or lic.get("soporte", ""),
+            "frecuencia": c["reporte_frecuencia"], "ultimo": c["reporte_ultimo"], "error": c["reporte_error"],
+            "correo_listo": bool(c["usuario"] and c["clave"]), "soporte_licencia": lic.get("soporte", "")}
+
+
+def enviar_reporte(db: Session) -> None:
+    """Envía el reporte ahora. Lanza correo.ErrorCorreo si falla (y queda anotado)."""
+    c = correo.leer()
+    if not c["reporte_destino"]:
+        raise correo.ErrorCorreo("Falta el correo del proveedor")
+    contenido = correo.correo_reporte(datos_reporte_estado(db, DIAS_REPORTE.get(c["reporte_frecuencia"], 7)))
+    try:
+        correo.enviar(*contenido, {**c, "destinatarios": [c["reporte_destino"]]})
+    except correo.ErrorCorreo as e:
+        correo.guardar({**correo.leer(), "reporte_error": f"{datetime.now():%d/%m/%Y %H:%M}: {e}"})
+        raise
+    correo.guardar({**correo.leer(), "reporte_ultimo": datetime.now().isoformat(timespec="minutes"), "reporte_error": None})
+
+
+def toca_reporte(c: dict, ahora: datetime) -> bool:
+    if not c["reporte_activo"] or not c["reporte_destino"]:
+        return False
+    if not c["reporte_ultimo"]:
+        return True
+    dias = DIAS_REPORTE.get(c["reporte_frecuencia"], 7)
+    return ahora - datetime.fromisoformat(c["reporte_ultimo"]) >= timedelta(days=dias) - timedelta(hours=1)
+
+
+def enviar_reporte_si_toca() -> None:
+    if not toca_reporte(correo.leer(), datetime.now()):
+        return
+    with SessionLocal() as db:
+        try:
+            enviar_reporte(db)
+        except correo.ErrorCorreo as e:
+            print(f"No se pudo enviar el reporte de estado: {e}")
+
+
+class ConfigReporte(BaseModel):
+    activo: bool = False
+    destino: str = Field("", max_length=120)
+    frecuencia: str = "semanal"
+
+
+@app.get("/reporte-estado")
+def ver_reporte_estado(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    """La configuración y EXACTAMENTE lo que se enviaría ahora, para que el cliente lo vea."""
+    c = correo.leer()
+    return {**config_reporte(), "vista": datos_reporte_estado(db, DIAS_REPORTE.get(c["reporte_frecuencia"], 7))}
+
+
+@app.put("/reporte-estado")
+def guardar_reporte_estado(datos: ConfigReporte, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
+    destino = datos.destino.strip().lower()
+    if destino and not parece_correo(destino):
+        raise HTTPException(400, "El correo del proveedor no es válido")
+    if datos.frecuencia not in DIAS_REPORTE:
+        raise HTTPException(400, "La frecuencia debe ser semanal o diaria")
+    c = correo.leer()
+    if datos.activo and not destino:
+        raise HTTPException(400, "Escribe el correo de tu proveedor")
+    if datos.activo and not (c["usuario"] and c["clave"]):
+        raise HTTPException(400, "Primero configura «Avisos por correo»: el reporte sale desde ese mismo correo")
+    if (datos.activo, destino, datos.frecuencia) != (c["reporte_activo"], c["reporte_destino"], c["reporte_frecuencia"]):
+        registrar(db, admin, "ajustes", ("Activó" if datos.activo else "Desactivó") +
+                  f" el reporte de estado al proveedor ({destino or 'sin correo'}, {datos.frecuencia})")
+        db.commit()
+    correo.guardar({**c, "reporte_activo": datos.activo, "reporte_destino": destino, "reporte_frecuencia": datos.frecuencia})
+    return config_reporte()
+
+
+@app.post("/reporte-estado/enviar")
+async def enviar_reporte_ahora(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    try:
+        await asyncio.to_thread(enviar_reporte, db)
+    except correo.ErrorCorreo as e:
+        raise HTTPException(400, str(e))
+    return config_reporte()
 
 
 # ---------- Dirección para conectar los celulares ----------
