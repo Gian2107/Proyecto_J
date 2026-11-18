@@ -126,6 +126,7 @@
       <nav class="aj-menu" aria-label="Secciones de ajustes">
         <a href="#empresa" data-seccion="empresa"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/></svg><span>Empresa</span></a>
         <a href="#usuarios" data-seccion="usuarios"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7"/><path d="M18 14.7c1.8.8 3 2.6 3.5 5.3"/></svg><span>Usuarios</span></a>
+        <a href="#almacenes" data-seccion="almacenes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-5 9 5v11H3z"/><path d="M7 20v-7h10v7"/><path d="M7 16.5h10"/></svg><span>Almacenes</span></a>
         <a href="#conexion" data-seccion="conexion"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M6 18h6"/><rect x="17" y="8" width="5" height="12" rx="1"/></svg><span>Conexión</span></a>
         <a href="#avisos" data-seccion="avisos"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span>Avisos</span><i class="aj-punto" data-punto="avisos" hidden></i></a>
         <a href="#seguridad" data-seccion="seguridad"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>Seguridad</span><i class="aj-punto" data-punto="seguridad" hidden></i></a>
@@ -157,6 +158,15 @@
             <div class="lista-cab"><span></span><span>Nombre</span><span>Rol</span><span>Estado</span><span></span></div>
             <div id="lista"></div>
           </div>
+        </section>
+
+        <!-- Almacenes -->
+        <section class="aj-panel" data-panel="almacenes" aria-labelledby="t-almacenes" hidden>
+          <header class="aj-cab aj-cab-accion">
+            <div><h2 id="t-almacenes">Almacenes</h2><p>Dónde se guarda la mercadería. Con dos o más, cada entrada y salida dice de qué almacén es y se puede trasladar stock entre ellos.</p></div>
+            <button class="btn" id="btn-nuevo-alm">+ Nuevo almacén</button>
+          </header>
+          <div class="aj-grupo vidrio" id="lista-alm"><div class="aj-fila"><p class="sub">Cargando…</p></div></div>
         </section>
 
         <!-- Conexión -->
@@ -235,6 +245,19 @@
       </div>
     </div>
   </main>
+
+  <dialog id="dlg-alm" class="hoja">
+    <form id="form-alm">
+      <h2 id="alm-titulo">Nuevo almacén</h2>
+      <p class="hoja-sub" id="alm-sub">Por ejemplo: Materia prima, Producto terminado, Tienda.</p>
+      <label class="campo"><span>Nombre</span><input id="alm-nombre" maxlength="60" required autocomplete="off"></label>
+      <p class="error-form" id="alm-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="alm-ok">Crear</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-licencia" class="hoja">
     <form id="form-licencia">
@@ -932,7 +955,63 @@
     });
 
     // ---------- Secciones de Ajustes (se recuerda en la dirección: /admin#seguridad) ----------
-    const SECCIONES = ["empresa", "usuarios", "conexion", "avisos", "seguridad", "licencia"];
+    // ---------- Almacenes ----------
+    const dlgAlm = document.getElementById("dlg-alm");
+    let almEditando = null;
+
+    async function cargarAlmacenesAj() {
+      const lista = await cargarAlmacenes(true);
+      const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+      const activos = lista.filter(a => a.activo).length;
+      document.getElementById("lista-alm").innerHTML = lista.map(a => `
+        <div class="aj-fila">
+          <div class="aj-info"><h3>${esc(a.nombre)}</h3>
+            <p class="sub">${[!a.activo && "Desactivado", a.principal && activos > 1 && "Principal: aquí va lo que no dice almacén",
+              a.activo && (a.productos_con_stock ? plural(a.productos_con_stock, "producto con stock", "productos con stock") : "Sin stock")]
+              .filter(Boolean).join(" · ")}</p></div>
+          <div class="respaldo-botones">
+            <button class="btn btn-sec" data-renombrar="${a.id}">Renombrar</button>
+            <button class="btn btn-sec" data-alm-activo="${a.id}">${a.activo ? "Desactivar" : "Reactivar"}</button>
+          </div>
+        </div>`).join("") + (lista.length < 2 ? `
+        <div class="aj-fila"><p class="sub">Con un solo almacén la app funciona como siempre. Crea otro si guardas la mercadería en más de un lugar.</p></div>` : "");
+      document.querySelectorAll("[data-renombrar]").forEach(b => b.onclick = () =>
+        abrirAlm(lista.find(a => a.id === Number(b.dataset.renombrar))));
+      document.querySelectorAll("[data-alm-activo]").forEach(b => b.onclick = async () => {
+        const a = lista.find(x => x.id === Number(b.dataset.almActivo));
+        b.disabled = true;
+        const r = await enviar(`/almacenes/${a.id}/activo`, { activo: !a.activo });
+        b.disabled = false;
+        if (!r.ok) { aviso("No se pudo", { texto: r.datos.detail, tipo: "alerta", ms: 7000 }); return; }
+        aviso(a.activo ? "Almacén desactivado" : "Almacén reactivado", { texto: a.nombre, tipo: "exito" });
+        cargarAlmacenesAj();
+      });
+    }
+
+    function abrirAlm(a) {
+      almEditando = a || null;
+      document.getElementById("alm-titulo").textContent = a ? `Renombrar ${a.nombre}` : "Nuevo almacén";
+      document.getElementById("alm-sub").textContent = a ? "Los movimientos que ya tiene siguen siendo suyos."
+        : "Por ejemplo: Materia prima, Producto terminado, Tienda.";
+      document.getElementById("alm-ok").textContent = a ? "Guardar" : "Crear";
+      document.getElementById("alm-nombre").value = a ? a.nombre : "";
+      document.getElementById("alm-error").textContent = "";
+      dlgAlm.showModal();
+      document.getElementById("alm-nombre").select();
+    }
+    document.getElementById("btn-nuevo-alm").onclick = () => abrirAlm(null);
+    document.getElementById("form-alm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const nombre = document.getElementById("alm-nombre").value.trim();
+      const r = almEditando ? await enviarJSON(`/almacenes/${almEditando.id}`, { nombre }, "PUT")
+                            : await enviar("/almacenes", { nombre });
+      if (!r.ok) { document.getElementById("alm-error").textContent = r.datos.detail; return; }
+      dlgAlm.close();
+      aviso(almEditando ? "Almacén renombrado" : "Almacén creado", { texto: nombre, tipo: "exito" });
+      cargarAlmacenesAj();
+    });
+
+    const SECCIONES = ["empresa", "usuarios", "almacenes", "conexion", "avisos", "seguridad", "licencia"];
     function mostrarSeccion(id) {
       if (!SECCIONES.includes(id)) id = "empresa";
       document.querySelectorAll("[data-panel]").forEach(p => { p.hidden = p.dataset.panel !== id; });
@@ -959,7 +1038,7 @@
     ["respaldo-caja", "correo-caja", "reporte-caja"].forEach(id =>
       vigilar.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class"] }));
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarAlmacenesAj(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
   </script>
 </body>
 </html>

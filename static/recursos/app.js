@@ -16,6 +16,14 @@ async function api(url, opciones) {
 }
 
 // Envía JSON (POST por defecto). Devuelve { ok, datos } y datos.detail trae el mensaje de error
+// Almacenes (también los desactivados: filtrar por .activo). Las pantallas muestran
+// el selector de almacén solo cuando hay dos o más activos.
+let _almacenes = null;
+async function cargarAlmacenes(nuevo = false) {
+  if (!_almacenes || nuevo) _almacenes = await (await api("/almacenes")).json();
+  return _almacenes;
+}
+
 async function enviar(url, datos) {
   return enviarJSON(url, datos, "POST");
 }

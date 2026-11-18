@@ -84,6 +84,11 @@
       <button class="btn btn-sec" id="btn-descartar">Empezar de nuevo</button>
     </div>
 
+    <label class="campo conteo-alm" id="alm-caja" hidden>
+      <span>Almacén que se cuenta</span>
+      <select id="alm-sel"></select>
+    </label>
+
     <div class="filtros">
       <label class="buscador">
         <span class="visualmente-oculto">Buscar</span>
@@ -139,12 +144,15 @@
     let cambiados = {};  // producto_id -> stock nuevo, si cambió mientras se contaba
     let ver = "todos";
     let inicio = null;
+    let almacenes = [];  // activos; con dos o más se cuenta un almacén a la vez
+    let almacen = null;  // id del almacén que se cuenta (null = hay uno solo)
+    const sis = p => almacen ? (p.stock_almacenes?.[almacen] || 0) : p.stock;
 
     // ---------- Borrador en este dispositivo ----------
     function guardarBorrador() {
       try {
         if (!Object.keys(contados).length) { localStorage.removeItem(CLAVE); return; }
-        localStorage.setItem(CLAVE, JSON.stringify({ inicio, contados, esperados }));
+        localStorage.setItem(CLAVE, JSON.stringify({ inicio, contados, esperados, almacen }));
       } catch (_) {}
     }
 
@@ -158,7 +166,7 @@
       // Un producto contado cuyo stock cambió desde que se contó queda marcado para revisar
       cambiados = {};
       for (const p of productos) {
-        if (p.id in contados && Math.abs(esperados[p.id] - p.stock) > 1e-9) cambiados[p.id] = p.stock;
+        if (p.id in contados && Math.abs(esperados[p.id] - sis(p)) > 1e-9) cambiados[p.id] = sis(p);
       }
       // Al redibujar no se pierde el campo en el que se está escribiendo
       const enfocado = document.activeElement?.dataset?.contar;
@@ -167,7 +175,7 @@
     }
 
     const valor = id => contados[id] === undefined || contados[id] === "" ? null : Number(contados[id]);
-    const diferencia = p => valor(p.id) === null ? null : valor(p.id) - (esperados[p.id] ?? p.stock);
+    const diferencia = p => valor(p.id) === null ? null : valor(p.id) - (esperados[p.id] ?? sis(p));
 
     function dibujar() {
       const texto = $("buscar").value.toLowerCase();
@@ -186,7 +194,7 @@
           ver === "pendientes" ? "Revisa y aplica el conteo." : ""}</div>`;
       } else {
         lista.innerHTML = visibles.map(p => {
-          const esperado = esperados[p.id] ?? p.stock;
+          const esperado = esperados[p.id] ?? sis(p);
           return `
           <div class="fila linea ${valor(p.id) !== null ? "contada" : ""} ${p.id in cambiados ? "cambio" : ""}" data-id="${p.id}">
             <div class="l-info"><span class="codigo">${esc(p.codigo)}</span><br><span class="l-nombre">${esc(p.nombre)}</span></div>
@@ -235,7 +243,7 @@
         contados[id] = input.value;
         // Si el stock cambió, al escribir de nuevo se toma el valor actual del sistema
         if (!(id in esperados) || id in cambiados) {
-          esperados[id] = p.stock;
+          esperados[id] = sis(p);
           if (id in cambiados) { delete cambiados[id]; dibujar(); setTimeout(() => document.querySelector(`[data-contar="${id}"]`)?.focus(), 0); }
         }
       }
@@ -296,7 +304,7 @@
       const lineas = productos.filter(p => valor(p.id) !== null)
         .map(p => ({ producto_id: p.id, contado: valor(p.id), esperado: esperados[p.id] }));
       $("rev-ok").disabled = true;
-      const r = await enviar("/conteo", { lineas, nota: $("rev-nota").value });
+      const r = await enviar("/conteo", { lineas, nota: $("rev-nota").value, almacen_id: almacen });
       $("rev-ok").disabled = false;
       if (!r.ok) {
         const d = r.datos.detail;
@@ -330,6 +338,7 @@
     const borrador = leerBorrador();
     if (borrador && Object.keys(borrador.contados || {}).length) {
       contados = borrador.contados; esperados = borrador.esperados || {}; inicio = borrador.inicio;
+      almacen = borrador.almacen || null;
       const f = new Date(inicio);
       $("borrador-texto").textContent =
         `Retomando el conteo empezado el ${f.toLocaleDateString("es")} a las ${f.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}` +
@@ -338,7 +347,28 @@
     }
 
     // En vivo: si alguien mueve stock, se recalcula qué productos cambiaron
-    montarMarco("inventario").then(() => conectarEnVivo(m => m.evento !== "alerta_stock" && cargar(), cargar));
+    async function prepararAlmacenes() {
+      almacenes = (await cargarAlmacenes()).filter(a => a.activo);
+      $("alm-caja").hidden = almacenes.length < 2;
+      if (almacenes.length < 2) { almacen = null; return; }
+      if (!almacenes.some(a => a.id === almacen)) almacen = almacenes[0].id;
+      $("alm-sel").innerHTML = almacenes.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
+      $("alm-sel").value = almacen;
+    }
+    $("alm-sel").addEventListener("change", () => {
+      const nuevo = Number($("alm-sel").value);
+      if (Object.keys(contados).length &&
+          !confirm("Ya contaste productos en este almacén. Si cambias de almacén, ese conteo se descarta. ¿Cambiar?")) {
+        $("alm-sel").value = almacen;
+        return;
+      }
+      contados = {}; esperados = {}; cambiados = {}; inicio = null; almacen = nuevo;
+      guardarBorrador();
+      $("borrador").hidden = true;
+      dibujar();
+    });
+
+    montarMarco("inventario").then(prepararAlmacenes).then(() => conectarEnVivo(m => m.evento !== "alerta_stock" && cargar(), cargar));
   </script>
 </body>
 </html>

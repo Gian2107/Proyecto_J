@@ -58,6 +58,16 @@ class Producto(Base):
     vida_util_dias: Mapped[int] = mapped_column(default=0)  # para proponer el vencimiento (0 = no se sabe)
 
 
+class Almacen(Base):
+    """Un almacén o ubicación (materia prima, producto terminado, tienda…). Cada movimiento ocurre en uno."""
+    __tablename__ = "almacenes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(60), unique=True)
+    activo: Mapped[bool] = mapped_column(default=True)
+    creado: Mapped[datetime] = mapped_column(default=datetime.now)
+
+
 class Lote(Base):
     """Un lote de un producto: el del proveedor (insumos) o el de producción (productos terminados)."""
     __tablename__ = "lotes"
@@ -95,6 +105,7 @@ class Movimiento(Base):
     presentacion: Mapped[str | None] = mapped_column(String(60), default=None)
     cantidad_presentacion: Mapped[float | None] = mapped_column(default=None)
     lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes.id"), default=None, index=True)
+    almacen_id: Mapped[int | None] = mapped_column(ForeignKey("almacenes.id"), default=None, index=True)
 
 
 class Registro(Base):

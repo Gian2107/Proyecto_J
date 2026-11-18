@@ -188,6 +188,7 @@
         <button class="chip" data-filtro="agotado" aria-pressed="false">Agotados <span class="cuenta" data-cuenta="agotado"></span></button>
         <button class="chip" data-filtro="desactivados" aria-pressed="false" id="chip-desactivados" hidden>Desactivados <span class="cuenta" data-cuenta="desactivados"></span></button>
       </div>
+      <div class="chips" id="chips-alm" role="group" aria-label="Almacén" hidden></div>
     </div>
 
     <div class="lista productos">
@@ -201,6 +202,10 @@
     <form id="form-mov">
       <h2 id="mov-titulo"></h2>
       <p class="hoja-sub" id="mov-actual"></p>
+      <label class="campo" id="mov-alm-caja" hidden>
+        <span id="mov-alm-etq">Almacén</span>
+        <select id="mov-alm"></select>
+      </label>
       <label class="campo" id="mov-pres-caja" hidden>
         <span>Registrar en</span>
         <select id="mov-pres"></select>
@@ -236,6 +241,10 @@
         <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
       </label>
       <p class="total-compra" id="mov-total" hidden></p>
+      <label class="campo" id="mov-alm-ins-caja" hidden>
+        <span>Insumos desde</span>
+        <select id="mov-alm-ins"></select>
+      </label>
       <div class="mov-receta" id="mov-receta" hidden></div>
       <div class="prevista" id="mov-prevista"></div>
       <p class="error-form" id="mov-error"></p>
@@ -249,6 +258,27 @@
   <!-- Ficha del producto -->
   <dialog id="dlg-ficha" class="hoja ancha">
     <div class="ficha" id="ficha"></div>
+  </dialog>
+
+  <!-- Traslado entre almacenes -->
+  <dialog id="dlg-tras" class="hoja">
+    <form id="form-tras">
+      <h2 id="tr-titulo">Trasladar</h2>
+      <p class="hoja-sub">Pasa stock de un almacén a otro. El total del producto no cambia.</p>
+      <div class="rejilla-2">
+        <label class="campo"><span>Desde</span><select id="tr-desde"></select></label>
+        <label class="campo"><span>Hacia</span><select id="tr-hacia"></select></label>
+      </div>
+      <label class="campo" id="tr-lote-caja" hidden><span>Lote</span><select id="tr-lote"></select></label>
+      <label class="campo"><span id="tr-cant-etq">Cantidad</span>
+        <input id="tr-cant" type="number" inputmode="decimal" min="0" step="any" required></label>
+      <p class="nota" id="tr-nota"></p>
+      <p class="error-form" id="tr-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="tr-ok">Trasladar</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Receta (solo administrador) -->
@@ -407,6 +437,30 @@
         proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join("");
       select.value = proveedores.some(p => p.id === elegido) ? elegido : "";
     }
+    // ---------- Almacenes ----------
+    let almacenes = [];   // activos
+    let almSel = "";      // almacén elegido en la lista ("" = todos)
+    const varios = () => almacenes.length > 1;
+    const nombreAlm = id => almacenes.find(a => a.id === Number(id))?.nombre || "";
+    const stockEn = (p, aid) => aid ? (p.stock_almacenes?.[aid] || 0) : p.stock;
+
+    async function cargarAlm() {
+      almacenes = (await cargarAlmacenes(true)).filter(a => a.activo);
+      try { almSel = localStorage.getItem("almacen_inventario") || ""; } catch (_) {}
+      if (!varios() || !almacenes.some(a => String(a.id) === almSel)) almSel = "";
+      const caja = document.getElementById("chips-alm");
+      caja.hidden = !varios();
+      caja.innerHTML = varios() ? [{ id: "", nombre: "Todos los almacenes" }, ...almacenes].map(a =>
+        `<button class="chip" data-alm="${a.id}" aria-pressed="${String(a.id) === almSel}">${esc(a.nombre)}</button>`).join("") : "";
+      caja.querySelectorAll("[data-alm]").forEach(b => b.onclick = () => {
+        almSel = b.dataset.alm;
+        try { localStorage.setItem("almacen_inventario", almSel); } catch (_) {}
+        caja.querySelectorAll("[data-alm]").forEach(x => x.setAttribute("aria-pressed", x === b));
+        dibujar();
+      });
+      if (productos.length) dibujar();
+    }
+
     let editando = null; // producto que se está editando, o null si es nuevo
     const LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
 
@@ -480,20 +534,21 @@
           </div>
           <div class="p-stock">
             <div class="p-linea">
-              <span><span class="cifra">${num(p.stock)}</span><span class="unidad">${esc(p.unidad)}</span></span>
+              <span><span class="cifra">${num(stockEn(p, almSel))}</span><span class="unidad">${esc(p.unidad)}</span></span>
               <span class="p-linea">${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
                 : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
               ${p.activo ? pastillaVence(diasHasta(p.vencimiento)) : ""}</span>
             </div>
-            ${p.activo && enPresentacion(p.stock, p.unidad, p.presentaciones)
-              ? `<span class="p-pres">= ${esc(enPresentacion(p.stock, p.unidad, p.presentaciones))}</span>` : ""}
+            ${p.activo && enPresentacion(stockEn(p, almSel), p.unidad, p.presentaciones)
+              ? `<span class="p-pres">= ${esc(enPresentacion(stockEn(p, almSel), p.unidad, p.presentaciones))}</span>` : ""}
+            ${almSel && p.activo ? `<span class="p-pres">En todos los almacenes: ${num(p.stock)} ${esc(p.unidad)}</span>` : ""}
             <div class="nivel" role="img" aria-label="Nivel de stock"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
             <span class="p-min"><span>Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>${
               esAdmin && p.activo ? `<span class="p-valor" title="Valor del stock a ${soles(p.costo)} por ${esc(p.unidad)}">${soles(p.valor)}</span>` : ""}</span>
           </div>
           <div class="p-acciones">${p.activo ? `
             <button class="btn btn-entrada" onclick="abrirMov(${p.id}, 'entrada')">+ Entrada</button>
-            <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${p.stock <= 0 ? "disabled" : ""}>− Salida</button>`
+            <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${stockEn(p, almSel) <= 0 ? "disabled" : ""}>− Salida</button>`
             : `<button class="btn btn-sec" onclick="abrirActivo(${p.id})">Reactivar</button>`}
           </div>
         </article>`).join("");
@@ -515,8 +570,23 @@
       mov = { producto, tipo };
       document.getElementById("mov-titulo").textContent =
         (tipo === "entrada" ? "Entrada de " : "Salida de ") + producto.nombre;
-      document.getElementById("mov-actual").textContent =
-        `Hay ${num(producto.stock)} ${producto.unidad} ahora`;
+      // Almacén: el elegido en la lista; en una salida, solo los que tienen stock
+      document.getElementById("mov-alm-caja").hidden = !varios();
+      if (varios()) {
+        const selAlm = document.getElementById("mov-alm");
+        const opciones = tipo === "salida" ? almacenes.filter(a => stockEn(producto, a.id) > 0) : almacenes;
+        selAlm.innerHTML = opciones.map(a =>
+          `<option value="${a.id}">${esc(a.nombre)} · hay ${num(stockEn(producto, a.id))}</option>`).join("");
+        const mayor = [...opciones].sort((a, b) => stockEn(producto, b.id) - stockEn(producto, a.id))[0];
+        selAlm.value = opciones.some(a => String(a.id) === almSel) ? almSel : String((tipo === "salida" ? mayor : opciones[0])?.id ?? "");
+        document.getElementById("mov-alm-etq").textContent = tipo === "entrada" ? "Entra al almacén" : "Sale del almacén";
+        const selIns = document.getElementById("mov-alm-ins");
+        selIns.innerHTML = almacenes.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
+        let ins = "";
+        try { ins = localStorage.getItem("almacen_insumos") || ""; } catch (_) {}
+        selIns.value = almacenes.some(a => String(a.id) === ins) ? ins : selAlm.value;
+      }
+      textoActual();
       document.getElementById("mov-motivos").innerHTML = MOTIVOS[tipo].map((m, i) => `
         <label class="chip"><input type="radio" name="motivo" value="${m}" ${i === 0 ? "checked" : ""}>${m[0].toUpperCase() + m.slice(1)}</label>`).join("");
       const ok = document.getElementById("mov-ok");
@@ -543,6 +613,25 @@
       cant.select();
     }
 
+    const almMov = () => varios() ? Number(document.getElementById("mov-alm").value) || null : null;
+    const almIns = () => varios() ? Number(document.getElementById("mov-alm-ins").value) || null : null;
+
+    function textoActual() {
+      const { producto } = mov, a = almMov();
+      document.getElementById("mov-actual").textContent = a
+        ? `Hay ${num(stockEn(producto, a))} ${producto.unidad} en ${nombreAlm(a)} (${num(producto.stock)} en total)`
+        : `Hay ${num(producto.stock)} ${producto.unidad} ahora`;
+    }
+    document.getElementById("mov-alm").addEventListener("change", () => {
+      textoActual();
+      if (mov.tipo === "salida") prepararLotes(mov.producto, "salida");
+      prever();
+    });
+    document.getElementById("mov-alm-ins").addEventListener("change", () => {
+      try { localStorage.setItem("almacen_insumos", document.getElementById("mov-alm-ins").value); } catch (_) {}
+      cargarRecetaMov(mov.producto);
+    });
+
     // ---------- Lotes del movimiento ----------
     const loteElegido = () => mov?.tipo === "salida" && mov.lotes
       ? mov.lotes.con_stock.find(l => String(l.id) === document.getElementById("mov-lote-sel").value) || null : null;
@@ -555,8 +644,9 @@
       document.getElementById("mov-lote-entrada").hidden = tipo !== "entrada";
       document.getElementById("mov-lote-salida").hidden = tipo !== "salida";
       document.getElementById("mov-lote-nota").textContent = "Cargando lotes…";
-      const datos = await (await api(`/productos/${producto.id}/lotes`)).json();
-      if (mov?.producto.id !== producto.id) return;
+      const a = tipo === "salida" ? almMov() : null;
+      const datos = await (await api(`/productos/${producto.id}/lotes${a ? `?almacen_id=${a}` : ""}`)).json();
+      if (mov?.producto.id !== producto.id || (tipo === "salida" && almMov() !== a)) return;
       mov.lotes = datos;
       if (tipo === "entrada") {
         document.getElementById("mov-lote").value = datos.sugerido;
@@ -613,15 +703,19 @@
       const equiv = document.getElementById("mov-equiv");
       equiv.hidden = !pr;
       if (pr) equiv.innerHTML = `= <strong>${num(c)} ${esc(producto.unidad)}</strong>`;
-      const queda = producto.stock + (tipo === "entrada" ? c : -c);
+      const a = almMov();
+      const enAlm = stockEn(producto, a);
+      const cambio = tipo === "entrada" ? c : -c;
+      const queda = enAlm + cambio, quedaTotal = producto.stock + cambio;
       const caja = document.getElementById("mov-prevista");
       const u = esc(producto.unidad);
       let clase = "", nota = "";
-      if (queda < 0) { clase = "error"; nota = `Solo hay ${num(producto.stock)} ${u}`; }
-      else if (queda <= 0) { clase = "agotado"; nota = "El producto quedará agotado"; }
-      else if (queda <= producto.stock_minimo) { clase = "bajo"; nota = `Quedará bajo el mínimo (${num(producto.stock_minimo)} ${u})`; }
+      if (queda < 0) { clase = "error"; nota = `Solo hay ${num(enAlm)} ${u}${a ? ` en ${esc(nombreAlm(a))}` : ""}`; }
+      else if (quedaTotal <= 0) { clase = "agotado"; nota = "El producto quedará agotado"; }
+      else if (quedaTotal <= producto.stock_minimo) { clase = "bajo"; nota = `Quedará bajo el mínimo (${num(producto.stock_minimo)} ${u} en total)`; }
+      else if (a && queda <= 0) nota = `${esc(nombreAlm(a))} quedará sin stock`;
       caja.className = "prevista " + clase;
-      caja.innerHTML = `<span>Quedarán</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${u}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
+      caja.innerHTML = `<span>Quedarán${a ? ` en ${esc(nombreAlm(a))}` : ""}</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${u}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
       const loteSalida = loteElegido();
       const noAlcanza = !!loteSalida && c > loteSalida.stock + 1e-9;
       if (mov.lotes !== undefined) {
@@ -647,8 +741,9 @@
     async function cargarRecetaMov(producto) {
       recetaMov = null;
       if (!producto.tiene_receta) return;
-      const r = await (await api(`/productos/${producto.id}/receta`)).json();
-      if (mov?.producto.id === producto.id) { recetaMov = r; preverReceta(); }
+      const a = almIns();
+      const r = await (await api(`/productos/${producto.id}/receta${a ? `?almacen_id=${a}` : ""}`)).json();
+      if (mov?.producto.id === producto.id && almIns() === a) { recetaMov = r; preverReceta(); }
     }
 
     const esProduccion = () => mov?.tipo === "entrada" &&
@@ -659,6 +754,7 @@
       const caja = document.getElementById("mov-receta");
       const visible = esProduccion() && recetaMov && recetaMov.insumos.length;
       caja.hidden = !visible;
+      document.getElementById("mov-alm-ins-caja").hidden = !(esProduccion() && mov?.producto.tiene_receta && varios());
       if (!visible) return;
       const usar = document.getElementById("usar-receta")?.checked ?? true;
       const c = cantidadBase();
@@ -671,8 +767,10 @@
         <h3>${usar ? "Se descontarán de la receta" : "No se descontarán insumos"}</h3>
         ${usar ? `<ul class="receta-lista">${lineas.map(l => `
           <li><span>${esc(l.nombre)}</span><span class="cant ${l.necesita > l.stock + 1e-9 ? "falta" : "ok"}">${num(l.necesita)} ${esc(l.unidad)}
-            <span class="tenue" style="font-weight:400">(hay ${num(l.stock)})</span></span></li>`).join("")}</ul>
-          ${falta ? '<p class="receta-pie" style="color:var(--salida)">No alcanza: registra primero la compra de lo que falta.</p>' : ""}
+            <span class="tenue" style="font-weight:400">(hay ${num(l.stock)}${almIns() ? ` en ${esc(nombreAlm(almIns()))}` : ""})</span></span></li>`).join("")}</ul>
+          ${falta ? `<p class="receta-pie" style="color:var(--salida)">${almIns()
+            ? "No alcanza en ese almacén: traslada los insumos o registra la compra de lo que falta."
+            : "No alcanza: registra primero la compra de lo que falta."}</p>` : ""}
           ${costo !== null && costo > 0 ? `<p class="receta-pie">Costo de esta producción: <strong>${soles(costo)}</strong></p>` : ""}` : ""}
         <label class="casilla"><input type="checkbox" id="usar-receta" ${usar ? "checked" : ""}> Descontar los insumos de la receta</label>`;
       document.getElementById("mov-ok").disabled = falta || c <= 0;
@@ -731,13 +829,17 @@
         datosMov.proveedor_id = pv ? Number(pv) : null;
       }
       if (esProduccion()) datosMov.usar_receta = document.getElementById("usar-receta")?.checked ?? true;
+      if (varios()) {
+        datosMov.almacen_id = almMov();
+        if (esProduccion()) datosMov.almacen_insumos_id = almIns();
+      }
       const r = await enviar(`/productos/${producto.id}/movimientos`, datosMov);
       ok.disabled = false;
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
       dlgMov.close();
       const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
       aviso(tipo === "entrada" ? (descontado.length ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
-        { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}. Ahora hay ${num(r.datos.stock_actual)}.` +
+        { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}${r.datos.almacen ? `, ${tipo === "entrada" ? "en" : "de"} ${r.datos.almacen}` : ""}. Ahora hay ${num(r.datos.stock_actual)}${r.datos.almacen ? " en total" : ""}.` +
             (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : ""), tipo: "exito", ms: descontado.length ? 7000 : 4000 });
     });
 
@@ -775,6 +877,12 @@
         ${d.presentaciones.length ? `<p class="ficha-pres">Presentaciones: ${d.presentaciones.map(pr =>
             `1 ${esc(pr.nombre)} = ${num(pr.factor)} ${u}`).join(" · ")}${enPresentacion(d.stock, d.unidad, d.presentaciones)
             ? ` — hay ${esc(enPresentacion(d.stock, d.unidad, d.presentaciones))}` : ""}</p>` : ""}
+        ${(d.almacenes || []).length > 1 ? `<section>
+          <div class="receta-cab"><h3>Stock por almacén</h3>
+            ${d.activo && d.stock > 0 ? '<button class="btn btn-sec" data-trasladar>Trasladar</button>' : ""}</div>
+          <ul class="ficha-lotes">${d.almacenes.map(a => `
+            <li><strong>${esc(a.nombre)}</strong><span class="l-stock">${num(a.stock)} ${u}</span></li>`).join("")}</ul>
+        </section>` : ""}
         <section>
           <div class="tarjeta-graf-cab" style="margin-bottom:6px">
             <h3>Cómo ha cambiado el stock</h3>
@@ -814,6 +922,8 @@
       if (editar) editar.onclick = () => { dlgFicha.close(); abrirEditar(id); };
       const activo = ficha.querySelector("[data-activo]");
       if (activo) activo.onclick = () => { dlgFicha.close(); abrirActivo(id); };
+      const btnTras = ficha.querySelector("[data-trasladar]");
+      if (btnTras) btnTras.onclick = () => { dlgFicha.close(); abrirTraslado(d); };
       ficha.querySelectorAll("[data-mov]").forEach(b => b.onclick = () => {
         dlgFicha.close();
         abrirMov(id, b.dataset.mov);
@@ -824,6 +934,88 @@
       const p = productos.find(x => x.id === id);
       if (p && (p.tipo === "terminado" || p.tiene_receta)) mostrarRecetaEnFicha(id);
     }
+
+    // ---------- Traslado entre almacenes ----------
+    const dlgTras = document.getElementById("dlg-tras");
+    let tras = null;   // { producto (de /detalle), lotes }
+
+    function abrirTraslado(d) {
+      tras = { producto: d, lotes: null };
+      document.getElementById("tr-titulo").textContent = `Trasladar ${d.nombre}`;
+      const conStock = d.almacenes.filter(a => a.stock > 0);
+      const desde = document.getElementById("tr-desde");
+      desde.innerHTML = conStock.map(a => `<option value="${a.id}">${esc(a.nombre)} · hay ${num(a.stock)}</option>`).join("");
+      if (conStock.some(a => String(a.id) === almSel)) desde.value = almSel;
+      document.getElementById("tr-cant-etq").textContent = `Cantidad (${d.unidad})`;
+      document.getElementById("tr-error").textContent = "";
+      cambiarDesdeTras();
+      dlgTras.showModal();
+    }
+
+    const disponibleTras = () => {
+      const desdeId = Number(document.getElementById("tr-desde").value);
+      if (!tras.producto.usa_lotes) return tras.producto.almacenes.find(a => a.id === desdeId)?.stock || 0;
+      const l = (tras.lotes || []).find(x => String(x.id ?? 0) === document.getElementById("tr-lote").value);
+      return l ? l.stock : 0;
+    };
+
+    async function cambiarDesdeTras() {
+      const d = tras.producto, desdeId = Number(document.getElementById("tr-desde").value);
+      const hacia = document.getElementById("tr-hacia"), antes = hacia.value;
+      hacia.innerHTML = almacenes.filter(a => a.id !== desdeId).map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
+      if ([...hacia.options].some(o => o.value === antes)) hacia.value = antes;
+      document.getElementById("tr-lote-caja").hidden = !d.usa_lotes;
+      if (d.usa_lotes) {
+        tras.lotes = null;
+        document.getElementById("tr-lote").innerHTML = "<option>Cargando lotes…</option>";
+        revisarTras();
+        const datos = await (await api(`/productos/${d.id}/lotes?almacen_id=${desdeId}`)).json();
+        if (tras?.producto.id !== d.id || Number(document.getElementById("tr-desde").value) !== desdeId) return;
+        tras.lotes = datos.con_stock;
+        document.getElementById("tr-lote").innerHTML = datos.con_stock.map(l =>
+          `<option value="${l.id ?? 0}">${esc(l.codigo)} · ${num(l.stock)} ${esc(d.unidad)}${l.vencimiento ? ` · vence ${fechaISO(l.vencimiento)}` : ""}</option>`).join("")
+          || '<option value="">No hay lotes con stock</option>';
+      }
+      document.getElementById("tr-cant").value = disponibleTras() || "";
+      revisarTras();
+    }
+
+    function revisarTras() {
+      const d = tras.producto, c = parseFloat(document.getElementById("tr-cant").value) || 0;
+      const hay = disponibleTras(), nota = document.getElementById("tr-nota");
+      const cargando = d.usa_lotes && !tras.lotes;
+      const pasa = c > hay + 1e-9;
+      nota.className = "nota" + (pasa ? " mal" : "");
+      nota.textContent = cargando ? "" : pasa ? `Solo hay ${num(hay)} ${d.unidad}${d.usa_lotes ? " en ese lote" : ""}.`
+        : `Disponible para trasladar: ${num(hay)} ${d.unidad}.`;
+      document.getElementById("tr-ok").disabled = cargando || c <= 0 || pasa || !document.getElementById("tr-hacia").value;
+    }
+    document.getElementById("tr-desde").addEventListener("change", cambiarDesdeTras);
+    document.getElementById("tr-lote").addEventListener("change", () => {
+      document.getElementById("tr-cant").value = disponibleTras() || "";
+      revisarTras();
+    });
+    document.getElementById("tr-cant").addEventListener("input", revisarTras);
+
+    document.getElementById("form-tras").addEventListener("submit", async e => {
+      e.preventDefault();
+      const d = tras.producto, ok = document.getElementById("tr-ok");
+      const datos = { cantidad: parseFloat(document.getElementById("tr-cant").value),
+                      desde_id: Number(document.getElementById("tr-desde").value),
+                      hacia_id: Number(document.getElementById("tr-hacia").value) };
+      if (d.usa_lotes) datos.lote_id = Number(document.getElementById("tr-lote").value);
+      ok.disabled = true;
+      const r = await enviar(`/productos/${d.id}/traslados`, datos);
+      ok.disabled = false;
+      if (!r.ok) { document.getElementById("tr-error").textContent = r.datos.detail; return; }
+      dlgTras.close();
+      const x = r.datos;
+      aviso("Traslado registrado", {
+        texto: `${num(x.cantidad)} ${x.unidad} de ${x.producto}${x.lote ? ` (lote ${x.lote})` : ""}: ${x.desde} → ${x.hacia}. ` +
+               `Ahora hay ${num(x.en_desde)} en ${x.desde} y ${num(x.en_hacia)} en ${x.hacia}.`,
+        tipo: "exito", ms: 6000 });
+      cargar();
+    });
 
     // ---------- Recetas ----------
     async function mostrarRecetaEnFicha(id) {
@@ -1254,6 +1446,7 @@
     montarMarco("inventario").then(yo => {
       esAdmin = yo.rol === "admin";
       cargarProveedores();
+      cargarAlm();
       if (esAdmin) {
         document.getElementById("btn-nuevo").hidden = false;
         document.getElementById("btn-conteo").hidden = false;

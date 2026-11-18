@@ -45,6 +45,7 @@ COLUMNAS_NUEVAS = {
         "presentacion": "VARCHAR(60)",
         "cantidad_presentacion": "FLOAT",
         "lote_id": "INTEGER",
+        "almacen_id": "INTEGER",
     },
 }
 

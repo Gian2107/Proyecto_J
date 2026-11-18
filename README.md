@@ -97,6 +97,18 @@ Se activa por producto, al editarlo: **Controlar lotes y vencimientos** (y, si s
 - **Vencimientos**: la lista marca los productos con lotes vencidos o que vencen en 30 días, y la página **Stock bajo** los detalla.
 - El stock de antes de activar los lotes aparece como «Sin lote» y se usa primero. En el **conteo físico**, lo que falta se descuenta de los lotes que vencen antes y lo que sobra queda «sin lote».
 
+## Varios almacenes y traslados
+
+Se crean en **Ajustes › Almacenes**. Con uno solo (el «Almacén principal», que se crea solo) todo funciona como antes.
+
+- Cada movimiento guarda su almacén; lo que llega sin almacén va al principal. Las alertas y reportes usan el total.
+- **Traslado** (ficha → Trasladar): una salida «traslado a X» y una entrada «traslado desde Y» unidas. No cuentan como entrada ni salida en el resumen. Anular la salida deshace las dos; la entrada no se anula sola.
+- **Producción**: los insumos salen del almacén elegido en «Insumos desde».
+- **Lotes**: el stock de cada lote es por almacén.
+- **Conteo físico**: por almacén.
+- **Excel**: columna opcional «Almacén» (el almacén debe existir).
+- Un almacén con stock no se puede desactivar, y siempre queda al menos uno activo.
+
 ## Manual de uso
 
 Dentro de la app: **Ajustes → Manual de uso**, o `http://localhost:8000/manual`. Se puede imprimir o guardar en PDF para entregarlo al cliente.

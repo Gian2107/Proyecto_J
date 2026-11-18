@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, RUTA_BD
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote, Registro)
+                    Presentacion, Lote, Registro, Almacen)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -70,6 +70,7 @@ async def ciclo_de_vida(_app: FastAPI):
             aplicar_licencia(db)
     except Exception as e:
         print(f"No se pudo aplicar la licencia: {e}")
+    asignar_almacen_principal()
     tarea = asyncio.create_task(respaldos_periodicos())
     yield
     tarea.cancel()
@@ -380,6 +381,9 @@ class MovimientoNuevo(BaseModel):
     usar_receta: bool = True
     # Si se registra en una presentación (cilindros, cajas…): cantidad y costo_unitario van por presentación
     presentacion_id: int | None = None
+    # En qué almacén (None = el principal). En producción, de qué almacén salen los insumos (None = el mismo)
+    almacen_id: int | None = None
+    almacen_insumos_id: int | None = None
     # Productos con lotes. Entradas: código del lote (nuevo o existente) y vencimiento.
     # Salidas: de qué lote sale (0 = el stock que quedó sin lote)
     lote: str | None = Field(None, max_length=50)
@@ -417,6 +421,7 @@ class LineaConteo(BaseModel):
 class Conteo(BaseModel):
     lineas: list[LineaConteo] = Field(max_length=2000)
     nota: str = Field("", max_length=60)
+    almacen_id: int | None = None   # qué almacén se contó (None = el principal)
 
 
 # Solo los movimientos no anulados cuentan para el stock y los reportes
@@ -467,11 +472,69 @@ def datos_para_registro(db: Session, producto: Producto) -> dict:
             "proveedor": proveedor.nombre if proveedor else None}
 
 
-def calcular_stock(db: Session, producto_id: int) -> float:
-    return db.scalar(
-        select(func.coalesce(func.sum(Movimiento.cantidad), 0))
-        .where(Movimiento.producto_id == producto_id, VIGENTE)
-    )
+# ---------- Almacenes ----------
+NO_TRASLADO = ~Movimiento.motivo.like("traslado %")   # un traslado no es entrada ni salida del negocio
+
+
+def almacen_principal(db: Session) -> Almacen:
+    """El primer almacén activo. Si no hay ninguno, se crea el «Almacén principal»."""
+    a = db.scalar(select(Almacen).where(Almacen.activo).order_by(Almacen.id))
+    if a:
+        return a
+    a = db.scalar(select(Almacen).order_by(Almacen.id))
+    if a:
+        a.activo = True
+    else:
+        a = Almacen(nombre="Almacén principal")
+        db.add(a)
+    db.flush()
+    return a
+
+
+def asignar_almacen_principal() -> None:
+    """Los movimientos de antes de que existieran los almacenes quedan en el principal."""
+    try:
+        with SessionLocal() as db:
+            principal = almacen_principal(db)
+            db.execute(text("UPDATE movimientos SET almacen_id = :a WHERE almacen_id IS NULL"), {"a": principal.id})
+            db.commit()
+    except Exception as e:
+        print(f"No se pudo asignar el almacén principal: {e}")
+
+
+def resolver_almacen(db: Session, almacen_id: int | None) -> Almacen:
+    if almacen_id is None:
+        return almacen_principal(db)
+    a = db.get(Almacen, almacen_id)
+    if not a:
+        raise HTTPException(400, "Ese almacén no existe. Recarga la página.")
+    if not a.activo:
+        raise HTTPException(400, f"El almacén {a.nombre} está desactivado")
+    return a
+
+
+def almacenes_activos(db: Session) -> list[Almacen]:
+    almacen_principal(db)
+    return list(db.scalars(select(Almacen).where(Almacen.activo).order_by(Almacen.id)))
+
+
+def calcular_stock(db: Session, producto_id: int, almacen_id: int | None = None) -> float:
+    """Stock del producto: en total, o en un almacén."""
+    consulta = (select(func.coalesce(func.sum(Movimiento.cantidad), 0))
+                .where(Movimiento.producto_id == producto_id, VIGENTE))
+    if almacen_id is not None:
+        consulta = consulta.where(Movimiento.almacen_id == almacen_id)
+    return db.scalar(consulta)
+
+
+def stock_por_almacen(db: Session) -> dict[int, dict[int, float]]:
+    """{producto_id: {almacen_id: stock}} de todos los productos, en una sola consulta."""
+    resultado: dict[int, dict[int, float]] = {}
+    for pid, aid, s in db.execute(select(Movimiento.producto_id, Movimiento.almacen_id, func.sum(Movimiento.cantidad))
+                                  .where(VIGENTE).group_by(Movimiento.producto_id, Movimiento.almacen_id)):
+        if aid is not None:
+            resultado.setdefault(pid, {})[aid] = round(s or 0, 6)
+    return resultado
 
 
 def consulta_stock():
@@ -1174,7 +1237,8 @@ def datos_reporte_estado(db: Session, dias: int) -> dict:
          else f"{INICIO:%d/%m/%Y %H:%M}", False),
     ]
 
-    vigentes = select(func.count(Movimiento.id)).where(Movimiento.fecha >= desde, VIGENTE, Movimiento.origen_id.is_(None))
+    vigentes = select(func.count(Movimiento.id)).where(Movimiento.fecha >= desde, VIGENTE, Movimiento.origen_id.is_(None),
+                                                       NO_TRASLADO)
     entradas = db.scalar(vigentes.where(Movimiento.cantidad > 0)) or 0
     salidas = db.scalar(vigentes.where(Movimiento.cantidad < 0)) or 0
     anulados = db.scalar(select(func.count(Movimiento.id)).where(Movimiento.anulado_fecha >= desde)) or 0
@@ -1450,6 +1514,7 @@ async def restaurar_respaldo(datos: Restauracion, request: Request, db: Session 
     Base.metadata.create_all(engine)
     if columnas_faltantes():
         actualizar_esquema()
+    asignar_almacen_principal()
     alertas_pendientes.clear()
 
     sigue_dentro = False
@@ -1540,6 +1605,7 @@ ALIAS_COLUMNA = {
     "costo": "costo", "costo s": "costo", "costo unitario": "costo", "costo unitario s": "costo",
     "precio": "precio", "precio s": "precio", "precio de venta": "precio", "precio venta": "precio",
     "precio de venta s": "precio", "proveedor": "proveedor", "proveedor habitual": "proveedor",
+    "almacen": "almacen", "bodega": "almacen", "ubicacion": "almacen",
 }
 MAX_ARCHIVO = 5_000_000
 MAX_FILAS_IMPORTAR = 5000
@@ -1617,6 +1683,7 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
     productos = {p.codigo: p for p in db.scalars(select(Producto))}
     proveedores = {normalizar(p.nombre): p for p in db.scalars(select(Proveedor))}
     nombre_proveedor = {p.id: p.nombre for p in proveedores.values()}
+    almacenes = {normalizar(a.nombre): a for a in almacenes_activos(db)}
     stock_de = dict(db.execute(select(Movimiento.producto_id, func.sum(Movimiento.cantidad))
                                .where(VIGENTE).group_by(Movimiento.producto_id)).all())
     vistos: dict[str, int] = {}
@@ -1679,6 +1746,12 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
                 if not existente:
                     proveedores_nuevos.setdefault(normalizar(texto), texto)
 
+        if celda("almacen"):
+            alm = almacenes.get(normalizar(celda("almacen")))
+            if alm:
+                valores["almacen_id"] = alm.id
+            else:
+                errores.append(f"el almacén «{celda('almacen')}» no existe: créalo en Ajustes › Almacenes")
         p = productos.get(codigo)
         if p is None:
             accion = "nuevo"
@@ -1737,7 +1810,8 @@ def aplicar_importacion(db: Session, analisis: dict, usuario: Usuario) -> None:
             if v.get("stock"):
                 db.add(Movimiento(producto_id=p.id, cantidad=v["stock"], motivo=MOTIVO_INICIAL,
                                   usuario=usuario.nombre, usuario_id=usuario.id,
-                                  costo_unitario=v.get("costo") or None))
+                                  costo_unitario=v.get("costo") or None,
+                                  almacen_id=v.get("almacen_id") or almacen_principal(db).id))
         elif fila["accion"] == "actualizar":
             p = productos[fila["codigo"]]
             for clave, campo in (("nombre", "nombre"), ("tipo", "tipo"), ("unidad", "unidad"),
@@ -1850,6 +1924,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
     con_receta = set(db.scalars(select(RecetaInsumo.producto_id).distinct()).all())
     presentaciones = presentaciones_por_producto(db)
     vencimientos = proximos_vencimientos(db)
+    por_almacen = stock_por_almacen(db)
     return [
         {
             **(montos(p, stock) if es_admin(usuario) else {}),
@@ -1868,6 +1943,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "usa_lotes": p.usa_lotes,
             "vida_util_dias": p.vida_util_dias,
             "vencimiento": vencimientos.get(p.id) if p.usa_lotes else None,
+            "stock_almacenes": {str(a): st for a, st in por_almacen.get(p.id, {}).items()},
         }
         for p, stock, _ultimo, estado in db.execute(consulta.order_by(Producto.codigo)).all()
     ]
@@ -1906,25 +1982,154 @@ def pagina_registro(request: Request, db: Session = Depends(get_db)):
     return pagina("registro.html")
 
 
+# ---------- Almacenes: lista, crear, renombrar, desactivar ----------
+class AlmacenDatos(BaseModel):
+    nombre: str = Field(max_length=60)
+
+
+def datos_almacen(db: Session, a: Almacen, principal_id: int) -> dict:
+    con_stock = db.scalar(select(func.count()).select_from(
+        select(Movimiento.producto_id).where(Movimiento.almacen_id == a.id, VIGENTE)
+        .group_by(Movimiento.producto_id).having(func.sum(Movimiento.cantidad) > 1e-9).subquery()))
+    return {"id": a.id, "nombre": a.nombre, "activo": a.activo, "principal": a.id == principal_id,
+            "productos_con_stock": con_stock or 0}
+
+
+@app.get("/almacenes")
+def listar_almacenes(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    principal = almacen_principal(db)
+    db.commit()
+    return [datos_almacen(db, a, principal.id) for a in db.scalars(select(Almacen).order_by(Almacen.id))]
+
+
+def nombre_almacen_libre(db: Session, nombre: str, excepto: int | None = None) -> str:
+    nombre = " ".join(nombre.split())
+    if len(nombre) < 2:
+        raise HTTPException(400, "Escribe el nombre del almacén")
+    for a in db.scalars(select(Almacen)):
+        if a.id != excepto and normalizar(a.nombre) == normalizar(nombre):
+            raise HTTPException(400, f"Ya existe el almacén {a.nombre}")
+    return nombre
+
+
+@app.post("/almacenes")
+def crear_almacen(datos: AlmacenDatos, db: Session = Depends(get_db), admin: Usuario = Depends(solo_admin)):
+    principal = almacen_principal(db)
+    a = Almacen(nombre=nombre_almacen_libre(db, datos.nombre))
+    db.add(a)
+    registrar(db, admin, "ajustes", f"Creó el almacén {a.nombre}")
+    db.commit()
+    return datos_almacen(db, a, principal.id)
+
+
+@app.put("/almacenes/{almacen_id}")
+def renombrar_almacen(almacen_id: int, datos: AlmacenDatos, db: Session = Depends(get_db),
+                      admin: Usuario = Depends(solo_admin)):
+    a = db.get(Almacen, almacen_id)
+    if not a:
+        raise HTTPException(404, "Almacén no encontrado")
+    nuevo = nombre_almacen_libre(db, datos.nombre, excepto=almacen_id)
+    if nuevo != a.nombre:
+        registrar(db, admin, "ajustes", f"Renombró el almacén {a.nombre} → {nuevo}")
+        a.nombre = nuevo
+    db.commit()
+    return datos_almacen(db, a, almacen_principal(db).id)
+
+
+@app.post("/almacenes/{almacen_id}/activo")
+def activar_almacen(almacen_id: int, datos: EstadoActivo, db: Session = Depends(get_db),
+                    admin: Usuario = Depends(solo_admin)):
+    bloquear_escritura(db)
+    a = db.get(Almacen, almacen_id)
+    if not a:
+        raise HTTPException(404, "Almacén no encontrado")
+    if not datos.activo and a.activo:
+        if len(almacenes_activos(db)) <= 1:
+            raise HTTPException(400, "Tiene que quedar al menos un almacén activo")
+        con_stock = datos_almacen(db, a, 0)["productos_con_stock"]
+        if con_stock:
+            raise HTTPException(400, f"{a.nombre} todavía tiene stock de {con_stock} "
+                                     f"{'producto' if con_stock == 1 else 'productos'}: trasládalo a otro almacén primero")
+    if a.activo != datos.activo:
+        registrar(db, admin, "ajustes", f"{'Reactivó' if datos.activo else 'Desactivó'} el almacén {a.nombre}")
+    a.activo = datos.activo
+    db.commit()
+    return datos_almacen(db, a, almacen_principal(db).id)
+
+
+# ---------- Traslados entre almacenes ----------
+class Traslado(BaseModel):
+    cantidad: float = Field(gt=0, allow_inf_nan=False, le=MAX_CANTIDAD)
+    desde_id: int
+    hacia_id: int
+    lote_id: int | None = None   # productos con lotes: de qué lote (0 = el stock sin lote)
+
+
+@app.post("/productos/{producto_id}/traslados")
+async def trasladar(producto_id: int, datos: Traslado, db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(usuario_actual)):
+    """Pasa stock de un almacén a otro: una salida en el origen y una entrada en el destino, unidas.
+    Anular la salida deshace el traslado completo."""
+    bloquear_escritura(db)
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    if not producto.activo:
+        raise HTTPException(400, f"{producto.nombre} está desactivado")
+    desde, hacia = resolver_almacen(db, datos.desde_id), resolver_almacen(db, datos.hacia_id)
+    if desde.id == hacia.id:
+        raise HTTPException(400, "Elige dos almacenes distintos")
+    lote = None
+    if producto.usa_lotes:
+        if datos.lote_id is None:
+            raise HTTPException(400, f"{producto.nombre} lleva control de lotes: elige qué lote se traslada")
+        if datos.lote_id:
+            lote = db.get(Lote, datos.lote_id)
+            if not lote or lote.producto_id != producto_id:
+                raise HTTPException(400, "Ese lote no es de este producto. Recarga la página.")
+        hay = stock_de_lote(db, producto_id, lote.id if lote else None, desde.id)
+        que = f"del lote {lote.codigo}" if lote else "sin lote"
+    else:
+        hay = calcular_stock(db, producto_id, desde.id)
+        que = ""
+    if hay < datos.cantidad - 1e-9:
+        raise HTTPException(400, f"En {desde.nombre} solo hay {hay:g} {producto.unidad} {que}".strip())
+    salida = Movimiento(producto_id=producto_id, cantidad=-datos.cantidad, motivo=f"traslado a {hacia.nombre}"[:100],
+                        usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=producto.costo,
+                        lote_id=lote.id if lote else None, almacen_id=desde.id)
+    db.add(salida)
+    db.flush()
+    db.add(Movimiento(producto_id=producto_id, cantidad=datos.cantidad, motivo=f"traslado desde {desde.nombre}"[:100],
+                      usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=producto.costo,
+                      lote_id=lote.id if lote else None, almacen_id=hacia.id, origen_id=salida.id))
+    db.commit()
+    await gestor.avisar({"evento": "stock_cambiado", "producto_id": producto_id, "stock": calcular_stock(db, producto_id)})
+    return {"producto": producto.nombre, "cantidad": datos.cantidad, "unidad": producto.unidad,
+            "desde": desde.nombre, "hacia": hacia.nombre, "lote": lote.codigo if lote else None,
+            "en_desde": calcular_stock(db, producto_id, desde.id), "en_hacia": calcular_stock(db, producto_id, hacia.id)}
+
+
 # ---------- Lotes y vencimientos ----------
 DIAS_POR_VENCER = 30
 
 
-def stock_por_lote(db: Session, producto_id: int) -> dict[int | None, float]:
-    """Stock de cada lote del producto. None = stock sin lote (de antes de activar los lotes)."""
-    return dict(db.execute(
-        select(Movimiento.lote_id, func.sum(Movimiento.cantidad))
-        .where(Movimiento.producto_id == producto_id, VIGENTE).group_by(Movimiento.lote_id)).all())
+def stock_por_lote(db: Session, producto_id: int, almacen_id: int | None = None) -> dict[int | None, float]:
+    """Stock de cada lote del producto (en total o en un almacén). None = sin lote."""
+    consulta = (select(Movimiento.lote_id, func.sum(Movimiento.cantidad))
+                .where(Movimiento.producto_id == producto_id, VIGENTE).group_by(Movimiento.lote_id))
+    if almacen_id is not None:
+        consulta = consulta.where(Movimiento.almacen_id == almacen_id)
+    return dict(db.execute(consulta).all())
 
 
-def stock_de_lote(db: Session, producto_id: int, lote_id: int | None) -> float:
-    return stock_por_lote(db, producto_id).get(lote_id, 0) or 0
+def stock_de_lote(db: Session, producto_id: int, lote_id: int | None, almacen_id: int | None = None) -> float:
+    return stock_por_lote(db, producto_id, almacen_id).get(lote_id, 0) or 0
 
 
-def lotes_con_stock(db: Session, producto: Producto) -> list[dict]:
+def lotes_con_stock(db: Session, producto: Producto, almacen_id: int | None = None) -> list[dict]:
     """Lotes con stock, en el orden en que conviene sacarlos: primero lo que no tiene lote
     (es lo más antiguo), luego lo que vence antes, y al final lo que no tiene vencimiento."""
-    stocks = stock_por_lote(db, producto.id)
+    stocks = stock_por_lote(db, producto.id, almacen_id)
     hoy = date.today()
     lotes = []
     if (stocks.get(None) or 0) > 1e-9:
@@ -1942,10 +2147,11 @@ def lotes_con_stock(db: Session, producto: Producto) -> list[dict]:
     return lotes
 
 
-def repartir_por_lotes(db: Session, producto: Producto, cantidad: float) -> list[tuple[int | None, float]]:
-    """Qué sacar de cada lote para completar la cantidad, empezando por lo que vence antes."""
+def repartir_por_lotes(db: Session, producto: Producto, cantidad: float,
+                       almacen_id: int | None = None) -> list[tuple[int | None, float]]:
+    """Qué sacar de cada lote (de un almacén) para completar la cantidad, empezando por lo que vence antes."""
     partes, falta = [], cantidad
-    for l in lotes_con_stock(db, producto):
+    for l in lotes_con_stock(db, producto, almacen_id):
         if falta <= 1e-9:
             break
         parte = round(min(falta, l["stock"]), 6)
@@ -1968,7 +2174,8 @@ def sugerir_lote(db: Session, producto: Producto) -> str:
     return f"{base}-{n}"
 
 
-def lote_del_movimiento(db: Session, producto: Producto, datos: "MovimientoNuevo", motivo: str) -> Lote | None:
+def lote_del_movimiento(db: Session, producto: Producto, datos: "MovimientoNuevo", motivo: str,
+                        almacen: Almacen | None = None) -> Lote | None:
     """Entradas: crea el lote o suma al existente. Salidas: revisa que el lote elegido alcance."""
     if datos.cantidad > 0:
         codigo = (datos.lote or "").strip().upper()
@@ -1997,10 +2204,11 @@ def lote_del_movimiento(db: Session, producto: Producto, datos: "MovimientoNuevo
         lote = db.get(Lote, datos.lote_id)
         if not lote or lote.producto_id != producto.id:
             raise HTTPException(400, "Ese lote no es de este producto. Recarga la página.")
-    hay = stock_de_lote(db, producto.id, lote.id if lote else None)
+    hay = stock_de_lote(db, producto.id, lote.id if lote else None, almacen.id if almacen else None)
     if hay + datos.cantidad < -1e-9:
         nombre = f"El lote {lote.codigo}" if lote else "El stock sin lote"
-        raise HTTPException(400, f"{nombre} solo tiene {hay:g} {producto.unidad}. "
+        donde = f" en {almacen.nombre}" if almacen and len(almacenes_activos(db)) > 1 else ""
+        raise HTTPException(400, f"{nombre} solo tiene {hay:g} {producto.unidad}{donde}. "
                                  "Registra el resto como otra salida, desde otro lote.")
     return lote
 
@@ -2018,7 +2226,8 @@ def proximos_vencimientos(db: Session) -> dict[int, str]:
 
 
 @app.get("/productos/{producto_id}/lotes")
-def ver_lotes(producto_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+def ver_lotes(producto_id: int, almacen_id: int | None = None, db: Session = Depends(get_db),
+              _: Usuario = Depends(usuario_actual)):
     producto = db.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
@@ -2026,7 +2235,7 @@ def ver_lotes(producto_id: int, db: Session = Depends(get_db), _: Usuario = Depe
     vence = (date.today() + timedelta(days=producto.vida_util_dias)).isoformat() if producto.vida_util_dias else None
     todos = [{"codigo": l.codigo, "vencimiento": l.vencimiento.isoformat() if l.vencimiento else None}
              for l in db.scalars(select(Lote).where(Lote.producto_id == producto_id).order_by(Lote.creado.desc()))]
-    return {"con_stock": lotes_con_stock(db, producto), "todos": todos[:200],
+    return {"con_stock": lotes_con_stock(db, producto, almacen_id), "todos": todos[:200],
             "sugerido": sugerido, "vencimiento_sugerido": vence}
 
 
@@ -2183,10 +2392,17 @@ async def registrar_movimiento(
         if datos.costo_unitario is not None:
             datos.costo_unitario = round(datos.costo_unitario / presentacion.factor, 6)
 
+    almacen = resolver_almacen(db, datos.almacen_id)
+    varios = len(almacenes_activos(db)) > 1
     stock_actual = calcular_stock(db, producto_id)
     if stock_actual + datos.cantidad < -1e-9:
         raise HTTPException(400, f"Stock insuficiente: hay {stock_actual:g} {producto.unidad} de {producto.nombre}")
-    lote = lote_del_movimiento(db, producto, datos, motivo) if producto.usa_lotes else None
+    if datos.cantidad < 0:
+        en_almacen = calcular_stock(db, producto_id, almacen.id)
+        if en_almacen + datos.cantidad < -1e-9:
+            raise HTTPException(400, f"Stock insuficiente en {almacen.nombre}: hay {en_almacen:g} {producto.unidad} de "
+                                     f"{producto.nombre}. Si está en otro almacén, trasládalo primero.")
+    lote = lote_del_movimiento(db, producto, datos, motivo, almacen) if producto.usa_lotes else None
 
     proveedor_id = None
     if motivo == "compra" and datos.cantidad > 0:
@@ -2200,11 +2416,15 @@ async def registrar_movimiento(
 
     # Producción con receta: se revisan todos los insumos antes de registrar nada
     consumos = []
+    almacen_insumos = almacen
     if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and datos.usar_receta:
-        consumos = consumos_de_produccion(db, producto, datos.cantidad)
+        if datos.almacen_insumos_id is not None:
+            almacen_insumos = resolver_almacen(db, datos.almacen_insumos_id)
+        consumos = consumos_de_produccion(db, producto, datos.cantidad, almacen_insumos.id)
         faltan = [f"{i.nombre} (necesitas {c:g} {i.unidad}, hay {s:g})" for i, c, s in consumos if s < c - 1e-9]
         if faltan:
-            raise HTTPException(400, "No alcanzan los insumos: " + "; ".join(faltan))
+            raise HTTPException(400, "No alcanzan los insumos" + (f" en {almacen_insumos.nombre}" if varios else "") +
+                                     ": " + "; ".join(faltan))
         costo_receta = sum(c * i.costo for i, c, _s in consumos) / datos.cantidad if consumos else 0
         if costo_receta > 0:
             costo = round(costo_receta, 4)
@@ -2218,36 +2438,40 @@ async def registrar_movimiento(
         presentacion=texto_presentacion(presentacion, producto) if presentacion else None,
         cantidad_presentacion=abs(cantidad_presentacion) if presentacion else None,
         lote_id=lote.id if lote else None,
+        almacen_id=almacen.id,
     )
     db.add(movimiento)
     db.flush()   # para tener el id de la producción
+    totales_insumos = {i.id: calcular_stock(db, i.id) for i, _c, _s in consumos}
     for insumo, cantidad, _stock in consumos:
         # Insumos con lotes: se descuenta primero de lo que vence antes (puede tocar varios lotes)
-        partes = repartir_por_lotes(db, insumo, cantidad) if insumo.usa_lotes else [(None, cantidad)]
+        partes = (repartir_por_lotes(db, insumo, cantidad, almacen_insumos.id) if insumo.usa_lotes
+                  else [(None, cantidad)])
         for lote_id, parte in partes:
             db.add(Movimiento(
                 producto_id=insumo.id, cantidad=-parte,
                 motivo=f"consumo en producción: {datos.cantidad:g} {producto.nombre}"[:100],
                 usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=insumo.costo,
-                origen_id=movimiento.id, lote_id=lote_id,
+                origen_id=movimiento.id, lote_id=lote_id, almacen_id=almacen_insumos.id,
             ))
     db.commit()
 
     nuevo_stock = stock_actual + datos.cantidad
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
-    for insumo, cantidad, stock_insumo in consumos:
-        await avisar_cambio_stock(insumo, stock_insumo, stock_insumo - cantidad)
+    for insumo, cantidad, _stock in consumos:
+        await avisar_cambio_stock(insumo, totales_insumos[insumo.id], totales_insumos[insumo.id] - cantidad)
     return {
         "producto": producto.nombre,
         "stock_anterior": stock_actual,
         "stock_actual": nuevo_stock,
         "lote": lote.codigo if lote else None,
+        "almacen": almacen.nombre if varios else None,
         "consumos": [{"nombre": i.nombre, "cantidad": c, "unidad": i.unidad} for i, c, _s in consumos],
     }
 
 
-def consumos_de_produccion(db: Session, producto: Producto, cantidad: float) -> list:
-    """Insumos que gasta producir esa cantidad: [(insumo, cantidad a descontar, stock actual)]."""
+def consumos_de_produccion(db: Session, producto: Producto, cantidad: float, almacen_id: int | None = None) -> list:
+    """Insumos que gasta producir esa cantidad: [(insumo, cantidad a descontar, stock en el almacén)]."""
     lineas = db.scalars(select(RecetaInsumo).where(RecetaInsumo.producto_id == producto.id)).all()
     tandas = cantidad / (producto.rinde or 1)
     resultado = []
@@ -2255,13 +2479,14 @@ def consumos_de_produccion(db: Session, producto: Producto, cantidad: float) -> 
         insumo = db.get(Producto, linea.insumo_id)
         if not insumo.activo:
             raise HTTPException(400, f"La receta usa {insumo.nombre}, que está desactivado. Revisa la receta.")
-        resultado.append((insumo, round(linea.cantidad * tandas, 4), calcular_stock(db, insumo.id)))
+        resultado.append((insumo, round(linea.cantidad * tandas, 4), calcular_stock(db, insumo.id, almacen_id)))
     return resultado
 
 
 # ---------- Recetas ----------
 @app.get("/productos/{producto_id}/receta")
-def ver_receta(producto_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_actual)):
+def ver_receta(producto_id: int, almacen_id: int | None = None, db: Session = Depends(get_db),
+               usuario: Usuario = Depends(usuario_actual)):
     producto = db.get(Producto, producto_id)
     if not producto:
         raise HTTPException(404, "Producto no encontrado")
@@ -2271,7 +2496,7 @@ def ver_receta(producto_id: int, db: Session = Depends(get_db), usuario: Usuario
     ).all()
     insumos = [
         {"insumo_id": i.id, "codigo": i.codigo, "nombre": i.nombre, "unidad": i.unidad,
-         "cantidad": l.cantidad, "stock": calcular_stock(db, i.id), "activo": i.activo,
+         "cantidad": l.cantidad, "stock": calcular_stock(db, i.id, almacen_id), "activo": i.activo,
          **({"costo": i.costo, "subtotal": round(l.cantidad * i.costo, 2)} if es_admin(usuario) else {})}
         for l, i in lineas
     ]
@@ -2316,7 +2541,7 @@ def guardar_receta(
     registrar(db, usuario, "producto", f"Cambió la receta de {producto.codigo} {producto.nombre} "
                                        f"(rinde {datos.rinde:g} {producto.unidad} por tanda): {detalle}")
     db.commit()
-    return ver_receta(producto_id, db, usuario)
+    return ver_receta(producto_id, db=db, usuario=usuario)
 
 
 async def avisar_cambio_stock(producto: Producto, antes_stock: float, nuevo_stock: float):
@@ -2395,6 +2620,10 @@ async def anular_movimiento(
     if m.anulado:
         raise HTTPException(400, "Este movimiento ya fue anulado")
     if m.origen_id is not None:
+        origen = db.get(Movimiento, m.origen_id)
+        if origen and origen.motivo.startswith("traslado"):
+            raise HTTPException(400, "Este movimiento es parte de un traslado: anula la salida del traslado "
+                                     "(en el almacén de origen) y se deshace completo.")
         raise HTTPException(400, "Este consumo es parte de una producción: anula la producción y se "
                                  "devolverán todos sus insumos.")
     if not puede_anular(m, usuario):
@@ -2411,12 +2640,23 @@ async def anular_movimiento(
         raise HTTPException(400, f"No se puede anular: el stock de {producto.nombre} quedaría en "
                                  f"{nuevo_stock:g} {producto.unidad}, porque parte de esa entrada "
                                  "ya salió. Anula primero esas salidas.")
-    if m.lote_id and m.cantidad > 0:
-        en_lote = stock_de_lote(db, m.producto_id, m.lote_id)
-        if en_lote - m.cantidad < -1e-9:
-            lote = db.get(Lote, m.lote_id)
-            raise HTTPException(400, f"No se puede anular: parte del lote {lote.codigo} ya salió "
-                                     f"(quedan {en_lote:g} {producto.unidad}). Anula primero esas salidas.")
+    # Lo que se anula no puede dejar en negativo un almacén ni un lote (también los de un traslado)
+    for c in [m, *db.scalars(select(Movimiento).where(Movimiento.origen_id == m.id, VIGENTE)).all()]:
+        if c.cantidad <= 0:
+            continue
+        prod = db.get(Producto, c.producto_id)
+        if c.almacen_id is not None:
+            en_alm = calcular_stock(db, c.producto_id, c.almacen_id)
+            if en_alm - c.cantidad < -1e-9:
+                alm = db.get(Almacen, c.almacen_id)
+                raise HTTPException(400, f"No se puede anular: de {prod.nombre} ya salió parte de lo que entró a "
+                                         f"{alm.nombre} (quedan {en_alm:g} {prod.unidad} ahí). Anula primero esas salidas.")
+        if c.lote_id:
+            en_lote = stock_de_lote(db, c.producto_id, c.lote_id, c.almacen_id)
+            if en_lote - c.cantidad < -1e-9:
+                lote = db.get(Lote, c.lote_id)
+                raise HTTPException(400, f"No se puede anular: parte del lote {lote.codigo} ya salió "
+                                         f"(quedan {en_lote:g} {prod.unidad}). Anula primero esas salidas.")
 
     # Si es una producción, se devuelven los insumos que consumió
     consumos = db.scalars(select(Movimiento).where(Movimiento.origen_id == m.id, VIGENTE)).all()
@@ -2454,6 +2694,7 @@ async def aplicar_conteo(
         raise HTTPException(400, "Hay productos repetidos en el conteo")
 
     bloquear_escritura(db)
+    almacen = resolver_almacen(db, datos.almacen_id)
     productos = {}
     for l in datos.lineas:
         p = db.get(Producto, l.producto_id)
@@ -2466,7 +2707,8 @@ async def aplicar_conteo(
         productos[l.producto_id] = p
 
     # Si hubo entradas o salidas mientras se contaba, no se ajusta a ciegas
-    actuales = {i: calcular_stock(db, i) for i in ids}
+    actuales = {i: calcular_stock(db, i, almacen.id) for i in ids}
+    totales = {i: calcular_stock(db, i) for i in ids}
     cambios = [
         {"producto_id": l.producto_id, "nombre": productos[l.producto_id].nombre,
          "esperado": l.esperado, "actual": actuales[l.producto_id]}
@@ -2488,13 +2730,13 @@ async def aplicar_conteo(
             continue
         p = productos[l.producto_id]
         # Con lotes: lo que falta se descuenta de lo que vence antes; lo que sobra queda "sin lote"
-        partes = (repartir_por_lotes(db, p, -diferencia) if p.usa_lotes and diferencia < 0
+        partes = (repartir_por_lotes(db, p, -diferencia, almacen.id) if p.usa_lotes and diferencia < 0
                   else [(None, -diferencia)])
         for lote_id, parte in partes:
             db.add(Movimiento(
                 producto_id=l.producto_id, cantidad=-parte, motivo=motivo,
                 usuario=usuario.nombre, usuario_id=usuario.id,
-                costo_unitario=p.costo, lote_id=lote_id,
+                costo_unitario=p.costo, lote_id=lote_id, almacen_id=almacen.id,
             ))
         ajustes.append((productos[l.producto_id], actuales[l.producto_id], l.contado, diferencia))
     detalle = "; ".join(f"{p.nombre}: {antes:g} → {ahora:g} {p.unidad}" for p, antes, ahora, _d in ajustes[:30])
@@ -2503,8 +2745,8 @@ async def aplicar_conteo(
                                      ("…" if len(ajustes) > 30 else ""))
     db.commit()
 
-    for p, antes, ahora, _dif in ajustes:
-        await avisar_cambio_stock(p, antes, ahora)
+    for p, _antes, _ahora, dif in ajustes:
+        await avisar_cambio_stock(p, totales[p.id], totales[p.id] + dif)
     return {
         "contados": len(datos.lineas),
         "ajustados": len(ajustes),
@@ -2541,6 +2783,8 @@ def detalle_producto(
         "presentaciones": presentaciones_por_producto(db).get(producto.id, []),
         "usa_lotes": producto.usa_lotes,
         "lotes": lotes_con_stock(db, producto) if producto.usa_lotes else [],
+        "almacenes": [{"id": a.id, "nombre": a.nombre, "stock": round(calcular_stock(db, producto.id, a.id), 6)}
+                      for a in almacenes_activos(db)],
         "serie": serie[-200:],
         "ultimos": [
             {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": m.cantidad,
@@ -2578,6 +2822,7 @@ def listar_movimientos(
     consulta_s, _stock, _estado = consulta_stock()
     stocks = {p.id: stock for p, stock, _u, _e in db.execute(consulta_s).all()}
     ids_lote = {m.lote_id for m, *_ in filas if m.lote_id}
+    nombres_almacen = dict(db.execute(select(Almacen.id, Almacen.nombre)).all())
     lotes = dict(db.execute(select(Lote.id, Lote.codigo).where(Lote.id.in_(ids_lote))).all()) if ids_lote else {}
     return {"truncado": truncado, "limite": limite, "movimientos": [
         {
@@ -2592,6 +2837,7 @@ def listar_movimientos(
             "cantidad_presentacion": m.cantidad_presentacion,
             "lote": lotes.get(m.lote_id),
             "lote_id": m.lote_id,
+            "almacen": nombres_almacen.get(m.almacen_id),
             "proveedor": proveedor,
             "usuario": m.usuario,
             "stock_producto": stocks.get(p.id, 0),
@@ -2801,7 +3047,7 @@ def reporte_resumen(
     dia = func.date(Movimiento.fecha)
     filas = db.execute(
         select(dia, func.sum(es_entrada), func.sum(es_salida))
-        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()), VIGENTE)
+        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()), VIGENTE, NO_TRASLADO)
         .group_by(dia)
     ).all()
     conteo = {f: (e or 0, s or 0) for f, e, s in filas}
@@ -2817,7 +3063,7 @@ def reporte_resumen(
         select(Producto.codigo, Producto.nombre, func.count(Movimiento.id).label("n"),
                func.sum(es_entrada), func.sum(es_salida))
         .join(Movimiento, Movimiento.producto_id == Producto.id)
-        .where(Movimiento.fecha >= hace_30, VIGENTE)
+        .where(Movimiento.fecha >= hace_30, VIGENTE, NO_TRASLADO)
         .group_by(Producto.id)
         .order_by(func.count(Movimiento.id).desc())
         .limit(5)

@@ -68,14 +68,15 @@
       <a href="#presentaciones">5. Presentaciones (cilindros, cajas)</a>
       <a href="#lotes">6. Lotes y vencimientos</a>
       <a href="#produccion">7. Recetas y producción</a>
-      <a href="#conteo">8. Conteo físico</a>
-      <a href="#reportes">9. Resumen, historial y reportes</a>
-      <a href="#proveedores">10. Proveedores y compras</a>
-      <a href="#excel">11. Cargar productos desde Excel</a>
-      <a href="#ajustes">12. Ajustes: empresa, usuarios y avisos</a>
-      <a href="#copias">13. Copias de seguridad</a>
-      <a href="#celular">14. Otras PC y celulares</a>
-      <a href="#problemas">15. Si algo no funciona</a>
+      <a href="#almacenes">8. Varios almacenes y traslados</a>
+      <a href="#conteo">9. Conteo físico</a>
+      <a href="#reportes">10. Resumen, historial y reportes</a>
+      <a href="#proveedores">11. Proveedores y compras</a>
+      <a href="#excel">12. Cargar productos desde Excel</a>
+      <a href="#ajustes">13. Ajustes: empresa, usuarios y avisos</a>
+      <a href="#copias">14. Copias de seguridad</a>
+      <a href="#celular">15. Otras PC y celulares</a>
+      <a href="#problemas">16. Si algo no funciona</a>
     </nav>
 
     <h2 id="inicio">1. Primeros pasos</h2>
@@ -87,8 +88,8 @@
         Para apagarlo: menú Inicio → Detener inventario.</li>
       <li><b>Activar la licencia:</b> la primera vez, pega la clave que te entregó tu proveedor.</li>
       <li><b>Configurar:</b> pon los datos de tu empresa, tu logo y crea tu usuario de administrador.</li>
-      <li><b>Cargar productos:</b> uno por uno o todos de una vez desde Excel (sección 11).</li>
-      <li><b>Crear usuarios</b> para los operarios (sección 12).</li>
+      <li><b>Cargar productos:</b> uno por uno o todos de una vez desde Excel (sección 12).</li>
+      <li><b>Crear usuarios</b> para los operarios (sección 13).</li>
     </ol>
     <div class="consejo"><b>Si la empresa tiene un servidor:</b> después de instalar, usa <b>menú Inicio → Inventario GVA → Activar modo
       servidor</b> (pide permiso de administrador). Así el inventario arranca solo al encender el servidor, aunque nadie inicie sesión, y se
@@ -158,12 +159,26 @@
       Luego, al registrar una <b>Entrada → Producción terminada</b>, la app muestra los insumos que se descontarán, avisa si no alcanzan y
       calcula el costo de la producción. Se puede desmarcar «Descontar los insumos de la receta» si ya se descontaron a mano.</p>
 
-    <h2 id="conteo">8. Conteo físico</h2>
+    <h2 id="almacenes">8. Varios almacenes y traslados</h2>
+    <p>Si la mercadería se guarda en más de un lugar (por ejemplo, materia prima y producto terminado), el administrador crea los almacenes en
+      <b>Ajustes → Almacenes</b>. Con uno solo, la app funciona como siempre; con dos o más:</p>
+    <ul>
+      <li>En el <b>Inventario</b> aparecen botones para ver el stock de cada almacén; «Todos los almacenes» muestra el total.</li>
+      <li>Cada <b>entrada</b> dice a qué almacén entra y cada <b>salida</b>, de cuál sale. No se puede sacar de un almacén más de lo que tiene.</li>
+      <li>En una <b>producción</b> se elige de qué almacén se toman los insumos («Insumos desde»).</li>
+      <li>Para pasar stock de un almacén a otro: ficha del producto → <b class="btn">Trasladar</b>. El total no cambia y el traslado no cuenta como
+        entrada ni salida en el resumen. Si hubo un error, anula la <b>salida</b> del traslado en el Historial y se deshace completo.</li>
+      <li>El <b>conteo físico</b> se hace por almacén: elige cuál se está contando.</li>
+      <li>Las alertas de stock bajo usan el total de todos los almacenes.</li>
+      <li>Un almacén solo se puede desactivar cuando ya no tiene stock. Lo que se registra sin decir almacén va al principal (el primero).</li>
+    </ul>
+
+    <h2 id="conteo">9. Conteo físico</h2>
     <p>Para comparar la app con lo que hay en el almacén: <b>Inventario → Conteo físico</b> (administrador). Escribe lo contado de cada
       producto; la app muestra las diferencias y, al aplicar, registra los ajustes. Si alguien registra movimientos mientras cuentas, la app
       lo marca para que revises antes de aplicar.</p>
 
-    <h2 id="reportes">9. Resumen, historial y reportes</h2>
+    <h2 id="reportes">10. Resumen, historial y reportes</h2>
     <ul>
       <li><b>Resumen:</b> movimientos de hoy, entradas y salidas de los últimos días, productos por reponer y gráficos.</li>
       <li><b>Historial:</b> todos los movimientos, con filtros por fecha, tipo y búsqueda. Se puede exportar a Excel o imprimir.</li>
@@ -172,11 +187,11 @@
       <li><b>Imprimir / PDF</b> en Inventario: inventario valorizado con el logo y los datos de tu empresa.</li>
     </ul>
 
-    <h2 id="proveedores">10. Proveedores y compras</h2>
+    <h2 id="proveedores">11. Proveedores y compras</h2>
     <p>En <b>Proveedores</b> se registran sus datos (RUC, teléfono, contacto). Cada producto puede tener un proveedor habitual, y en cada
       compra se elige a quién se compró. La ficha del proveedor muestra lo que se le compró en el período.</p>
 
-    <h2 id="excel">11. Cargar productos desde Excel</h2>
+    <h2 id="excel">12. Cargar productos desde Excel</h2>
     <ol>
       <li>En <b>Inventario → Importar Excel</b>, descarga la <b>plantilla</b>. La hoja «Instrucciones» explica cada columna.</li>
       <li>Llénala: una fila por producto. Solo Código y Nombre son obligatorios. El «Stock actual» entra como inventario inicial.</li>
@@ -185,7 +200,7 @@
     </ol>
     <p>Con <b>Descargar mis productos</b> obtienes tu lista actual en el mismo formato, para corregirla y volver a subirla.</p>
 
-    <h2 id="ajustes">12. Ajustes: empresa, usuarios y avisos</h2>
+    <h2 id="ajustes">13. Ajustes: empresa, usuarios y avisos</h2>
     <ul>
       <li><b>Tu empresa:</b> logo, nombre corto, dirección y teléfono (salen en la app, reportes y correos). El nombre y el RUC vienen de la licencia.</li>
       <li><b>Usuarios:</b> crear (operario o administrador), editar, poner una contraseña nueva o desactivar. Nadie más que el administrador ve las contraseñas: ni siquiera él, solo las cambia.</li>
@@ -198,7 +213,7 @@
       <li><b>Licencia:</b> muestra a nombre de quién está y, si es de demostración, cuándo vence.</li>
     </ul>
 
-    <h2 id="copias">13. Copias de seguridad</h2>
+    <h2 id="copias">14. Copias de seguridad</h2>
     <p>La app guarda sola una copia cada día (se conservan las últimas 30) y otra antes de cada actualización. También puedes hacer una
       cuando quieras: <b>Ajustes → Hacer copia ahora</b>. Si tienes OneDrive, las copias se guardan ahí y quedan protegidas aunque la PC se dañe.</p>
     <h3>Restaurar una copia</h3>
@@ -206,7 +221,7 @@
       guarda una copia «Antes de restaurar», por si necesitas deshacerlo.</p>
     <div class="ojo">Al restaurar se pierde lo registrado después de la fecha de la copia. Úsalo solo si algo salió mal.</div>
 
-    <h2 id="celular">14. Usar la app en otras PC y en el celular</h2>
+    <h2 id="celular">15. Usar la app en otras PC y en el celular</h2>
     <h3>En las PC de la empresa, como un programa</h3>
     <ol>
       <li>En una PC, entra al inventario con el navegador y ve a <b>Ajustes → Descargar acceso para PC</b> (o pide el archivo al administrador).</li>
@@ -220,7 +235,7 @@
       <li>Para tenerla como app: menú <b>⋮ → Agregar a la pantalla principal</b> (en iPhone: <b>Compartir → Agregar a inicio</b>).</li>
     </ol>
 
-    <h2 id="problemas">15. Si algo no funciona</h2>
+    <h2 id="problemas">16. Si algo no funciona</h2>
     <table>
       <tr><th>Problema</th><th>Qué hacer</th></tr>
       <tr><td>Dice «No hay conexión con el servidor»</td><td>Revisa que el servidor (o la PC donde está instalado) esté encendido y que

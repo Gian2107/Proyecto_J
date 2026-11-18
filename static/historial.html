@@ -228,7 +228,7 @@
         const pasa = filtro === "todos" ? true
           : filtro === "anulados" ? m.anulado
           : !m.anulado && (filtro === "entradas" ? m.cantidad > 0 : m.cantidad < 0);
-        return pasa && (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario + " " + (m.proveedor || "")).toLowerCase().includes(f);
+        return pasa && (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario + " " + (m.proveedor || "") + " " + (m.almacen || "")).toLowerCase().includes(f);
       });
     }
 
@@ -257,7 +257,8 @@
             m.valor ? `<span class="m-valor">${soles(m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : m.valor)}</span>` : ""}</span>
           <span class="m-motivo">${esc(m.motivo)}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${
             m.presentacion ? `<span class="tenue"> · ${esc(textoPresentacion(m))}</span>` : ""}${
-            m.lote ? `<span class="tenue"> · Lote ${esc(m.lote)}</span>` : ""}</span>
+            m.lote ? `<span class="tenue"> · Lote ${esc(m.lote)}</span>` : ""}${
+            variosAlm && m.almacen && !m.motivo.startsWith("traslado") ? `<span class="tenue"> · ${esc(m.almacen)}</span>` : ""}</span>
           <span class="m-acc">${m.puede_anular
             ? `<button class="btn btn-sec btn-anular" onclick="abrirAnular(${m.id})">Anular</button>` : ""}</span>
           ${m.anulado ? `<div class="m-anulacion"><span class="pastilla anulado">Anulado</span>
@@ -341,11 +342,15 @@
 
     document.getElementById("btn-exportar").onclick = () => descargarCSV(
       `historial_${rangoDe(periodo).join("_a_")}.csv`,
-      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Proveedor", "Usuario", "Estado", "Anulado por", "Motivo de anulación"],
-      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.proveedor, m.usuario,
+      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Almacén", "Proveedor", "Usuario", "Estado", "Anulado por", "Motivo de anulación"],
+      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.almacen, m.proveedor, m.usuario,
                             m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
 
-    montarMarco("historial").then(() => conectarEnVivo(cargar, cargar));
+    var variosAlm = false;   // con un solo almacén no se muestra el nombre
+    montarMarco("historial").then(async () => {
+      variosAlm = (await cargarAlmacenes()).filter(a => a.activo).length > 1;
+      conectarEnVivo(cargar, cargar);
+    });
   </script>
 </body>
 </html>
