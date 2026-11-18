@@ -92,9 +92,10 @@ def pid_guardado(datos: Path) -> int:
 
 def es_python(pid: int) -> bool:
     """Que el número de proceso guardado siga siendo nuestro Python (y no otro programa)."""
-    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+    # Sin text=True: Windows responde en su idioma y con tildes ("INFORMACIÓN"), que no siempre son UTF-8
+    r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    return "python" in r.stdout.lower()
+    return b"python" in (r.stdout or b"").lower()
 
 
 def detener(datos: Path, puerto: int):
@@ -187,9 +188,19 @@ if __name__ == "__main__":
     a.add_argument("--puerto", type=int)
     args = a.parse_args()
     datos = preparar_carpetas(args.instalado)
-    archivo_puerto = datos / "puerto.txt"
-    puerto = args.puerto or (int(archivo_puerto.read_text().strip()) if archivo_puerto.exists() else 8000)
-    if args.detener:
-        detener(datos, puerto)
-    else:
-        arrancar(datos, puerto, not args.sin_navegador)
+    try:
+        archivo_puerto = datos / "puerto.txt"
+        puerto = args.puerto or (int(archivo_puerto.read_text().strip()) if archivo_puerto.exists() else 8000)
+        if args.detener:
+            detener(datos, puerto)
+        else:
+            arrancar(datos, puerto, not args.sin_navegador)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:
+        # Sin consola, un error inesperado no se vería: queda en servidor.log y se avisa
+        import traceback
+        with open(datos / "servidor.log", "a", encoding="utf-8") as log:
+            log.write(f"\n--- {time.strftime('%d/%m/%Y %H:%M:%S')} el arrancador falló ---\n{traceback.format_exc()}")
+        mensaje(f"El inventario no pudo arrancar. El detalle quedó en:\n{datos / 'servidor.log'}", error=True)
+        sys.exit(1)

@@ -54,3 +54,8 @@ class TestAppInstalable(PruebaBase):
         self.assertIn("--app=", texto)
         self.assertIn("\r\n", texto)
         self.assertEqual(TestClient(main.app).get("/acceso-pc").status_code, 401)   # hay que haber entrado
+
+    def test_arrancador_no_se_cae_con_un_proceso_que_ya_no_existe(self):
+        # Windows responde con tildes ("INFORMACIÓN"): antes esto tumbaba el arranque sin aviso
+        import arrancar
+        self.assertFalse(arrancar.es_python(999_999_9))
