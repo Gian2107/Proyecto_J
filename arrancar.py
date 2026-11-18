@@ -4,6 +4,7 @@
     pythonw arrancar.py --sin-navegador    arranca sin abrir el navegador (para el inicio automático)
     pythonw arrancar.py --detener          detiene el inventario
     --instalado                            usa las carpetas de la versión instalada (lo ponen los accesos directos)
+    --servidor                             modo servidor: lo arranca Windows al encender (ver modo_servidor.ps1)
     --puerto 8000                          otro puerto
 
 Lo que antes salía en la ventana negra queda en servidor.log (en la carpeta de datos).
@@ -35,8 +36,23 @@ def mensaje(texto: str, error: bool = False):
         print(texto)
 
 
-def preparar_carpetas(instalado: bool) -> Path:
+def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
     """Carpeta de datos y variables que lee la app. Devuelve la carpeta de datos."""
+    if servidor:
+        # Modo servidor: lo arranca Windows al encender, con la cuenta del sistema y sin nadie conectado.
+        # Los datos van en ProgramData (no dependen de ningún usuario) y no hay pantalla para avisos.
+        datos = Path(os.environ.get("INVENTARIO_DATOS") or
+                     Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "InventarioGVA" / "datos")
+        datos.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("INVENTARIO_DB", str(datos / "inventario.db"))
+        os.environ.setdefault("INVENTARIO_CORREO", str(datos / "correo.json"))
+        # Otra carpeta para las copias (un disco de red, por ejemplo): se escribe en datos\respaldos.txt
+        otra = datos / "respaldos.txt"
+        destino = otra.read_text(encoding="utf-8").strip() if otra.exists() else ""
+        os.environ.setdefault("INVENTARIO_RESPALDOS", destino or str(datos / "respaldos"))
+        os.environ["INVENTARIO_LICENCIA"] = "1"
+        os.environ["INVENTARIO_SIN_AVISOS"] = "1"
+        return datos
     if instalado:
         datos = Path(os.environ["LOCALAPPDATA"]) / "InventarioGVA" / "datos"
         datos.mkdir(parents=True, exist_ok=True)
@@ -183,18 +199,19 @@ def arrancar(datos: Path, puerto: int, navegador: bool):
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--instalado", action="store_true")
+    a.add_argument("--servidor", action="store_true")
     a.add_argument("--sin-navegador", action="store_true")
     a.add_argument("--detener", action="store_true")
     a.add_argument("--puerto", type=int)
     args = a.parse_args()
-    datos = preparar_carpetas(args.instalado)
+    datos = preparar_carpetas(args.instalado, args.servidor)
     try:
         archivo_puerto = datos / "puerto.txt"
         puerto = args.puerto or (int(archivo_puerto.read_text().strip()) if archivo_puerto.exists() else 8000)
         if args.detener:
             detener(datos, puerto)
         else:
-            arrancar(datos, puerto, not args.sin_navegador)
+            arrancar(datos, puerto, not (args.sin_navegador or args.servidor))
     except (KeyboardInterrupt, SystemExit):
         raise
     except BaseException:

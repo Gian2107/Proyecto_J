@@ -59,3 +59,17 @@ class TestAppInstalable(PruebaBase):
         # Windows responde con tildes ("INFORMACIÓN"): antes esto tumbaba el arranque sin aviso
         import arrancar
         self.assertFalse(arrancar.es_python(999_999_9))
+
+    def test_modo_servidor_usa_programdata_y_no_muestra_ventanas(self):
+        import os, tempfile
+        from pathlib import Path
+        from unittest import mock
+        import arrancar
+        with tempfile.TemporaryDirectory() as carpeta, mock.patch.dict(os.environ, {"ProgramData": carpeta}, clear=False):
+            for var in ("INVENTARIO_DATOS", "INVENTARIO_DB", "INVENTARIO_CORREO", "INVENTARIO_RESPALDOS"):
+                os.environ.pop(var, None)
+            datos = arrancar.preparar_carpetas(instalado=False, servidor=True)
+            self.assertEqual(datos, Path(carpeta) / "InventarioGVA" / "datos")
+            self.assertEqual(os.environ["INVENTARIO_DB"], str(datos / "inventario.db"))
+            self.assertEqual(os.environ["INVENTARIO_RESPALDOS"], str(datos / "respaldos"))
+            self.assertEqual((os.environ["INVENTARIO_LICENCIA"], os.environ["INVENTARIO_SIN_AVISOS"]), ("1", "1"))

@@ -161,6 +161,8 @@ try {
     New-Item -ItemType Directory -Force $menu | Out-Null
     Acceso "$menu\Inventario.lnk" $pythonw $arrancar
     Acceso "$menu\Detener inventario.lnk" $pythonw "$arrancar --detener"
+    # Para un servidor: que arranque solo al encender, sin que nadie inicie sesión (pide administrador)
+    Acceso "$menu\Activar modo servidor.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\modo_servidor.ps1`" -Accion activar"
     Acceso "$menu\Desinstalar Inventario.lnk" "powershell.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$Destino\desinstalar.ps1`""
     Set-Content "$menu\Manual de uso.url" "[InternetShortcut]`r`nURL=http://localhost:8000/manual`r`nIconFile=$Destino\inventario.ico`r`nIconIndex=0"
 
@@ -203,6 +205,10 @@ Add-Type -AssemblyName System.Windows.Forms
 $destino = Split-Path -Parent $MyInvocation.MyCommand.Path
 $titulo = "Desinstalar __NOMBRE__"
 if ([System.Windows.Forms.MessageBox]::Show("¿Desinstalar __NOMBRE__ de esta PC?", $titulo, "YesNo", "Question") -ne "Yes") { exit }
+if (Get-ScheduledTask -TaskName "Inventario GVA" -ErrorAction SilentlyContinue) {
+  [void][System.Windows.Forms.MessageBox]::Show("El inventario está en modo servidor. Primero usa «Quitar modo servidor» (menú Inicio > __NOMBRE__) y luego desinstala.", $titulo, "OK", "Warning")
+  exit
+}
 Get-Process python, pythonw -ErrorAction SilentlyContinue |
   Where-Object { $_.Path -and $_.Path.StartsWith($destino, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force
 Start-Sleep -Seconds 1
@@ -225,13 +231,16 @@ Sistema de inventario por __EDITOR__
 - Abrir: acceso directo «Inventario» en el escritorio. Arranca sin ventana y abre el navegador con la app.
   Apagar: menú Inicio > __NOMBRE__ > Detener inventario.
 - Celulares: la dirección está en la app, Ajustes > Conectar celulares (mismo Wi-Fi que esta PC).
-- Si algo falla al arrancar: el detalle queda en datos\servidor.log. Inventario.bat arranca con ventana, para soporte.
+- Si algo falla al arrancar: el detalle queda en datos\\servidor.log. Inventario.bat arranca con ventana, para soporte.
 - La primera vez pide la clave de licencia y luego los datos de la empresa y del administrador.
 - Manual de uso: dentro de la app (Ajustes > Manual de uso) o en http://localhost:8000/manual
 - Los datos están en %LOCALAPPDATA%\\InventarioGVA\\datos. Las copias de seguridad diarias van a
   OneDrive\\Respaldos Inventario GVA (o a la carpeta datos\\respaldos si no hay OneDrive).
 - Para actualizar: ejecutar el instalador nuevo. Los datos no se tocan.
 - Si nadie puede entrar como administrador: resetear_clave.bat (en esta carpeta).
+- En un SERVIDOR: menú Inicio > __NOMBRE__ > Activar modo servidor. El inventario arranca solo al
+  encender el equipo, aunque nadie inicie sesión, y se reinicia solo si se cae. Los datos pasan a
+  C:\\ProgramData\\InventarioGVA\\datos. Para quitarlo: menú Inicio > __NOMBRE__ > Quitar modo servidor.
 '''
 
 
@@ -278,6 +287,7 @@ def construir():
     escribir(armado / "Inventario.bat", LANZADOR)
     escribir(armado / "resetear_clave.bat", RESETEAR)
     escribir(armado / "desinstalar.ps1", reemplazar(DESINSTALAR_PS1), bom=True)
+    shutil.copy2(RAIZ / "herramientas" / "modo_servidor.ps1", armado / "modo_servidor.ps1")
     escribir(armado / "LEEME.txt", reemplazar(LEEME))
     ico_desde_png(RAIZ / "static" / "recursos" / "icono-192.png", armado / "inventario.ico")
 

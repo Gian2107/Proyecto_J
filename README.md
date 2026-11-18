@@ -21,6 +21,16 @@ En la PC del cliente: doble clic en el `.exe`. Si Windows muestra «Windows prot
 
 Para **actualizar** a un cliente: arma un instalador nuevo y ejecútalo en su PC. Los datos no se tocan y antes de cambiar la base se guarda una copia.
 
+### Modo servidor (empresas con servidor)
+
+En un servidor nadie suele iniciar sesión, y el inventario debe arrancar igual. Después de instalar: **menú Inicio → Inventario GVA → Activar modo servidor** (Windows pide permiso de administrador). Eso:
+
+- copia el programa a `C:\Program Files\InventarioGVA` y los datos a `C:\ProgramData\InventarioGVA\datos` (si ya había datos de la instalación normal, los pasa y deja la copia vieja renombrada como respaldo);
+- crea en el **Programador de tareas** la tarea «Inventario GVA»: arranca al encender el equipo con la cuenta del sistema, sin que nadie inicie sesión, sin límite de tiempo y **reiniciándose cada minuto si se cae**;
+- abre el puerto en el firewall (redes privadas y de dominio) y deja para todos los usuarios los accesos **Inventario**, **Reiniciar inventario** y **Quitar modo servidor**.
+
+Las copias de seguridad van a `datos\respaldos`; para mandarlas a otra carpeta (un disco de red), escribe esa ruta en `C:\ProgramData\InventarioGVA\datos\respaldos.txt`. Para revisar sin cambiar nada: `modo_servidor.ps1 -Accion activar -Simular`, y `-Accion estado` dice si está funcionando.
+
 ### 2. Licencias
 
 La versión instalada no funciona sin licencia. Cada licencia va **firmada**: solo se pueden crear con la clave privada, que está en `privado\clave_privada.txt` (no se sube a GitHub).
