@@ -25,3 +25,6 @@ dist/
 servidor.pid
 servidor.log
 servidor.anterior.log
+
+# Informe de la prueba del modo servidor
+prueba_servidor_resultado.txt

@@ -125,13 +125,16 @@ try {
         -Argument "-E -s `"$programa\app\arrancar.py`" --servidor" -WorkingDirectory $programa
       $disparador = New-ScheduledTaskTrigger -AtStartup
       $disparador.Delay = "PT30S"   # que la red esté lista
+      # Vigilante: cada 5 minutos Windows intenta arrancarlo. Si ya está funcionando, no hace nada
+      # (una sola instancia: MultipleInstances IgnoreNew); si se cayó, vuelve a arrancar.
+      $vigilante = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
       $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
       $ajustes = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `
         -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-      Paso "Crear la tarea «$TAREA»: al encender, cuenta del sistema, sin límite de tiempo, reinicio cada minuto si se cae"
+      Paso "Crear la tarea «$TAREA»: al encender, cuenta del sistema, sin límite de tiempo, reinicio si se cae y vigilante cada 5 minutos"
       if (-not $Simular) {
-        Register-ScheduledTask -TaskName $TAREA -Action $accionTarea -Trigger $disparador -Principal $principal `
+        Register-ScheduledTask -TaskName $TAREA -Action $accionTarea -Trigger @($disparador, $vigilante) -Principal $principal `
           -Settings $ajustes -Description "Servidor de Inventario GVA (GVA · Technological Solution)" -Force | Out-Null
       }
 
