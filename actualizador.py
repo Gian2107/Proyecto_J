@@ -23,9 +23,11 @@ TAREA = "Inventario GVA"
 
 
 class Actualizador:
-    def __init__(self, raiz: Path, datos: Path, puerto: int, version: str, anterior: str, arranque: list[str]):
+    def __init__(self, raiz: Path, datos: Path, puerto: int, version: str, anterior: str, arranque: list[str],
+                 nombre: str = "", nombre_anterior: str = ""):
         self.raiz, self.datos, self.puerto = raiz, datos, puerto
         self.version, self.anterior, self.arranque = version, anterior, arranque
+        self.nombre, self.nombre_anterior = nombre, nombre_anterior
 
     # ---------- Anotar ----------
     def log(self, texto: str) -> None:
@@ -35,6 +37,7 @@ class Actualizador:
     def resultado(self, resultado: str, detalle: str = "") -> None:
         (self.datos / "actualizacion.json").write_text(json.dumps({
             "resultado": resultado, "version": self.version, "anterior": self.anterior,
+            "nombre": self.nombre, "nombre_anterior": self.nombre_anterior,
             "fecha": datetime.now().strftime("%d/%m/%Y %H:%M"), "detalle": detalle}, ensure_ascii=False), encoding="utf-8")
 
     # ---------- Procesos ----------
@@ -159,9 +162,11 @@ if __name__ == "__main__":
     a.add_argument("--version", required=True)
     a.add_argument("--anterior", default="")
     a.add_argument("--arranque", default="[]")
+    a.add_argument("--nombre", default="")
+    a.add_argument("--nombre-anterior", default="")
     args = a.parse_args()
     act = Actualizador(Path(args.raiz), Path(args.datos), args.puerto, args.version, args.anterior,
-                       json.loads(args.arranque))
+                       json.loads(args.arranque), args.nombre, args.nombre_anterior)
     try:
         sys.exit(0 if act.ejecutar(args.pid) else 1)
     except Exception as e:   # nunca debe quedar sin anotar

@@ -81,6 +81,13 @@
     .copias .c-fecha { font-weight: 600; }
     .copias .c-dato { display: block; font-size: 13px; color: var(--tinta-suave); }
     .copias .danada { opacity: .55; cursor: not-allowed; }
+    .ver-par { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 4px 0 14px; }
+    .ver-caja { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radio-chico);
+      background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); min-width: 0; }
+    .ver-caja .etq { font-size: 12px; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: .5px; }
+    .ver-caja strong { font-size: 18px; overflow-wrap: anywhere; }
+    .ver-caja .tenue { font-size: 12px; }
+    .ver-flecha { color: var(--tinta-suave); font-size: 20px; }
     .advertencia { padding: 12px 14px; border-radius: var(--radio-chico); background: var(--alerta-claro);
       border: 1px solid var(--alerta-borde); color: var(--tinta); font-size: 14px; line-height: 1.5; }
     .inactivo .avatar { background: var(--fondo); color: var(--tinta-suave); }
@@ -767,14 +774,18 @@
         : lic.mensaje;
     }
     // ---------- Versión y actualizaciones ----------
+    // «Alfa 2.0 (2026.11.18.2040)»; sin nombre, solo el número
+    const textoVersion = (version, nombre) => nombre ? `${nombre} (${version})` : version;
+    const cifraVersion = (etiqueta, version, nombre) => `<div class="ver-caja"><span class="etq">${etiqueta}</span>` +
+      (nombre ? `<strong>${esc(nombre)}</strong><span class="tenue">${esc(version)}</span>` : `<strong>${esc(version)}</strong>`) + "</div>";
     async function cargarVersion() {
       const r = await api("/actualizacion");
       if (!r.ok) return;
       const d = await r.json();
       const u = d.ultima;
-      let texto = d.instalada ? `Versión ${d.version}.` : "";
-      if (u?.resultado === "ok" && u.version === d.version) texto += ` Actualizada el ${u.fecha} (antes: ${u.anterior}).`;
-      if (u?.resultado === "error") texto += ` La última actualización (a la ${u.version}, el ${u.fecha}) no se pudo hacer: ${u.detalle}`;
+      let texto = d.instalada ? `Versión ${textoVersion(d.version, d.nombre)}.` : "";
+      if (u?.resultado === "ok" && u.version === d.version) texto += ` Actualizada el ${u.fecha} (antes: ${textoVersion(u.anterior, u.nombre_anterior)}).`;
+      if (u?.resultado === "error") texto += ` La última actualización (a la ${textoVersion(u.version, u.nombre)}, el ${u.fecha}) no se pudo hacer: ${u.detalle}`;
       if (!d.instalada) texto += "Copia de desarrollo: las actualizaciones se aplican en la versión instalada.";
       document.getElementById("version-texto").textContent = texto;
       document.getElementById("version-caja").classList.toggle("error", u?.resultado === "error" && u.version !== d.version);
@@ -817,10 +828,8 @@
       const d = r.datos;
       act("resumen").hidden = false;
       act("resumen").innerHTML = `
-        <div class="ficha-datos" style="margin:4px 0 12px">
-          <div><span class="etq">Ahora</span><span class="cifra" style="font-size:20px">${esc(d.actual)}</span></div>
-          <div><span class="etq">Nueva</span><span class="cifra" style="font-size:20px">${esc(d.nueva)}</span></div>
-        </div>
+        <div class="ver-par">${cifraVersion("Ahora", d.actual, d.nombre_actual)}<span class="ver-flecha" aria-hidden="true">→</span>${
+          cifraVersion("Nueva", d.nueva, d.nombre_nuevo)}</div>
         ${d.novedades ? `<p class="nota" style="white-space:pre-line"><b>Qué trae:</b>\n${esc(d.novedades)}</p>` : ""}
         ${d.motivo ? "" : `<div class="advertencia">El inventario se reinicia: durante uno o dos minutos nadie podrá usarlo.
           Antes se guarda una copia de seguridad y, si la versión nueva no arranca, la app vuelve sola a la anterior.</div>`}`;
@@ -840,11 +849,11 @@
         act("ok").disabled = false;
         return;
       }
-      const nueva = r.datos.nueva;
+      const nueva = r.datos.nueva, nombreNueva = textoVersion(r.datos.nueva, r.datos.nombre_nuevo);
       act("archivo-caja").hidden = true;
       act("acciones").hidden = true;
       act("resumen").hidden = true;
-      act("sub").textContent = `Instalando la versión ${nueva}. El inventario se está reiniciando; no cierres esta ventana…`;
+      act("sub").textContent = `Instalando la versión ${nombreNueva}. El inventario se está reiniciando; no cierres esta ventana…`;
       // Se espera a que vuelva con la versión nueva (o, si falló, con la anterior)
       const inicio = Date.now();
       await new Promise(ok => setTimeout(ok, 4000));
@@ -852,7 +861,7 @@
         try {
           const v = await (await fetch("/version", { cache: "no-store" })).json();
           if (v.version === nueva) {
-            act("sub").textContent = `Listo: ya está la versión ${nueva}. Recargando…`;
+            act("sub").textContent = `Listo: ya está la versión ${nombreNueva}. Recargando…`;
             setTimeout(() => location.reload(), 1500);
             return;
           }

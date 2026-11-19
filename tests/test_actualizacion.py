@@ -50,7 +50,7 @@ class TestPaquete(PruebaBase):
     def setUpClass(cls):
         cls.carpeta = Path(tempfile.mkdtemp(prefix="act_"))
         cls.ruta = construir_actualizacion.construir("Almacenes y copia externa", cls.carpeta / "a.gva",
-                                                     clave=SECRETO, version="2099.01.01.1200")
+                                                     clave=SECRETO, version="2099.01.01.1200", nombre="Alfa 2.0")
         cls.contenido = cls.ruta.read_bytes()
 
     @classmethod
@@ -76,12 +76,15 @@ class TestPaquete(PruebaBase):
         self.assertIn("app/actualizador.py", manifiesto["archivos"])
         self.assertIn("app/static/index.html", manifiesto["archivos"])
         self.assertEqual(z.read("app/version.txt").decode(), "2099.01.01.1200")
+        self.assertEqual(manifiesto["nombre"], "Alfa 2.0")
+        self.assertEqual(z.read("app/nombre_version.txt").decode(), "Alfa 2.0")
         self.assertIsNone(actualizacion.revisar(manifiesto))              # mismo Python y paquetes
         self.assertLess(len(self.contenido), 10 * 1024 * 1024)
 
     def test_revisar_sin_aplicar(self):
         d = self.subir(self.contenido)
-        self.assertEqual((d["nueva"], d["novedades"]), ("2099.01.01.1200", "Almacenes y copia externa"))
+        self.assertEqual((d["nueva"], d["nombre_nuevo"], d["novedades"]),
+                         ("2099.01.01.1200", "Alfa 2.0", "Almacenes y copia externa"))
         self.assertIn("copia de desarrollo", d["motivo"])                   # aquí no hay instalación
         self.assertIn("copia de desarrollo", self.subir(self.contenido, confirmar=True, estado=400)["detail"])
         self.subir(self.contenido, cliente=self.op, estado=403)
@@ -125,13 +128,23 @@ class TestPaquete(PruebaBase):
         self.assertTrue((raiz / "app.nueva" / "static" / "index.html").exists())
         lanzar.assert_called_once()
         self.assertEqual(lanzar.call_args.args[3], "2099.01.01.1200")
+        self.assertEqual(lanzar.call_args.args[5], "Alfa 2.0")
+        self.assertEqual((raiz / "app.nueva" / "nombre_version.txt").read_text(encoding="utf-8"), "Alfa 2.0")
         apagar.assert_called_once()
         self.assertTrue(any("antes-de-la-version-2099.01.01.1200" in c.name for c in respaldo.copias()))
-        self.assertIn("Actualizó la app", self.admin.get("/registro").json()["registro"][0]["descripcion"])
+        self.assertIn("a la Alfa 2.0 (2099.01.01.1200)", self.admin.get("/registro").json()["registro"][0]["descripcion"])
 
     def test_version_publica(self):
         from fastapi.testclient import TestClient
         self.assertIn("version", TestClient(main.app).get("/version").json())
+        with mock.patch.object(actualizacion, "nombre_actual", return_value="Alfa 2.0"):
+            self.assertEqual(TestClient(main.app).get("/version").json()["nombre"], "Alfa 2.0")
+            self.assertEqual(self.admin.get("/actualizacion").json()["nombre"], "Alfa 2.0")
+
+    def test_nombre_del_archivo(self):
+        ruta = construir_actualizacion.construir("x", None, clave=SECRETO, version="2099.02.02.0000", nombre="Alfa 2.0")
+        self.addCleanup(ruta.unlink)
+        self.assertEqual(ruta.name, "ActualizacionInventarioGVA-Alfa-2-0-2099.02.02.0000.gva")
 
 
 class TestActualizador(unittest.TestCase):
@@ -145,7 +158,7 @@ class TestActualizador(unittest.TestCase):
         for carpeta, version in (("app", "1"), ("app.nueva", "2")):
             (self.raiz / carpeta).mkdir()
             (self.raiz / carpeta / "version.txt").write_text(version)
-        self.act = Actualizador(self.raiz, self.datos, 8000, "2", "1", ["--servidor"])
+        self.act = Actualizador(self.raiz, self.datos, 8000, "2", "1", ["--servidor"], "Beta 2.0", "Alfa 1.0")
         self.act.esperar_que_termine = lambda pid: None
         self.act.apagar_actual = lambda: None
         self.abiertas = []
@@ -161,6 +174,7 @@ class TestActualizador(unittest.TestCase):
         self.assertEqual((self.raiz / "app.anterior" / "version.txt").read_text(), "1")
         self.assertFalse((self.raiz / "app.nueva").exists())
         self.assertEqual(self.estado()["resultado"], "ok")
+        self.assertEqual((self.estado()["nombre"], self.estado()["nombre_anterior"]), ("Beta 2.0", "Alfa 1.0"))
         self.assertEqual(self.abiertas, ["2"])
 
     def test_vuelve_a_la_anterior_si_no_arranca(self):

@@ -42,6 +42,16 @@ def version_actual() -> str:
     return archivo.read_text(encoding="utf-8").strip() if archivo.exists() else "copia de desarrollo"
 
 
+def nombre_actual() -> str:
+    """Nombre que ve el cliente (por ejemplo «Alfa 2.0»); vacío si la versión no tiene nombre."""
+    archivo = AQUI / "nombre_version.txt"
+    return archivo.read_text(encoding="utf-8").strip() if archivo.exists() else ""
+
+
+def texto_version(version: str, nombre: str = "") -> str:
+    return f"{nombre} ({version})" if nombre else version
+
+
 def raiz_instalada() -> Path | None:
     """Carpeta de la instalación (la que tiene python/ y app/). None en una copia de desarrollo."""
     raiz = AQUI.parent
@@ -138,13 +148,15 @@ def leer_estado(datos: Path) -> dict | None:
         return None
 
 
-def lanzar_actualizador(raiz: Path, datos: Path, puerto: int, version: str, anterior: str) -> None:
+def lanzar_actualizador(raiz: Path, datos: Path, puerto: int, version: str, anterior: str,
+                        nombre: str = "", nombre_anterior: str = "") -> None:
     """Corre fuera de este proceso: espera a que el inventario se apague, cambia las carpetas y lo vuelve a abrir."""
     script = datos / "actualizador.py"
     shutil.copyfile(raiz / "app.nueva" / "actualizador.py", script)
     argumentos = [str(raiz / "python" / "pythonw.exe"), "-E", "-s", str(script),
                   "--raiz", str(raiz), "--datos", str(datos), "--puerto", str(puerto),
                   "--pid", str(os.getpid()), "--version", version, "--anterior", anterior,
+                  "--nombre", nombre, "--nombre-anterior", nombre_anterior,
                   "--arranque", json.dumps(sys.argv[1:])]
     base = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
@@ -155,4 +167,5 @@ def lanzar_actualizador(raiz: Path, datos: Path, puerto: int, version: str, ante
         subprocess.Popen(argumentos, cwd=str(raiz), creationflags=base, close_fds=True)
     ruta_estado(datos).write_text(json.dumps({
         "resultado": "en curso", "version": version, "anterior": anterior,
+        "nombre": nombre, "nombre_anterior": nombre_anterior,
         "fecha": datetime.now().strftime("%d/%m/%Y %H:%M")}, ensure_ascii=False), encoding="utf-8")

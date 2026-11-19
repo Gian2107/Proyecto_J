@@ -827,7 +827,7 @@ def pagina_manual():
 @app.get("/version")
 def ver_version():
     """Público: con esto la pantalla (y el actualizador) saben qué versión está funcionando."""
-    return {"version": version_app()}
+    return {"version": version_app(), "nombre": actualizacion.nombre_actual()}
 
 
 # ---------- Actualizaciones (solo administrador) ----------
@@ -851,7 +851,8 @@ def apagar_pronto() -> None:
 
 @app.get("/actualizacion")
 def estado_actualizacion(_: Usuario = Depends(solo_admin)):
-    return {"version": version_app(), "instalada": actualizacion.raiz_instalada() is not None,
+    return {"version": version_app(), "nombre": actualizacion.nombre_actual(),
+            "instalada": actualizacion.raiz_instalada() is not None,
             "ultima": actualizacion.leer_estado(RUTA_BD.parent)}
 
 
@@ -876,7 +877,8 @@ async def aplicar_actualizacion(datos: PaqueteActualizacion, db: Session = Depen
     motivo = actualizacion.revisar(manifiesto)
     if not motivo and not raiz:
         motivo = "Solo se puede actualizar la versión instalada (esta es una copia de desarrollo)"
-    resumen = {"actual": version_app(), "nueva": manifiesto["version"], "fecha": manifiesto.get("fecha"),
+    resumen = {"actual": version_app(), "nombre_actual": actualizacion.nombre_actual(),
+               "nueva": manifiesto["version"], "nombre_nuevo": manifiesto.get("nombre", ""), "fecha": manifiesto.get("fecha"),
                "novedades": manifiesto.get("novedades", ""), "motivo": motivo}
     if not datos.confirmar:
         return resumen
@@ -888,10 +890,13 @@ async def aplicar_actualizacion(datos: PaqueteActualizacion, db: Session = Depen
         raise HTTPException(500, f"No se pudo hacer la copia de seguridad previa: {e}. No se actualizó nada.")
     try:
         await asyncio.to_thread(actualizacion.preparar, paquete, manifiesto, raiz)
-        actualizacion.lanzar_actualizador(raiz, RUTA_BD.parent, puerto_actual(), manifiesto["version"], version_app())
+        actualizacion.lanzar_actualizador(raiz, RUTA_BD.parent, puerto_actual(), manifiesto["version"], version_app(),
+                                          manifiesto.get("nombre", ""), actualizacion.nombre_actual())
     except Exception as e:
         raise HTTPException(500, f"No se pudo preparar la actualización: {e}. No se actualizó nada.")
-    registrar(db, admin, "actualizacion", f"Actualizó la app de la versión {version_app()} a la {manifiesto['version']}")
+    antes = actualizacion.texto_version(version_app(), actualizacion.nombre_actual())
+    despues = actualizacion.texto_version(manifiesto["version"], manifiesto.get("nombre", ""))
+    registrar(db, admin, "actualizacion", f"Actualizó la app de la versión {antes} a la {despues}")
     db.commit()
     print(f"Actualizando a la versión {manifiesto['version']}: el inventario se reinicia")
     apagar_pronto()
@@ -1319,7 +1324,7 @@ def datos_reporte_estado(db: Session, dias: int) -> dict:
         ("Empresa", marca["nombre"] + (f" · RUC {lic['ruc']}" if lic.get("ruc") else ""), False),
         ("Licencia", texto_lic, lic_alerta),
         ("Código de la PC", lic["equipo"], False),
-        ("Versión de la app", version_app(), False),
+        ("Versión de la app", actualizacion.texto_version(version_app(), actualizacion.nombre_actual()), False),
         ("Funcionando desde", f"{INICIO:%d/%m/%Y %H:%M} ({horas_funcionando / 24:.1f} días)" if horas_funcionando >= 24
          else f"{INICIO:%d/%m/%Y %H:%M}", False),
     ]

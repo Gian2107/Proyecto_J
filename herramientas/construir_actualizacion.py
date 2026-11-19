@@ -1,6 +1,6 @@
 """Arma un paquete de actualización para enviar a los clientes (SOLO el proveedor: necesita la clave privada).
 
-    .\\venv\\Scripts\\python.exe herramientas\\construir_actualizacion.py --novedades "Qué trae esta versión"
+    .\\venv\\Scripts\\python.exe herramientas\\construir_actualizacion.py --nombre "Alfa 2.0" --novedades "Qué trae esta versión"
 
 Deja en dist/ un archivo ActualizacionInventarioGVA-<versión>.gva (unos pocos MB). El cliente lo sube en
 Ajustes > Licencia y ayuda > Actualizar. Va firmado con la misma clave de las licencias: la app rechaza
@@ -31,12 +31,13 @@ import licencia  # noqa: E402
 
 
 def construir(novedades: str, salida: Path | None = None, clave: bytes | None = None,
-              version: str | None = None) -> Path:
+              version: str | None = None, nombre: str = "") -> Path:
     version = version or ci.VERSION
     clave = clave or secreto()
     trabajo = Path(tempfile.mkdtemp(prefix="gva-actualizacion"))
     try:
-        ci.armar_app(trabajo / "app", version)
+        nombre = nombre.strip()[:40]
+        ci.armar_app(trabajo / "app", version, nombre)
         archivos = {}
         for ruta in sorted((trabajo / "app").rglob("*")):
             if ruta.is_file():
@@ -44,6 +45,7 @@ def construir(novedades: str, salida: Path | None = None, clave: bytes | None = 
         manifiesto = {
             "producto": actualizacion.PRODUCTO,
             "version": version,
+            "nombre": nombre,
             "fecha": datetime.now().strftime("%d/%m/%Y %H:%M"),
             "novedades": novedades.strip(),
             "python": f"{sys.version_info.major}.{sys.version_info.minor}",
@@ -51,13 +53,14 @@ def construir(novedades: str, salida: Path | None = None, clave: bytes | None = 
             "archivos": archivos,
         }
         firma = licencia.firmar(clave, actualizacion.manifiesto_bytes(manifiesto))
-        salida = salida or (ci.DIST / f"ActualizacionInventarioGVA-{version}.gva")
+        parte = "".join(c if c.isalnum() else "-" for c in nombre).strip("-")
+        salida = salida or (ci.DIST / f"ActualizacionInventarioGVA-{parte + '-' if parte else ''}{version}.gva")
         salida.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.writestr("manifiesto.json", actualizacion.manifiesto_bytes(manifiesto))
             z.writestr("firma.txt", firma.hex())
-            for nombre in archivos:
-                z.write(trabajo / nombre, nombre)
+            for archivo in archivos:
+                z.write(trabajo / archivo, archivo)
         return salida
     finally:
         shutil.rmtree(trabajo, ignore_errors=True)
@@ -65,10 +68,14 @@ def construir(novedades: str, salida: Path | None = None, clave: bytes | None = 
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description="Arma un paquete de actualización firmado")
+    a.add_argument("--nombre", help='Nombre de la versión que ve el cliente, por ejemplo "Alfa 2.0" (opcional)')
     a.add_argument("--novedades", help="Qué trae esta versión (lo ve el cliente antes de actualizar)")
     args = a.parse_args()
     if platform.system() != "Windows":
         sys.exit("Arma la actualización en Windows (los clientes usan Windows).")
+    nombre = args.nombre
+    if nombre is None:
+        nombre = input("Nombre de la versión (por ejemplo Alfa 2.0; Enter para ninguno): ").strip()
     novedades = args.novedades
     if novedades is None:
         print("¿Qué trae esta versión? (lo verá el cliente antes de actualizar). Termina con una línea vacía:")
@@ -76,6 +83,6 @@ if __name__ == "__main__":
         while (linea := input()).strip():
             lineas.append(linea)
         novedades = "\n".join(lineas)
-    ruta = construir(novedades)
+    ruta = construir(novedades, nombre=nombre)
     print(f"Listo: {ruta}  ({ruta.stat().st_size / 1_048_576:.1f} MB)")
     print("Envíalo al cliente: lo sube en Ajustes > Licencia y ayuda > Actualizar.")

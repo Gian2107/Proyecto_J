@@ -41,13 +41,15 @@ def copiar_arbol(origen: Path, destino: Path, excluir: set[str]):
     shutil.copytree(origen, destino, ignore=ignorar)
 
 
-def armar_app(destino: Path, version: str):
-    """Carpeta app/: el código, las pantallas y version.txt, con los .pyc ya preparados."""
+def armar_app(destino: Path, version: str, nombre: str = ""):
+    """Carpeta app/: el código, las pantallas, version.txt y (si tiene) el nombre de la versión, con los .pyc ya preparados."""
     destino.mkdir(parents=True)
-    for nombre in ARCHIVOS_APP:
-        shutil.copy2(RAIZ / nombre, destino / nombre)
+    for archivo in ARCHIVOS_APP:
+        shutil.copy2(RAIZ / archivo, destino / archivo)
     copiar_arbol(RAIZ / "static", destino / "static", {"__pycache__"})
     (destino / "version.txt").write_text(version, encoding="utf-8")
+    if nombre.strip():
+        (destino / "nombre_version.txt").write_text(nombre.strip()[:40], encoding="utf-8")
     # Python preparado de antemano (.pyc): sin esto, la primera apertura en el cliente tarda casi un minuto.
     # CHECKED_HASH: válidos aunque cambien las fechas de los archivos al instalar
     import compileall
@@ -307,7 +309,7 @@ def reemplazar(texto: str) -> str:
     return texto.replace("__NOMBRE__", NOMBRE).replace("__VERSION__", VERSION).replace("__EDITOR__", EDITOR)
 
 
-def construir():
+def construir(nombre: str = ""):
     import licencia
     if not licencia.CLAVE_PUBLICA:
         sys.exit("licencia.py no tiene clave pública. Primero: python herramientas/generar_licencia.py --crear-claves")
@@ -320,7 +322,7 @@ def construir():
         shutil.rmtree(ruta, ignore_errors=True) if ruta.is_dir() else ruta.unlink(missing_ok=True)
     trabajo = Path(tempfile.mkdtemp(prefix="gva-armado"))
     armado = trabajo / "armado"
-    print(f"Armando {NOMBRE} {VERSION}…")
+    print(f"Armando {NOMBRE} {VERSION}{f' ({nombre})' if nombre else ''}…")
 
     # 1) Python propio: el de la instalación base + los paquetes del entorno virtual
     base = Path(sys.base_prefix)
@@ -328,7 +330,7 @@ def construir():
     copiar_arbol(RAIZ / "venv" / "Lib" / "site-packages", armado / "python" / "Lib" / "site-packages", SIN_PAQUETES)
 
     # 2) La app, sin datos ni pruebas
-    armar_app(armado / "app", VERSION)
+    armar_app(armado / "app", VERSION, nombre)
     import compileall
     import py_compile
     compileall.compile_dir(armado / "python" / "Lib", quiet=1, workers=0,
@@ -429,4 +431,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(RAIZ))
     import os
     os.environ.setdefault("INVENTARIO_DB", str(DIST / "sin-uso.db"))   # licencia.py la necesita al importarse
-    construir()
+    import argparse
+    a = argparse.ArgumentParser(description="Arma el instalador completo")
+    a.add_argument("--nombre", default="", help='Nombre de la versión que ve el cliente, por ejemplo "Alfa 2.0"')
+    construir(a.parse_args().nombre)
