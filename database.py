@@ -64,3 +64,69 @@ def actualizar_esquema():
     with engine.begin() as con:
         for tabla, col, tipo in faltan:
             con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
+
+
+# ---------- Stock ya calculado ----------
+# Sumar todos los movimientos en cada pantalla se vuelve lento con cientos de miles de movimientos.
+# La tabla stock_actual guarda la suma por producto y almacén (y la fecha del último movimiento).
+# La mantiene SQLite con triggers, así que vale para cualquier forma de escribir movimientos
+# (entradas, salidas, anulaciones, traslados, conteos, importaciones, restauraciones…).
+# Lo que no tiene almacén se guarda con almacen_id = 0.
+_ALMACEN = "COALESCE({0}.almacen_id, 0)"
+_ULTIMO = ("(SELECT MAX(fecha) FROM movimientos m WHERE m.producto_id = {0}.producto_id "
+           "AND COALESCE(m.almacen_id, 0) = COALESCE({0}.almacen_id, 0) AND m.anulado = 0)")
+_SUMAR = (f"INSERT INTO stock_actual (producto_id, almacen_id, stock, ultimo) "
+          f"VALUES (NEW.producto_id, {_ALMACEN.format('NEW')}, NEW.cantidad, NEW.fecha) "
+          f"ON CONFLICT (producto_id, almacen_id) DO UPDATE SET stock = stock + excluded.stock, "
+          f"ultimo = MAX(COALESCE(ultimo, excluded.ultimo), excluded.ultimo);")
+_RESTAR = (f"UPDATE stock_actual SET stock = stock - OLD.cantidad, ultimo = {_ULTIMO.format('OLD')} "
+           f"WHERE producto_id = OLD.producto_id AND almacen_id = {_ALMACEN.format('OLD')};")
+TRIGGERS_STOCK = {
+    "stock_al_insertar": f"""CREATE TRIGGER stock_al_insertar AFTER INSERT ON movimientos
+        WHEN NEW.anulado = 0 BEGIN {_SUMAR} END""",
+    # Anular, cambiar de almacén o corregir: se resta lo de antes y se suma lo nuevo
+    "stock_al_cambiar": f"""CREATE TRIGGER stock_al_cambiar
+        AFTER UPDATE OF producto_id, cantidad, anulado, almacen_id, fecha ON movimientos BEGIN
+        UPDATE stock_actual SET stock = stock - OLD.cantidad
+          WHERE OLD.anulado = 0 AND producto_id = OLD.producto_id AND almacen_id = {_ALMACEN.format('OLD')};
+        INSERT INTO stock_actual (producto_id, almacen_id, stock, ultimo)
+          SELECT NEW.producto_id, {_ALMACEN.format('NEW')}, NEW.cantidad, NEW.fecha WHERE NEW.anulado = 0
+          ON CONFLICT (producto_id, almacen_id) DO UPDATE SET stock = stock + excluded.stock;
+        UPDATE stock_actual SET ultimo = {_ULTIMO.format('OLD')}
+          WHERE producto_id = OLD.producto_id AND almacen_id = {_ALMACEN.format('OLD')};
+        UPDATE stock_actual SET ultimo = {_ULTIMO.format('NEW')}
+          WHERE producto_id = NEW.producto_id AND almacen_id = {_ALMACEN.format('NEW')};
+    END""",
+    "stock_al_borrar": f"""CREATE TRIGGER stock_al_borrar AFTER DELETE ON movimientos
+        WHEN OLD.anulado = 0 BEGIN {_RESTAR} END""",
+}
+# Por producto: la ficha, los lotes y los recálculos. Por fecha: el historial y el resumen; lleva además
+# las columnas que usan esos totales para que SQLite no tenga que leer la tabla (con un millón de
+# movimientos, el resumen pasa de ~1 s a ~0,1 s). No ejecutar ANALYZE: con sus estadísticas SQLite
+# prefiere recorrer por producto y el resumen tarda 12 s en vez de milisegundos.
+INDICES = {
+    # Con cantidad y fecha, recalcular stock_actual al arrancar lee solo el índice (1 s en vez de 14 s con un millón)
+    "ix_movimientos_por_producto": "CREATE INDEX IF NOT EXISTS ix_movimientos_por_producto ON movimientos "
+                                   "(producto_id, anulado, almacen_id, cantidad, fecha)",
+    "ix_movimientos_por_fecha": "CREATE INDEX IF NOT EXISTS ix_movimientos_por_fecha ON movimientos "
+                                "(fecha, anulado, motivo, producto_id, cantidad, costo_unitario, precio_unitario)",
+}
+INDICES_VIEJOS = ["ix_movimientos_fecha", "ix_movimientos_producto"]
+
+
+def preparar_stock() -> None:
+    """Índices, triggers y stock recalculado desde cero (se hace en cada arranque y al restaurar:
+    así cualquier copia vieja o diferencia queda corregida)."""
+    with engine.begin() as con:
+        for nombre in INDICES_VIEJOS:
+            con.exec_driver_sql(f"DROP INDEX IF EXISTS {nombre}")
+        for sql in INDICES.values():
+            con.exec_driver_sql(sql)
+        for nombre, sql in TRIGGERS_STOCK.items():
+            con.exec_driver_sql(f"DROP TRIGGER IF EXISTS {nombre}")
+            con.exec_driver_sql(sql)
+        con.exec_driver_sql("DELETE FROM stock_actual")
+        con.exec_driver_sql(
+            "INSERT INTO stock_actual (producto_id, almacen_id, stock, ultimo) "
+            "SELECT producto_id, COALESCE(almacen_id, 0), SUM(cantidad), MAX(fecha) FROM movimientos "
+            "WHERE anulado = 0 GROUP BY producto_id, almacen_id")

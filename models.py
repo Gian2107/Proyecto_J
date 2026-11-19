@@ -58,6 +58,16 @@ class Producto(Base):
     vida_util_dias: Mapped[int] = mapped_column(default=0)  # para proponer el vencimiento (0 = no se sabe)
 
 
+class StockActual(Base):
+    """Stock ya calculado por producto y almacén (0 = sin almacén). Lo mantienen los triggers de
+    database.preparar_stock: la app solo lo lee."""
+    __tablename__ = "stock_actual"
+    producto_id: Mapped[int] = mapped_column(primary_key=True)
+    almacen_id: Mapped[int] = mapped_column(primary_key=True)
+    stock: Mapped[float] = mapped_column(default=0)
+    ultimo: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class Almacen(Base):
     """Un almacén o ubicación (materia prima, producto terminado, tienda…). Cada movimiento ocurre en uno."""
     __tablename__ = "almacenes"

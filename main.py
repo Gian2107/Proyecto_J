@@ -23,9 +23,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.orm import Session
 
-from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, RUTA_BD
+from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote, Registro, Almacen)
+                    Presentacion, Lote, Registro, Almacen, StockActual)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -44,6 +44,7 @@ if columnas_faltantes():
     # Antes de modificar la base se guarda una copia, por si algo sale mal
     print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo("antes-de-actualizar"))
     actualizar_esquema()
+preparar_stock()
 
 
 INICIO = datetime.now()   # desde cuándo está funcionando (va en el reporte de estado)
@@ -532,21 +533,20 @@ def almacenes_activos(db: Session) -> list[Almacen]:
 
 
 def calcular_stock(db: Session, producto_id: int, almacen_id: int | None = None) -> float:
-    """Stock del producto: en total, o en un almacén."""
-    consulta = (select(func.coalesce(func.sum(Movimiento.cantidad), 0))
-                .where(Movimiento.producto_id == producto_id, VIGENTE))
+    """Stock del producto: en total, o en un almacén (de la tabla stock_actual, sin sumar movimientos)."""
+    db.flush()   # lo pendiente de esta sesión pasa a la base y los triggers lo suman
+    consulta = select(func.coalesce(func.sum(StockActual.stock), 0)).where(StockActual.producto_id == producto_id)
     if almacen_id is not None:
-        consulta = consulta.where(Movimiento.almacen_id == almacen_id)
-    return db.scalar(consulta)
+        consulta = consulta.where(StockActual.almacen_id == almacen_id)
+    return round(db.scalar(consulta), 9)
 
 
 def stock_por_almacen(db: Session) -> dict[int, dict[int, float]]:
     """{producto_id: {almacen_id: stock}} de todos los productos, en una sola consulta."""
     resultado: dict[int, dict[int, float]] = {}
-    for pid, aid, s in db.execute(select(Movimiento.producto_id, Movimiento.almacen_id, func.sum(Movimiento.cantidad))
-                                  .where(VIGENTE).group_by(Movimiento.producto_id, Movimiento.almacen_id)):
-        if aid is not None:
-            resultado.setdefault(pid, {})[aid] = round(s or 0, 6)
+    for pid, aid, s in db.execute(select(StockActual.producto_id, StockActual.almacen_id, StockActual.stock)
+                                  .where(StockActual.almacen_id != 0)):
+        resultado.setdefault(pid, {})[aid] = round(s or 0, 6)
     return resultado
 
 
@@ -554,12 +554,11 @@ def consulta_stock():
     """Productos con su stock, último movimiento y estado (agotado / bajo / ok)."""
     totales = (
         select(
-            Movimiento.producto_id,
-            func.sum(Movimiento.cantidad).label("stock"),
-            func.max(Movimiento.fecha).label("ultimo"),
+            StockActual.producto_id,
+            func.round(func.sum(StockActual.stock), 9).label("stock"),
+            func.max(StockActual.ultimo).label("ultimo"),
         )
-        .where(VIGENTE)
-        .group_by(Movimiento.producto_id)
+        .group_by(StockActual.producto_id)
         .subquery()
     )
     stock = func.coalesce(totales.c.stock, 0)
@@ -1671,6 +1670,7 @@ async def restaurar_respaldo(datos: Restauracion, request: Request, db: Session 
     Base.metadata.create_all(engine)
     if columnas_faltantes():
         actualizar_esquema()
+    preparar_stock()
     asignar_almacen_principal()
     alertas_pendientes.clear()
 
