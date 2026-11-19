@@ -219,6 +219,16 @@
                 <button class="btn btn-sec" id="btn-restaurar">Restaurar</button>
               </div>
             </div>
+            <div class="aj-fila" id="externa-caja">
+              <div class="aj-info"><h3>Copia fuera del equipo</h3>
+                <p class="sub" id="externa-texto">Revisando…</p>
+                <p class="sub respaldo-carpeta" id="externa-carpeta"></p></div>
+              <button class="btn btn-sec" id="btn-externa">Configurar</button>
+            </div>
+            <div class="aj-fila error" id="disco-caja" hidden>
+              <div class="aj-info"><h3>Poco espacio en el disco</h3>
+                <p class="sub" id="disco-texto"></p></div>
+            </div>
             <div class="aj-fila">
               <div class="aj-info"><h3>Registro de cambios</h3>
                 <p class="sub">Quién creó, editó, anuló o configuró cada cosa, con fecha y hora.</p></div>
@@ -245,6 +255,27 @@
       </div>
     </div>
   </main>
+
+  <dialog id="dlg-externa" class="hoja">
+    <form id="form-externa">
+      <h2>Copia fuera del equipo</h2>
+      <p class="hoja-sub">Cada copia de seguridad se duplica en otro lugar. Así, si este disco se malogra, lo roban o entra un virus,
+        la información sigue a salvo.</p>
+      <label class="campo"><span>Carpeta</span>
+        <input id="ex-carpeta" maxlength="300" autocomplete="off" spellcheck="false" placeholder="E:\Copias inventario"></label>
+      <p class="nota">
+        <b>Dónde conviene:</b> un disco externo o USB que quede conectado (por ejemplo <code>E:\Copias inventario</code>),
+        o una carpeta compartida de otra PC (<code>\\OTRA-PC\Copias</code>). Si es de otra PC, escribe la ruta con
+        <code>\\</code> (no una letra de red como Z:) y esa carpeta debe permitir que este equipo escriba en ella. Allí se guardan igual que aquí: una copia por día, las últimas 30.
+      </p>
+      <p class="error-form" id="ex-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" id="ex-quitar" hidden>Quitar</button>
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="ex-ok">Guardar y copiar</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="dlg-alm" class="hoja">
     <form id="form-alm">
@@ -605,7 +636,69 @@
       if (r.ultimo && r.horas > 30) texto.textContent += " La copia automática está atrasada.";
       document.getElementById("respaldo-carpeta").textContent = "Carpeta: " + r.carpeta;
       document.getElementById("respaldo-caja").classList.toggle("viejo", viejo);
+      dibujarExterna(r);
     }
+
+    let externaActual = "";
+    function dibujarExterna(r) {
+      const ex = r.externa, caja = document.getElementById("externa-caja");
+      const texto = document.getElementById("externa-texto");
+      externaActual = ex.carpeta;
+      document.getElementById("btn-externa").textContent = ex.carpeta ? "Cambiar" : "Configurar";
+      document.getElementById("externa-carpeta").textContent = ex.carpeta ? "Carpeta: " + ex.carpeta : "";
+      let estado = "";
+      if (!ex.carpeta) {
+        texto.textContent = "Sin configurar. Hoy las copias están solo en este equipo: si el disco se malogra, se pierden con él. " +
+          "Configura un disco externo, un USB u otra PC.";
+        estado = "viejo";
+      } else if (ex.error) {
+        texto.textContent = `No se pudo copiar${ex.error_desde ? ` (desde el ${ex.error_desde})` : ""}: ${ex.error} ` +
+          "Se vuelve a intentar cada hora.";
+        estado = "error";
+      } else {
+        texto.textContent = ex.ultimo_ok ? `Última copia: ${ex.ultimo_ok}. Cada copia nueva se duplica aquí.` : "Configurada; todavía sin copias.";
+        if (ex.mismo_disco) {
+          texto.textContent += " Ojo: está en el mismo disco que el inventario; si el disco se malogra, se pierden las dos. Mejor un USB u otro disco.";
+          estado = "viejo";
+        }
+      }
+      caja.classList.toggle("viejo", estado === "viejo");
+      caja.classList.toggle("error", estado === "error");
+      const disco = document.getElementById("disco-caja");
+      disco.hidden = !r.poco_espacio;
+      document.getElementById("disco-texto").textContent = r.poco_espacio
+        ? `Quedan ${r.espacio_libre_gb} GB libres en el disco del inventario. Si se llena, la información se puede dañar: libera espacio.` : "";
+    }
+
+    const dlgExterna = document.getElementById("dlg-externa");
+    document.getElementById("btn-externa").onclick = () => {
+      document.getElementById("ex-carpeta").value = externaActual;
+      document.getElementById("ex-error").textContent = "";
+      document.getElementById("ex-quitar").hidden = !externaActual;
+      dlgExterna.showModal();
+    };
+    async function guardarExterna(carpeta) {
+      const ok = document.getElementById("ex-ok");
+      ok.disabled = true;
+      ok.textContent = "Copiando…";
+      const r = await enviarJSON("/respaldos/externa", { carpeta }, "PUT");
+      ok.disabled = false;
+      ok.textContent = "Guardar y copiar";
+      if (!r.ok) { document.getElementById("ex-error").textContent = r.datos.detail; return; }
+      dlgExterna.close();
+      dibujarRespaldo(r.datos);
+      const ex = r.datos.externa;
+      if (!carpeta) aviso("Copia fuera del equipo desactivada", { tipo: "info" });
+      else if (ex.error) aviso("Guardado, pero la copia falló", { texto: ex.error, tipo: "error", ms: 8000 });
+      else aviso("Copia fuera del equipo lista", { texto: `Se copió a ${ex.carpeta}.`, tipo: "exito" });
+    }
+    document.getElementById("form-externa").addEventListener("submit", e => {
+      e.preventDefault();
+      guardarExterna(document.getElementById("ex-carpeta").value.trim());
+    });
+    document.getElementById("ex-quitar").onclick = () => {
+      if (confirm("¿Dejar de copiar fuera del equipo? Las copias que ya están allí no se borran.")) guardarExterna("");
+    };
 
     async function cargarRespaldo() {
       const r = await api("/respaldos");
@@ -621,7 +714,9 @@
       b.textContent = "Hacer copia ahora";
       if (!r.ok) { aviso("No se pudo hacer la copia", { texto: r.datos.detail, tipo: "error", ms: 8000 }); return; }
       dibujarRespaldo(r.datos);
-      aviso("Copia de seguridad guardada", { tipo: "exito" });
+      const ex = r.datos.externa;
+      if (ex.carpeta && ex.error) aviso("Copia guardada en este equipo, pero no afuera", { texto: ex.error, tipo: "alerta", ms: 8000 });
+      else aviso("Copia de seguridad guardada", { texto: ex.carpeta ? "También se copió fuera del equipo." : "", tipo: "exito" });
     };
 
     // ---------- Dirección para los celulares ----------
@@ -1030,13 +1125,14 @@
 
     // Punto en el menú cuando algo de esa sección necesita atención
     function marcarMenu() {
-      document.querySelector('[data-punto="seguridad"]').hidden = !document.getElementById("respaldo-caja").classList.contains("viejo");
+      document.querySelector('[data-punto="seguridad"]').hidden = document.getElementById("disco-caja").hidden &&
+        !["respaldo-caja", "externa-caja"].some(id => ["viejo", "error"].some(c => document.getElementById(id).classList.contains(c)));
       document.querySelector('[data-punto="avisos"]').hidden =
         !["correo-caja", "reporte-caja"].some(id => document.getElementById(id).classList.contains("error"));
     }
     const vigilar = new MutationObserver(marcarMenu);
-    ["respaldo-caja", "correo-caja", "reporte-caja"].forEach(id =>
-      vigilar.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class"] }));
+    ["respaldo-caja", "externa-caja", "disco-caja", "correo-caja", "reporte-caja"].forEach(id =>
+      vigilar.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class", "hidden"] }));
 
     montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarAlmacenesAj(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
   </script>

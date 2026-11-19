@@ -143,6 +143,14 @@ También se puede hacer una copia a mano:
 
 Para guardar las copias en otra carpeta (por ejemplo, un disco externo), define la variable de entorno `INVENTARIO_RESPALDOS` con la ruta deseada.
 
+### Copia fuera del equipo
+
+En **Ajustes › Seguridad › Copia fuera del equipo** se elige una carpeta en otro disco, un USB o una carpeta compartida de otra PC (`\\OTRA-PC\Copias`; en modo servidor no sirven las letras de red como `Z:`, porque la app corre con la cuenta del sistema). La configuración queda en `copia_externa.json`, junto a la base de datos.
+
+- Cada copia nueva (la diaria y las manuales) se duplica allí; se conservan las últimas 30.
+- Si falla (USB desconectado, sin permiso, sin espacio), se reintenta cada hora con la copia más reciente.
+- Si falla más de 24 horas, o quedan menos de 1 GB libres en el disco del inventario, se avisa por correo una vez por día y aparece en el reporte de estado.
+
 ### Recuperar una copia
 
 Desde la app: **Ajustes → Copias de seguridad → Restaurar una copia**. Se elige la copia (muestra cuántos productos y movimientos tiene y su último movimiento), se confirma con la contraseña del administrador y el inventario vuelve a ese momento. Antes de restaurar, la app guarda una copia del estado actual («Antes de restaurar»), así que se puede deshacer restaurando esa. Las copias dañadas no se pueden elegir.

@@ -56,6 +56,16 @@ async def respaldos_periodicos():
         except Exception as e:
             print(f"No se pudo hacer el respaldo: {e}")
         try:
+            ruta = await asyncio.to_thread(respaldo.externa_si_toca)
+            if ruta:
+                print(f"Copia externa guardada en {ruta}")
+        except Exception as e:
+            print(f"No se pudo hacer la copia externa: {e}")
+        try:
+            await asyncio.to_thread(avisar_problemas_copias)
+        except Exception as e:
+            print(f"No se pudo avisar de los problemas de las copias: {e}")
+        try:
             await asyncio.to_thread(enviar_reporte_si_toca)
         except Exception as e:
             print(f"No se pudo enviar el reporte de estado: {e}")
@@ -1261,15 +1271,20 @@ def datos_reporte_estado(db: Session, dias: int) -> dict:
     copias = respaldo.copias()
     ultima = respaldo.ultimo_respaldo()
     horas = (ahora - ultima).total_seconds() / 3600 if ultima else None
+    externa = respaldo.leer_externa()
+    libre = respaldo.espacio_libre()
     tam = RUTA_BD.stat().st_size / 1_048_576 if RUTA_BD.exists() else 0
     en_onedrive = "onedrive" in str(respaldo.carpeta_respaldos()).lower()
     seguridad = [
         ("Última copia de seguridad", f"{ultima:%d/%m/%Y %H:%M} (hace {horas:.0f} h)" if ultima else "ninguna",
          horas is None or horas > 30),
         ("Copias guardadas", len(copias), False),
-        ("Copias en OneDrive", si_no(en_onedrive), not en_onedrive),
+        ("Copias en OneDrive", si_no(en_onedrive), False),
+        ("Copia fuera del equipo", externa["carpeta"] or "no configurada", not externa["carpeta"]),
         ("Tamaño de la base de datos", f"{tam:.1f} MB", False),
-    ]
+        ("Espacio libre en el disco", f"{libre / 1024 ** 3:.1f} GB" if libre is not None else "desconocido",
+         libre is not None and libre < respaldo.POCO_ESPACIO),
+    ] + [("Problema", texto, True) for texto in respaldo.problemas()]
     config = correo.leer()
     avisos = [("Avisos de stock por correo", "activos" if config["activo"] else "desactivados", False)]
     if config["ultimo_error"]:
@@ -1433,12 +1448,68 @@ def descargar_acceso_pc(request: Request, _: Usuario = Depends(usuario_actual)):
 def estado_respaldos() -> dict:
     lista = respaldo.copias()
     ultimo = respaldo.ultimo_respaldo()
+    externa = respaldo.leer_externa()
+    libre = respaldo.espacio_libre()
+    fecha = lambda iso: datetime.fromisoformat(iso).strftime("%d/%m/%Y %H:%M") if iso else None
     return {
         "carpeta": str(respaldo.carpeta_respaldos()),
         "cantidad": len(lista),
         "ultimo": ultimo.strftime("%d/%m/%Y %H:%M") if ultimo else None,
         "horas": round((datetime.now() - ultimo).total_seconds() / 3600, 1) if ultimo else None,
+        "externa": {
+            "carpeta": externa["carpeta"],
+            "ultimo_ok": fecha(externa["ultimo_ok"]),
+            "error": externa["ultimo_error"],
+            "error_desde": fecha(externa["error_desde"]),
+            # En el mismo disco no protege si el disco se malogra
+            "mismo_disco": bool(externa["carpeta"]) and respaldo.mismo_disco(Path(externa["carpeta"]), RUTA_BD.parent),
+        },
+        "espacio_libre_gb": round(libre / 1024 ** 3, 1) if libre is not None else None,
+        "poco_espacio": libre is not None and libre < respaldo.POCO_ESPACIO,
+        "problemas": respaldo.problemas(),
     }
+
+
+def avisar_problemas_copias() -> None:
+    """Si la copia externa falla hace un día o queda poco disco, avisa por correo (una vez por día)."""
+    problemas = respaldo.problemas()
+    config = correo.leer()
+    if not problemas or not config["activo"]:
+        return
+    externa = respaldo.leer_externa()
+    hoy = date.today().isoformat()
+    if externa["aviso_enviado"] == hoy:
+        return
+    correo.enviar(*correo.correo_problemas_copias(problemas, config["enlace"]), config=config)
+    externa["aviso_enviado"] = hoy
+    respaldo.guardar_externa(externa)
+
+
+class CopiaExterna(BaseModel):
+    carpeta: str = Field(default="", max_length=300)
+
+
+@app.put("/respaldos/externa")
+async def configurar_copia_externa(datos: CopiaExterna, db: Session = Depends(get_db),
+                                   admin: Usuario = Depends(solo_admin)):
+    """Carpeta en otro disco, USB o PC donde se duplica cada copia. Vacía = desactivar."""
+    if not datos.carpeta.strip():
+        respaldo.guardar_externa({})
+        registrar(db, admin, "copias", "Quitó la copia fuera del equipo")
+        db.commit()
+        return estado_respaldos()
+    try:
+        carpeta = await asyncio.to_thread(respaldo.validar_carpeta, datos.carpeta)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    respaldo.guardar_externa({"carpeta": str(carpeta)})
+    registrar(db, admin, "copias", f"Configuró la copia fuera del equipo en {carpeta}")
+    db.commit()
+    try:
+        await asyncio.to_thread(respaldo.copiar_externa)   # la primera copia, ya mismo
+    except OSError:
+        pass   # el error queda anotado y se muestra en la pantalla
+    return estado_respaldos()
 
 
 @app.get("/respaldos")
@@ -1454,6 +1525,10 @@ async def respaldar_ahora(db: Session = Depends(get_db), admin: Usuario = Depend
         raise HTTPException(500, f"No se pudo hacer el respaldo: {e}")
     registrar(db, admin, "copias", f"Hizo una copia de seguridad ({ruta.name})")
     db.commit()
+    try:
+        await asyncio.to_thread(respaldo.copiar_externa, ruta)
+    except OSError:
+        pass   # queda anotado: la pantalla muestra el error de la copia externa
     return estado_respaldos()
 
 

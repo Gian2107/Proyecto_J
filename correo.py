@@ -237,6 +237,22 @@ def correo_alertas(alertas: list[dict], enlace: str = "") -> tuple[str, str, str
     return asunto, texto, _plantilla(titulo, intro, cuerpo, destino, "Ver stock bajo")
 
 
+def correo_problemas_copias(problemas: list[str], enlace: str = "") -> tuple[str, str, str]:
+    """Aviso de que las copias de seguridad corren riesgo (copia externa que falla, disco casi lleno)."""
+    asunto = f"Revisa las copias de seguridad del inventario · {obtener_marca()['nombre']}"
+    titulo = "Las copias de seguridad necesitan atención"
+    intro = "Encontramos algo que pone en riesgo la información del inventario:"
+    lista = "".join(f'<li style="margin:0 0 8px">{escape(p)}</li>' for p in problemas)
+    cuerpo = (f'<p style="margin:0 0 12px">{escape(intro)}</p><ul style="margin:0 0 12px;padding-left:20px">{lista}</ul>'
+              '<p style="margin:0;font-size:13px;color:#6B7280">Revísalo en <b>Ajustes &rsaquo; Seguridad</b>. '
+              'Este aviso se repite una vez por día mientras el problema siga.</p>')
+    destino = f"{enlace}/admin#seguridad" if enlace else ""
+    texto = (f"{titulo}\n\n{intro}\n" + "".join(f"- {p}\n" for p in problemas) +
+             (f"\nRevísalo aquí: {destino}\n" if destino else "\nRevísalo en Ajustes > Seguridad.\n") +
+             f"\nAviso automático del sistema de inventario de {obtener_marca()['nombre']}.")
+    return asunto, texto, _plantilla(titulo, intro, cuerpo, destino, "Abrir Ajustes")
+
+
 def correo_activacion(enlace: str = "", estado: dict | None = None) -> tuple[str, str, str]:
     """Confirmación de que los avisos quedaron activos, con el estado actual del inventario.
 
