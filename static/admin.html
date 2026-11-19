@@ -245,6 +245,11 @@
               <div class="aj-info"><h3>Licencia</h3><p class="sub" id="lic-texto"></p></div>
               <button class="btn btn-sec" id="btn-licencia">Cambiar</button>
             </div>
+            <div class="aj-fila" id="version-caja">
+              <div class="aj-info"><h3>Versión</h3>
+                <p class="sub" id="version-texto">Revisando…</p></div>
+              <button class="btn btn-sec" id="btn-actualizar">Actualizar</button>
+            </div>
             <div class="aj-fila">
               <div class="aj-info"><h3>Manual de uso</h3>
                 <p class="sub">Cómo usar cada parte de la app. Se puede imprimir o guardar en PDF para el equipo.</p></div>
@@ -273,6 +278,21 @@
         <button type="button" class="btn btn-sec" id="ex-quitar" hidden>Quitar</button>
         <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
         <button type="submit" class="btn" id="ex-ok">Guardar y copiar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-actualizar" class="hoja">
+    <form id="form-actualizar">
+      <h2>Actualizar la app</h2>
+      <p class="hoja-sub" id="act-sub">Elige el archivo de actualización (.gva) que te envió tu proveedor.</p>
+      <label class="campo" id="act-archivo-caja"><span>Archivo de actualización</span>
+        <input id="act-archivo" type="file" accept=".gva"></label>
+      <div id="act-resumen" hidden></div>
+      <p class="error-form" id="act-error"></p>
+      <div class="hoja-acciones" id="act-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="act-ok" disabled>Actualizar ahora</button>
       </div>
     </form>
   </dialog>
@@ -746,6 +766,113 @@
           (lic.atada_a_pc ? ` Solo para esta PC (${lic.equipo}).` : "")
         : lic.mensaje;
     }
+    // ---------- Versión y actualizaciones ----------
+    async function cargarVersion() {
+      const r = await api("/actualizacion");
+      if (!r.ok) return;
+      const d = await r.json();
+      const u = d.ultima;
+      let texto = d.instalada ? `Versión ${d.version}.` : "";
+      if (u?.resultado === "ok" && u.version === d.version) texto += ` Actualizada el ${u.fecha} (antes: ${u.anterior}).`;
+      if (u?.resultado === "error") texto += ` La última actualización (a la ${u.version}, el ${u.fecha}) no se pudo hacer: ${u.detalle}`;
+      if (!d.instalada) texto += "Copia de desarrollo: las actualizaciones se aplican en la versión instalada.";
+      document.getElementById("version-texto").textContent = texto;
+      document.getElementById("version-caja").classList.toggle("error", u?.resultado === "error" && u.version !== d.version);
+    }
+
+    const dlgAct = document.getElementById("dlg-actualizar");
+    let paqueteAct = null;
+    const act = id => document.getElementById("act-" + id);
+
+    document.getElementById("btn-actualizar").onclick = () => {
+      paqueteAct = null;
+      act("archivo").value = "";
+      act("resumen").hidden = true;
+      act("error").textContent = "";
+      act("ok").disabled = true;
+      act("ok").textContent = "Actualizar ahora";
+      act("archivo-caja").hidden = false;
+      act("acciones").hidden = false;
+      act("sub").textContent = "Elige el archivo de actualización (.gva) que te envió tu proveedor.";
+      dlgAct.showModal();
+    };
+
+    act("archivo").addEventListener("change", async () => {
+      const archivo = act("archivo").files[0];
+      act("error").textContent = "";
+      act("resumen").hidden = true;
+      act("ok").disabled = true;
+      if (!archivo) return;
+      act("sub").textContent = "Revisando el archivo…";
+      const base64 = await new Promise((ok, mal) => {
+        const lector = new FileReader();
+        lector.onload = () => ok(lector.result);
+        lector.onerror = mal;
+        lector.readAsDataURL(archivo);
+      });
+      paqueteAct = { nombre: archivo.name, archivo: base64 };
+      const r = await enviar("/actualizacion", paqueteAct);
+      act("sub").textContent = "Elige el archivo de actualización (.gva) que te envió tu proveedor.";
+      if (!r.ok) { act("error").textContent = r.datos.detail; return; }
+      const d = r.datos;
+      act("resumen").hidden = false;
+      act("resumen").innerHTML = `
+        <div class="ficha-datos" style="margin:4px 0 12px">
+          <div><span class="etq">Ahora</span><span class="cifra" style="font-size:20px">${esc(d.actual)}</span></div>
+          <div><span class="etq">Nueva</span><span class="cifra" style="font-size:20px">${esc(d.nueva)}</span></div>
+        </div>
+        ${d.novedades ? `<p class="nota" style="white-space:pre-line"><b>Qué trae:</b>\n${esc(d.novedades)}</p>` : ""}
+        ${d.motivo ? "" : `<div class="advertencia">El inventario se reinicia: durante uno o dos minutos nadie podrá usarlo.
+          Antes se guarda una copia de seguridad y, si la versión nueva no arranca, la app vuelve sola a la anterior.</div>`}`;
+      if (d.motivo) { act("error").textContent = d.motivo; return; }
+      act("ok").disabled = false;
+    });
+
+    document.getElementById("form-actualizar").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!paqueteAct) return;
+      act("ok").disabled = true;
+      act("ok").textContent = "Actualizando…";
+      const r = await enviar("/actualizacion", { ...paqueteAct, confirmar: true });
+      if (!r.ok) {
+        act("error").textContent = r.datos.detail;
+        act("ok").textContent = "Actualizar ahora";
+        act("ok").disabled = false;
+        return;
+      }
+      const nueva = r.datos.nueva;
+      act("archivo-caja").hidden = true;
+      act("acciones").hidden = true;
+      act("resumen").hidden = true;
+      act("sub").textContent = `Instalando la versión ${nueva}. El inventario se está reiniciando; no cierres esta ventana…`;
+      // Se espera a que vuelva con la versión nueva (o, si falló, con la anterior)
+      const inicio = Date.now();
+      await new Promise(ok => setTimeout(ok, 4000));
+      while (Date.now() - inicio < 5 * 60 * 1000) {
+        try {
+          const v = await (await fetch("/version", { cache: "no-store" })).json();
+          if (v.version === nueva) {
+            act("sub").textContent = `Listo: ya está la versión ${nueva}. Recargando…`;
+            setTimeout(() => location.reload(), 1500);
+            return;
+          }
+          const estado = await fetch("/actualizacion", { cache: "no-store" }).then(x => x.ok ? x.json() : null).catch(() => null);
+          if (estado?.ultima?.resultado === "error" && estado.ultima.version === nueva) {
+            act("sub").textContent = "";
+            act("error").textContent = estado.ultima.detalle;
+            act("acciones").hidden = false;
+            act("ok").hidden = true;
+            cargarVersion();
+            return;
+          }
+        } catch (_) { /* reiniciándose */ }
+        await new Promise(ok => setTimeout(ok, 2000));
+      }
+      act("sub").textContent = "";
+      act("error").textContent = "El inventario tarda más de lo normal en volver. Espera unos minutos y recarga la página; si no responde, llama a tu proveedor.";
+      act("acciones").hidden = false;
+    });
+
     document.getElementById("btn-licencia").onclick = () => {
       document.getElementById("lic-clave").value = "";
       document.getElementById("lic-error").textContent = "";
@@ -1134,7 +1261,7 @@
     ["respaldo-caja", "externa-caja", "disco-caja", "correo-caja", "reporte-caja"].forEach(id =>
       vigilar.observe(document.getElementById(id), { attributes: true, attributeFilter: ["class", "hidden"] }));
 
-    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarAlmacenesAj(); cargarRed(); cargarLicencia(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
+    montarMarco("usuarios").then(datos => { yo = datos; cargar(); cargarEmpresa(); cargarAlmacenesAj(); cargarRed(); cargarLicencia(); cargarVersion(); cargarRespaldo(); cargarCorreo(); cargarReporte(); });
   </script>
 </body>
 </html>

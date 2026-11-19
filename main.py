@@ -2,8 +2,10 @@ import asyncio
 import base64
 import binascii
 import math
+import os
 import re
 import socket
+import sys
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
@@ -29,6 +31,7 @@ import respaldo
 import correo
 import excel
 import licencia
+import actualizacion
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -127,7 +130,7 @@ async def revisar_version(request: Request, call_next):
 
 
 LIBRES_SIN_LICENCIA = ("/activar", "/licencia", "/recursos/", "/marca", "/manifest.json", "/sw.js",
-                        "/favicon.ico", "/manual")
+                        "/favicon.ico", "/manual", "/version")
 
 
 @app.middleware("http")
@@ -819,6 +822,80 @@ def pagina_activar():
 def pagina_manual():
     """Manual de uso: público, para leerlo incluso antes de activar o de entrar."""
     return pagina("manual.html")
+
+
+@app.get("/version")
+def ver_version():
+    """Público: con esto la pantalla (y el actualizador) saben qué versión está funcionando."""
+    return {"version": version_app()}
+
+
+# ---------- Actualizaciones (solo administrador) ----------
+def puerto_actual() -> int:
+    if "--puerto" in sys.argv[:-1]:
+        try:
+            return int(sys.argv[sys.argv.index("--puerto") + 1])
+        except ValueError:
+            pass
+    archivo = RUTA_BD.parent / "puerto.txt"
+    try:
+        return int(archivo.read_text().strip()) if archivo.exists() else 8000
+    except ValueError:
+        return 8000
+
+
+def apagar_pronto() -> None:
+    """Se apaga un momento después de responder; el actualizador cambia las carpetas y lo vuelve a abrir."""
+    asyncio.get_running_loop().call_later(1.5, os._exit, 0)
+
+
+@app.get("/actualizacion")
+def estado_actualizacion(_: Usuario = Depends(solo_admin)):
+    return {"version": version_app(), "instalada": actualizacion.raiz_instalada() is not None,
+            "ultima": actualizacion.leer_estado(RUTA_BD.parent)}
+
+
+class PaqueteActualizacion(BaseModel):
+    nombre: str = Field(max_length=200)
+    archivo: str = Field(max_length=56_000_000)     # base64
+    confirmar: bool = False                          # False = solo revisar
+
+
+@app.post("/actualizacion")
+async def aplicar_actualizacion(datos: PaqueteActualizacion, db: Session = Depends(get_db),
+                                admin: Usuario = Depends(solo_admin)):
+    texto = datos.archivo.split(",", 1)[1] if datos.archivo[:100].count(",") else datos.archivo
+    try:
+        contenido = base64.b64decode(texto, validate=True)
+        manifiesto, paquete = actualizacion.leer_paquete(contenido)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "No se pudo leer el archivo")
+    except actualizacion.PaqueteInvalido as e:
+        raise HTTPException(400, str(e))
+    raiz = actualizacion.raiz_instalada()
+    motivo = actualizacion.revisar(manifiesto)
+    if not motivo and not raiz:
+        motivo = "Solo se puede actualizar la versión instalada (esta es una copia de desarrollo)"
+    resumen = {"actual": version_app(), "nueva": manifiesto["version"], "fecha": manifiesto.get("fecha"),
+               "novedades": manifiesto.get("novedades", ""), "motivo": motivo}
+    if not datos.confirmar:
+        return resumen
+    if motivo:
+        raise HTTPException(400, motivo)
+    try:
+        await asyncio.to_thread(respaldo.hacer_respaldo, f"antes-de-la-version-{manifiesto['version']}")
+    except Exception as e:
+        raise HTTPException(500, f"No se pudo hacer la copia de seguridad previa: {e}. No se actualizó nada.")
+    try:
+        await asyncio.to_thread(actualizacion.preparar, paquete, manifiesto, raiz)
+        actualizacion.lanzar_actualizador(raiz, RUTA_BD.parent, puerto_actual(), manifiesto["version"], version_app())
+    except Exception as e:
+        raise HTTPException(500, f"No se pudo preparar la actualización: {e}. No se actualizó nada.")
+    registrar(db, admin, "actualizacion", f"Actualizó la app de la versión {version_app()} a la {manifiesto['version']}")
+    db.commit()
+    print(f"Actualizando a la versión {manifiesto['version']}: el inventario se reinicia")
+    apagar_pronto()
+    return {**resumen, "reiniciando": True}
 
 
 @app.get("/licencia")
@@ -2026,7 +2103,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
 
 # ---------- Registro de cambios: consulta (solo administrador) ----------
 TIPOS_REGISTRO = {"producto": "Productos", "anulacion": "Anulaciones", "conteo": "Conteos", "usuario": "Usuarios",
-                  "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias"}
+                  "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
 
 
 @app.get("/registro")

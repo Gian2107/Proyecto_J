@@ -21,12 +21,12 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 DIST = RAIZ / "dist"
-VERSION = datetime.now().strftime("%Y.%m.%d")
+VERSION = datetime.now().strftime("%Y.%m.%d.%H%M")   # con la hora: dos versiones del mismo día se distinguen
 NOMBRE = "Inventario GVA"
 EDITOR = "GVA · Technological Solution"
 
 ARCHIVOS_APP = ["arrancar.py", "main.py", "models.py", "database.py", "correo.py", "excel.py", "licencia.py", "respaldo.py",
-                "seguridad.py", "crear_admin.py", "resetear_clave.py"]
+                "seguridad.py", "crear_admin.py", "resetear_clave.py", "actualizacion.py", "actualizador.py"]
 # Partes de Python que la app no usa (documentación, interfaz gráfica, pruebas…)
 SIN_PYTHON = {"Doc", "include", "libs", "Scripts", "tcl", "Tools", "test", "tests", "idlelib", "tkinter",
               "turtledemo", "ensurepip", "__pycache__", "site-packages", "lib2to3"}
@@ -39,6 +39,27 @@ def copiar_arbol(origen: Path, destino: Path, excluir: set[str]):
                 n.startswith(("_tkinter", "tcl", "tk8", "tk86")) or
                 any(n.startswith(e + "-") and n.endswith(".dist-info") for e in excluir)]
     shutil.copytree(origen, destino, ignore=ignorar)
+
+
+def armar_app(destino: Path, version: str):
+    """Carpeta app/: el código, las pantallas y version.txt, con los .pyc ya preparados."""
+    destino.mkdir(parents=True)
+    for nombre in ARCHIVOS_APP:
+        shutil.copy2(RAIZ / nombre, destino / nombre)
+    copiar_arbol(RAIZ / "static", destino / "static", {"__pycache__"})
+    (destino / "version.txt").write_text(version, encoding="utf-8")
+    # Python preparado de antemano (.pyc): sin esto, la primera apertura en el cliente tarda casi un minuto.
+    # CHECKED_HASH: válidos aunque cambien las fechas de los archivos al instalar
+    import compileall
+    import py_compile
+    compileall.compile_dir(destino, quiet=1, workers=0, invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+
+
+def paquetes_app() -> dict[str, str]:
+    """Paquetes que viajan en el instalador, con su versión (una actualización exige los mismos)."""
+    from importlib import metadata
+    return {d.metadata["Name"].lower(): d.version for d in metadata.distributions()
+            if d.metadata["Name"] and d.metadata["Name"].lower() not in SIN_PAQUETES}
 
 
 def ico_desde_png(png: Path, destino: Path):
@@ -307,19 +328,11 @@ def construir():
     copiar_arbol(RAIZ / "venv" / "Lib" / "site-packages", armado / "python" / "Lib" / "site-packages", SIN_PAQUETES)
 
     # 2) La app, sin datos ni pruebas
-    (armado / "app").mkdir()
-    for nombre in ARCHIVOS_APP:
-        shutil.copy2(RAIZ / nombre, armado / "app" / nombre)
-    copiar_arbol(RAIZ / "static", armado / "app" / "static", {"__pycache__"})
-    (armado / "app" / "version.txt").write_text(VERSION, encoding="utf-8")
-
-    # Python preparado de antemano (.pyc): sin esto, la primera apertura en el cliente tarda casi un minuto.
-    # CHECKED_HASH: válidos aunque cambien las fechas de los archivos al instalar
+    armar_app(armado / "app", VERSION)
     import compileall
     import py_compile
-    for carpeta in (armado / "python" / "Lib", armado / "app"):
-        compileall.compile_dir(carpeta, quiet=1, workers=0,
-                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
+    compileall.compile_dir(armado / "python" / "Lib", quiet=1, workers=0,
+                           invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
 
     # 3) Lanzador, soporte, desinstalador, ícono y léeme
     escribir(armado / "Inventario.bat", LANZADOR)

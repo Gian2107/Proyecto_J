@@ -31,6 +31,23 @@ En un servidor nadie suele iniciar sesión, y el inventario debe arrancar igual.
 
 Las copias de seguridad van a `datos\respaldos`; para mandarlas a otra carpeta (un disco de red), escribe esa ruta en `C:\ProgramData\InventarioGVA\datos\respaldos.txt`. Para revisar sin cambiar nada: `modo_servidor.ps1 -Accion activar -Simular`, y `-Accion estado` dice si está funcionando.
 
+### Actualizar a los clientes a distancia
+
+Para mejoras y correcciones no hace falta ir donde el cliente ni el instalador completo:
+
+```powershell
+.\venv\Scripts\python.exe herramientas\construir_actualizacion.py --novedades "Qué trae esta versión"
+```
+
+(o doble clic en `herramientas\construir_actualizacion.bat`). Deja en `dist` un `ActualizacionInventarioGVA-<versión>.gva` de menos de 1 MB. Se lo envías al cliente (correo, WhatsApp) y su administrador lo sube en **Ajustes › Licencia y ayuda › Actualizar**.
+
+- Va **firmado** con la clave privada de las licencias (`privado/clave_privada.txt`): la app rechaza paquetes de otro origen o modificados.
+- La app revisa que sea una versión más nueva y que Python y los paquetes sean los mismos; si cambiaste alguno (`pip install …`), pide el instalador completo.
+- Al confirmar: copia de seguridad `antes-de-la-version-…`, deja la versión nueva en `app.nueva` y lanza `actualizador.py`, que apaga el inventario, cambia `app` → `app.anterior` y `app.nueva` → `app`, lo vuelve a abrir (en modo servidor, con la tarea de Windows) y comprueba en `/version` que responda la nueva. Si en 2 minutos no responde, vuelve solo a la anterior (`app.fallida` queda para revisar).
+- El resultado se ve en Ajustes y queda en `datos\actualizacion.json` y `datos\actualizacion.log`.
+- Solo actualiza la carpeta `app`. Cambios en `modo_servidor.ps1` o en el instalador necesitan el instalador completo.
+- Las versiones llevan la hora (`2026.11.18.2026`), así dos del mismo día se distinguen.
+
 ### 2. Licencias
 
 La versión instalada no funciona sin licencia. Cada licencia va **firmada**: solo se pueden crear con la clave privada, que está en `privado\clave_privada.txt` (no se sube a GitHub).
