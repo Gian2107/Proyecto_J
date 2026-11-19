@@ -36,7 +36,7 @@ Las copias de seguridad van a `datos\respaldos`; para mandarlas a otra carpeta (
 Para mejoras y correcciones no hace falta ir donde el cliente ni el instalador completo:
 
 ```powershell
-.\venv\Scripts\python.exe herramientas\construir_actualizacion.py --novedades "Qué trae esta versión"
+.\venv\Scripts\python.exe herramientas\construir_actualizacion.py --nombre "Alfa 2.0" --novedades "Qué trae esta versión"
 ```
 
 (o doble clic en `herramientas\construir_actualizacion.bat`). Deja en `dist` un `ActualizacionInventarioGVA-<versión>.gva` de menos de 1 MB. Se lo envías al cliente (correo, WhatsApp) y su administrador lo sube en **Ajustes › Licencia y ayuda › Actualizar**.
@@ -47,6 +47,7 @@ Para mejoras y correcciones no hace falta ir donde el cliente ni el instalador c
 - El resultado se ve en Ajustes y queda en `datos\actualizacion.json` y `datos\actualizacion.log`.
 - Solo actualiza la carpeta `app`. Cambios en `modo_servidor.ps1` o en el instalador necesitan el instalador completo.
 - Las versiones llevan la hora (`2026.11.18.2026`), así dos del mismo día se distinguen.
+- **Nombre de la versión** (opcional, `--nombre "Alfa 2.0"`; el .bat lo pregunta): es lo que ve el cliente en Ajustes, en la pantalla de actualizar, en el registro de cambios y en el reporte de estado, por ejemplo «Alfa 2.0 (2026.11.20.1000)». Para saber cuál es más nueva, la app usa siempre el número con la fecha. El instalador completo también acepta `--nombre`.
 
 ### 2. Licencias
 
