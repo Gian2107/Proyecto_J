@@ -272,6 +272,9 @@
       $("nota").classList.toggle("error", !!esError);
     }
 
+    const minutosInactivo = new URLSearchParams(location.search).get("inactividad");
+    if (minutosInactivo) nota(`Se cerró tu sesión porque pasaron ${Number(minutosInactivo) || 15} minutos sin usar la app. Vuelve a entrar.`);
+
     // Aviso de mayúsculas activadas
     $("clave").addEventListener("keyup", e => {
       if (!e.getModifierState) return;
@@ -312,7 +315,9 @@
         });
         if (r.ok) {
           try { localStorage.setItem("ultimo_usuario", username); } catch (_) {}
-          location.href = "/";
+          // Si la sesión se cerró por inactividad, se vuelve a la misma pantalla (solo rutas de esta app)
+          const volver = new URLSearchParams(location.search).get("volver") || "";
+          location.href = /^\/(?!\/)[^\\]*$/.test(volver) ? volver : "/";
           return;
         }
         const d = await r.json().catch(() => ({}));

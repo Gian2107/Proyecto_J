@@ -178,3 +178,5 @@ class Sesion(Base):
     token: Mapped[str] = mapped_column(String(100), primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
     creada: Mapped[datetime] = mapped_column(default=datetime.now)
+    # Último uso: la sesión se cierra tras INACTIVIDAD sin usar la app (main.py)
+    ultima_actividad: Mapped[datetime | None] = mapped_column(default=datetime.now)

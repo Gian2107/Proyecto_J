@@ -30,8 +30,12 @@ def carpeta_respaldos() -> Path:
 
 
 def copias(carpeta: Path | None = None) -> list[Path]:
+    """Las copias de la más vieja a la más nueva. Por fecha del archivo y luego por nombre: dos copias del
+    mismo segundo, una con etiqueta («_antes-de-…»), por nombre solo quedarían en otro orden."""
     carpeta = carpeta or carpeta_respaldos()
-    return sorted(carpeta.glob("inventario_*.db")) if carpeta.is_dir() else []
+    if not carpeta.is_dir():
+        return []
+    return sorted(carpeta.glob("inventario_*.db"), key=lambda r: (r.stat().st_mtime_ns, r.name))
 
 
 def hacer_respaldo(etiqueta: str = "", podar: bool = True) -> Path:

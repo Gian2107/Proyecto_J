@@ -32,6 +32,9 @@ COLUMNAS_NUEVAS = {
         "usa_lotes": "BOOLEAN NOT NULL DEFAULT 0",
         "vida_util_dias": "INTEGER NOT NULL DEFAULT 0",
     },
+    "sesiones": {
+        "ultima_actividad": "DATETIME",
+    },
     "movimientos": {
         "usuario_id": "INTEGER",
         "anulado": "BOOLEAN NOT NULL DEFAULT 0",

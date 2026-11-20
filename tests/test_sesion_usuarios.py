@@ -42,6 +42,44 @@ class TestInicioDeSesion(PruebaBase):
         self.entrar("adm")
         self.assertIsNone(SessionLocal().get(Sesion, "vieja"))
 
+    def poner_actividad(self, cliente, hace: timedelta, creada: timedelta | None = None):
+        """Mueve en el tiempo la sesión de un cliente (como si hubiera pasado ese rato)."""
+        with SessionLocal() as db:
+            s = db.get(Sesion, cliente.cookies.get(main.COOKIE))
+            s.ultima_actividad = datetime.now() - hace
+            if creada is not None:
+                s.creada = datetime.now() - creada
+            db.commit()
+
+    def test_se_cierra_tras_15_minutos_sin_uso(self):
+        self.assertEqual(self.admin.get("/me").json()["inactividad_minutos"], 15)
+        self.poner_actividad(self.op, timedelta(minutes=16))
+        self.assertEqual(self.op.get("/productos").status_code, 401)
+        with SessionLocal() as db:                                    # y la sesión se borra
+            self.assertIsNone(db.get(Sesion, self.op.cookies.get(main.COOKIE)))
+
+    def test_usarla_la_mantiene_abierta(self):
+        # 10 minutos sin uso: sigue, y el pedido renueva la actividad
+        self.poner_actividad(self.op, timedelta(minutes=10), creada=timedelta(hours=2))
+        self.assertEqual(self.op.get("/productos").status_code, 200)
+        with SessionLocal() as db:
+            s = db.get(Sesion, self.op.cookies.get(main.COOKIE))
+            self.assertLess(datetime.now() - s.ultima_actividad, timedelta(seconds=5))
+        # 10 minutos más: ya van 20 desde el inicio, pero solo 10 sin uso
+        self.poner_actividad(self.op, timedelta(minutes=10))
+        self.assertEqual(self.op.get("/productos").status_code, 200)
+
+    def test_maximo_12_horas_aunque_se_use(self):
+        self.poner_actividad(self.op, timedelta(minutes=1), creada=timedelta(hours=13))
+        self.assertEqual(self.op.get("/productos").status_code, 401)
+
+    def test_sesiones_inactivas_se_borran_al_entrar(self):
+        self.db.add(Sesion(token="quieta", usuario_id=1, creada=datetime.now() - timedelta(hours=1),
+                           ultima_actividad=datetime.now() - timedelta(minutes=30)))
+        self.db.commit()
+        self.entrar("adm")
+        self.assertIsNone(SessionLocal().get(Sesion, "quieta"))
+
     def test_usuario_desactivado_no_entra(self):
         op_id = next(u["id"] for u in self.admin.get("/usuarios").json() if u["username"] == "op")
         self.admin.post(f"/usuarios/{op_id}/alternar")

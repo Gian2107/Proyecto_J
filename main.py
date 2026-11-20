@@ -35,7 +35,10 @@ import actualizacion
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
-DURACION_SESION = timedelta(hours=12)
+DURACION_SESION = timedelta(hours=12)      # como máximo, aunque se use
+# Sin usar la app este tiempo, la sesión se cierra (INVENTARIO_INACTIVIDAD_MIN cambia los 15 minutos)
+INACTIVIDAD = timedelta(minutes=float(os.environ.get("INVENTARIO_INACTIVIDAD_MIN") or 15))
+ANOTAR_ACTIVIDAD = timedelta(seconds=30)    # no se escribe en la base en cada pedido
 MAX_INTENTOS = 5
 BLOQUEO = timedelta(minutes=10)
 
@@ -191,10 +194,15 @@ def usuario_desde_token(db: Session, token: str | None) -> Usuario | None:
     sesion = db.get(Sesion, token)
     if not sesion:
         return None
-    if datetime.now() - sesion.creada > DURACION_SESION:
+    ahora = datetime.now()
+    ultima = sesion.ultima_actividad or sesion.creada
+    if ahora - sesion.creada > DURACION_SESION or ahora - ultima > INACTIVIDAD:
         db.delete(sesion)
         db.commit()
         return None
+    if ahora - ultima > ANOTAR_ACTIVIDAD:
+        sesion.ultima_actividad = ahora
+        db.commit()
     usuario = db.get(Usuario, sesion.usuario_id)
     if not usuario or not usuario.activo:
         return None
@@ -1077,6 +1085,7 @@ def login(datos: Credenciales, response: Response, db: Session = Depends(get_db)
     db.execute(delete(IntentoFallido).where(IntentoFallido.username == username))
     # Las sesiones vencidas ya no sirven: se borran para que no se acumulen
     db.execute(delete(Sesion).where(Sesion.creada < datetime.now() - DURACION_SESION))
+    db.execute(delete(Sesion).where(func.coalesce(Sesion.ultima_actividad, Sesion.creada) < datetime.now() - INACTIVIDAD))
 
     token = nuevo_token()
     db.add(Sesion(token=token, usuario_id=usuario.id))
@@ -1102,7 +1111,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 @app.get("/me")
 def quien_soy(usuario: Usuario = Depends(usuario_actual)):
-    return {"username": usuario.username, "nombre": usuario.nombre, "rol": usuario.rol}
+    return {"username": usuario.username, "nombre": usuario.nombre, "rol": usuario.rol,
+            "inactividad_minutos": round(INACTIVIDAD.total_seconds() / 60, 2)}
 
 
 @app.post("/me/clave")

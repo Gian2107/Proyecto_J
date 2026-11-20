@@ -195,8 +195,9 @@ La app puede enviar un correo cuando un producto queda bajo su mínimo o se agot
 - Con **Gmail** hace falta una **contraseña de aplicación** (no la contraseña normal): activa la verificación en dos pasos y créala en https://myaccount.google.com/apppasswords.
 - La configuración se guarda en `correo.json`, junto a `inventario.db`. Ese archivo tiene la contraseña de aplicación, por eso **no se sube a GitHub**. Si pasas la app a otra PC, vuelve a configurarla (o copia ese archivo).
 
-## Contraseñas
+## Contraseñas y sesiones
 
+- **Cierre por inactividad:** 15 minutos sin usar la app (mouse, teclado o pantalla) cierran la sesión; un minuto antes avisa con «Seguir conectado». La pantalla y el servidor lo controlan los dos (`sesiones.ultima_actividad`). La actividad se comparte entre pestañas. Para otro tiempo, la variable de entorno `INVENTARIO_INACTIVIDAD_MIN`. Además, una sesión dura como máximo 12 horas.
 - Cada persona cambia la suya tocando su nombre, arriba a la derecha.
 - El administrador puede ponerle una nueva a cualquiera desde **Ajustes**.
 - Si nadie puede entrar como administrador:

@@ -152,11 +152,69 @@ async function montarMarco(actual) {
   };
 
   montarMiClave(yo);
+  vigilarInactividad(yo.inactividad_minutos || 15);
   avisoDemostracion();
   actualizarInsignia();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   avisoInstalar();
   return yo;
+}
+
+// ---------- Cierre de sesión por inactividad ----------
+// Sin tocar la app (mouse, teclado, pantalla) durante `minutos`, se cierra la sesión.
+// Un minuto antes avisa. La actividad se comparte entre pestañas (localStorage) y se le
+// cuenta al servidor, que también cierra la sesión si no recibe nada en ese tiempo.
+function vigilarInactividad(minutos) {
+  const LIMITE = minutos * 60_000, AVISO = 60_000, PING = 120_000, CLAVE = "ultima_actividad";
+  let ultima = Date.now(), ultimoPing = Date.now(), caja = null, cerrando = false;
+  const compartida = () => { try { return Number(localStorage.getItem(CLAVE)) || 0; } catch (_) { return 0; } };
+
+  function anotar() {
+    const ahora = Date.now();
+    if (ahora - ultima < 2000 && !caja) return;
+    ultima = ahora;
+    try { localStorage.setItem(CLAVE, String(ahora)); } catch (_) {}
+    if (caja) { caja.remove(); caja = null; }
+    // Escribir o leer sin guardar no llega al servidor: se le avisa de vez en cuando
+    if (ahora - ultimoPing > PING) {
+      ultimoPing = ahora;
+      fetch("/me", { cache: "no-store" }).catch(() => {});
+    }
+  }
+
+  async function cerrar() {
+    cerrando = true;
+    await fetch("/logout", { method: "POST" }).catch(() => {});
+    const volver = location.pathname + location.hash;
+    location.href = "/login?inactividad=" + minutos + "&volver=" + encodeURIComponent(volver);
+  }
+
+  function revisar() {
+    if (cerrando) return;
+    const quieto = Date.now() - Math.max(ultima, compartida());
+    if (quieto >= LIMITE) return cerrar();
+    if (quieto >= LIMITE - AVISO) {
+      if (!caja) {
+        caja = document.createElement("div");
+        caja.className = "aviso-inactividad";
+        caja.setAttribute("role", "alertdialog");
+        caja.innerHTML = `<span id="inactividad-texto"></span>
+          <button class="btn" type="button">Seguir conectado</button>`;
+        caja.querySelector("button").onclick = () => { ultimoPing = 0; anotar(); };
+        document.body.appendChild(caja);
+      }
+      const s = Math.max(0, Math.ceil((LIMITE - quieto) / 1000));
+      caja.querySelector("#inactividad-texto").textContent =
+        `Por seguridad, tu sesión se cerrará en ${s} s porque no has usado la app.`;
+    } else if (caja) { caja.remove(); caja = null; }
+  }
+
+  ["pointerdown", "pointermove", "keydown", "wheel", "touchstart", "input"].forEach(e =>
+    addEventListener(e, anotar, { passive: true, capture: true }));
+  addEventListener("scroll", anotar, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) revisar(); });
+  try { localStorage.setItem(CLAVE, String(ultima)); } catch (_) {}
+  setInterval(revisar, 1000);
 }
 
 // ---------- Licencia de demostración: cuántos días quedan ----------

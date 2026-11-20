@@ -116,6 +116,19 @@ a { color: var(--marca); }
 /* En el iPhone instalado, la barra de estado va sobre la app: se deja su espacio */
 .barra-sup { padding-top: env(safe-area-inset-top); }
 
+/* Aviso de cierre de sesión por inactividad (abajo, sobre la barra del celular) */
+.aviso-inactividad {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 60;
+  bottom: calc(24px + env(safe-area-inset-bottom)); width: min(520px, calc(100% - 24px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  padding: 14px 16px; border-radius: var(--radio);
+  background: var(--superficie-solida); border: 1px solid var(--alerta-borde); color: var(--tinta);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45);
+}
+.aviso-inactividad span { flex: 1 1 220px; color: var(--alerta-texto); font-weight: 500; }
+.aviso-inactividad .btn { min-height: 40px; }
+@media (max-width: 760px) { .aviso-inactividad { bottom: calc(96px + env(safe-area-inset-bottom)); } }
+
 /* Aviso para agregar la app a la pantalla de inicio */
 .aviso-instalar {
   display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center;
