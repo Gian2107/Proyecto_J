@@ -81,8 +81,11 @@ def respuesta(nombre: str, ip: str, ident: int = 0, con_pregunta: bool = False) 
     completo = _nombre_bytes(nombre + ".local")
     pregunta = completo + struct.pack("!HH", TIPO_A, CLASE_IN) if con_pregunta else b""
     cabecera = struct.pack("!HHHHHH", ident, 0x8400, 1 if con_pregunta else 0, 1, 0, 0)
-    # 0x8001: clase IN con el bit «esta es la única respuesta válida» (cache-flush)
-    registro = completo + struct.pack("!HHIH", TIPO_A, 0x8001, TTL, 4) + socket.inet_aton(ip)
+    # Por mDNS: clase IN con el bit «esta es la única respuesta válida» (cache-flush, 0x8001).
+    # A quien pregunta «normal» (Android lo hace así) se le responde como DNS común: clase IN sin ese bit
+    # y vida corta; si no, descarta la respuesta y el nombre no abre.
+    clase, ttl = (CLASE_IN, 10) if con_pregunta else (0x8001, TTL)
+    registro = completo + struct.pack("!HHIH", TIPO_A, clase, ttl, 4) + socket.inet_aton(ip)
     return cabecera + pregunta + registro
 
 
