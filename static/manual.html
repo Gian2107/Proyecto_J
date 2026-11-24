@@ -77,6 +77,7 @@
       <a href="#copias">14. Copias de seguridad</a>
       <a href="#celular">15. Otras PC y celulares</a>
       <a href="#problemas">16. Si algo no funciona</a>
+      <a href="#instalar">17. Instalar en el servidor de una empresa</a>
     </nav>
 
     <h2 id="inicio">1. Primeros pasos</h2>
@@ -260,12 +261,53 @@
         el celular o la PC estén en la red de la empresa.</td></tr>
       <tr><td>Los celulares no entran pero la PC sí</td><td>El firewall de Windows bloquea la conexión. Ejecuta de nuevo el instalador
         como administrador y acepta «Permitir el acceso desde celulares», o al primer arranque elige <b>Permitir</b> en redes privadas.</td></tr>
+      <tr><td>Los celulares dejaron de entrar de un día para otro</td><td>Lo más probable es que el router le cambió la IP al servidor.
+        Mira la dirección nueva en <b>Ajustes → Conexión</b> y vuelve a agregarla en los celulares. Para que no se repita, fija la IP del
+        servidor (ver <a href="#ip-fija">IP fija</a>).</td></tr>
       <tr><td>No veo un cambio nuevo de la app</td><td>Recarga la página con <b>Ctrl + F5</b> (en el celular, cierra y abre la app).</td></tr>
       <tr><td>Olvidé mi contraseña</td><td>Pide a un administrador que te ponga una nueva (Ajustes). Si nadie puede entrar como
         administrador, contacta a tu proveedor.</td></tr>
       <tr><td>Pide activar la licencia</td><td>Pega la clave de licencia. Si dice que es para otra computadora, envía a tu proveedor el
         «código de esta PC» que aparece en esa pantalla.</td></tr>
     </table>
+
+    <h2 id="instalar">17. Instalar en el servidor de una empresa</h2>
+    <p>Pasos para quien instala el inventario en la PC que hará de servidor. Hazlos en este orden, el mismo día.</p>
+    <ol>
+      <li><b>Elige la PC servidor:</b> una que quede siempre encendida, conectada a la red de la empresa (mejor por cable que por Wi-Fi)
+        y con la red marcada como <b>Privada</b> (Configuración → Red e Internet → la red → Tipo de perfil de red: Privada).</li>
+      <li><b>Fija su IP</b> (ver abajo). Si no, el router puede cambiarla y los celulares dejan de entrar.</li>
+      <li><b>Instala</b> con el instalador (<code>InstalarInventarioGVA-….exe</code>) y elige el <b>modo servidor</b>: arranca solo al
+        encender la PC, aunque nadie inicie sesión, y abre el firewall solo en redes privadas.</li>
+      <li><b>Activa la licencia</b> y entra con el usuario administrador.</li>
+      <li><b>Configura la copia fuera del equipo</b> (Ajustes → Seguridad) en un USB o disco que quede conectado.</li>
+      <li><b>Prueba desde un celular</b> con el Wi-Fi de la empresa: abre la dirección de <b>Ajustes → Conexión</b>, registra un
+        movimiento de prueba y agrégala a la pantalla principal.</li>
+      <li><b>Prueba un reinicio:</b> reinicia la PC sin iniciar sesión y verifica que el celular vuelva a entrar.</li>
+    </ol>
+    <div class="ojo">El instalador se usa <b>una sola vez</b>. Las actualizaciones se hacen siempre con el archivo <code>.gva</code> en
+      <b>Ajustes → Licencia y ayuda → Actualizar</b>. Si después de actualizar se ejecuta un instalador viejo, la app vuelve a esa
+      versión (los datos no se pierden, pero hay que subir el <code>.gva</code> otra vez).</div>
+
+    <h3 id="ip-fija">IP fija del servidor</h3>
+    <p>El router reparte las IP solo y, al reiniciarse o tras días apagada la PC, puede darle otra. Las PC con Windows y los iPhone
+      pueden entrar con el nombre <b>http://inventario.local:8000</b>, que no cambia; muchos Android solo entran con la IP. Por eso,
+      fíjala de una de estas dos formas:</p>
+    <p><b>1. Reserva en el router (recomendado).</b> Lo hace quien administra el router de la empresa, o tú con su permiso:</p>
+    <ol>
+      <li>En el servidor, abre <b>Símbolo del sistema</b> y escribe <code>ipconfig /all</code>. Anota, de la tarjeta de red que usa
+        (Wi-Fi o Ethernet), la <b>Dirección IPv4</b> (por ejemplo 192.168.18.22), la <b>Dirección física</b> (por ejemplo
+        A4-5E-60-12-34-56) y la <b>Puerta de enlace</b> (por ejemplo 192.168.18.1).</li>
+      <li>En el navegador, abre la puerta de enlace (<code>http://192.168.18.1</code>) y entra con el usuario del router (suele estar en
+        la etiqueta del equipo).</li>
+      <li>Busca la opción <b>DHCP</b> → <b>Reserva de direcciones</b> (según la marca: «Static Lease», «Address Reservation», «IP
+        estática por MAC»). Agrega la dirección física del servidor con su IP y guarda.</li>
+      <li>Reinicia el servidor y revisa con <code>ipconfig</code> que conserve la misma IP.</li>
+    </ol>
+    <p><b>2. IP fija en Windows</b> (si no hay acceso al router). Configuración → Red e Internet → la red → <b>Asignación de IP →
+      Editar → Manual</b>, IPv4: la IP, máscara <code>255.255.255.0</code>, puerta de enlace y DNS = la puerta de enlace.</p>
+    <div class="ojo">Con la opción 2, elige una IP que el router <b>no reparta</b> (pregunta el rango al administrador de la red; por
+      ejemplo, si reparte de .2 a .199, usa .200). Si coincide con la de otro equipo, los dos se quedan sin red.</div>
   </main>
   <footer>Sistema de inventario por <b>GVA · Technological Solution</b></footer>
 </div>
