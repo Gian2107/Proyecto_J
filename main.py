@@ -32,6 +32,7 @@ import correo
 import excel
 import licencia
 import actualizacion
+import nombre_red
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -88,6 +89,7 @@ async def ciclo_de_vida(_app: FastAPI):
     except Exception as e:
         print(f"No se pudo aplicar la licencia: {e}")
     asignar_almacen_principal()
+    nombre_red.iniciar()   # http://inventario.local en la red (solo la app instalada)
     tarea = asyncio.create_task(respaldos_periodicos())
     yield
     tarea.cancel()
@@ -1486,7 +1488,8 @@ def ip_local() -> str | None:
 def direccion_red(request: Request, _: Usuario = Depends(solo_admin)):
     puerto = request.url.port or 80
     ip = ip_local()
-    return {"celulares": f"http://{ip}:{puerto}" if ip else None, "esta_pc": f"http://localhost:{puerto}"}
+    return {"celulares": f"http://{ip}:{puerto}" if ip else None, "esta_pc": f"http://localhost:{puerto}",
+            "nombre": nombre_red.direccion(puerto)}
 
 
 # Se descarga desde Ajustes y se abre en cada PC: crea en el escritorio el acceso "Inventario",

@@ -183,7 +183,8 @@
             <div class="aj-fila" id="red-caja" hidden>
               <div class="aj-info"><h3>Celulares</h3>
                 <p class="sub">Con el celular en la red de la empresa, abre el navegador y escribe:</p>
-                <p class="direccion-red" id="red-direccion"></p></div>
+                <p class="direccion-red" id="red-direccion"></p>
+                <p class="sub" id="red-ip" hidden></p></div>
               <button class="btn btn-sec" id="btn-copiar-red">Copiar dirección</button>
             </div>
             <div class="aj-fila">
@@ -753,7 +754,11 @@
       const d = await r.json();
       if (!d.celulares) return;
       document.getElementById("red-caja").hidden = false;
-      document.getElementById("red-direccion").textContent = d.celulares;
+      // El nombre no cambia aunque el router le dé otra IP a la PC; la IP queda de respaldo
+      document.getElementById("red-direccion").textContent = d.nombre || d.celulares;
+      const ip = document.getElementById("red-ip");
+      ip.hidden = !d.nombre;
+      ip.textContent = `Si ese nombre no abre en algún celular, usa ${d.celulares} (esta dirección puede cambiar).`;
     }
     document.getElementById("btn-copiar-red").onclick = async () => {
       const texto = document.getElementById("red-direccion").textContent;

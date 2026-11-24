@@ -26,7 +26,8 @@ NOMBRE = "Inventario GVA"
 EDITOR = "GVA · Technological Solution"
 
 ARCHIVOS_APP = ["arrancar.py", "main.py", "models.py", "database.py", "correo.py", "excel.py", "licencia.py", "respaldo.py",
-                "seguridad.py", "crear_admin.py", "resetear_clave.py", "actualizacion.py", "actualizador.py"]
+                "seguridad.py", "crear_admin.py", "resetear_clave.py", "actualizacion.py", "actualizador.py",
+                "nombre_red.py"]
 # Partes de Python que la app no usa (documentación, interfaz gráfica, pruebas…)
 SIN_PYTHON = {"Doc", "include", "libs", "Scripts", "tcl", "Tools", "test", "tests", "idlelib", "tkinter",
               "turtledemo", "ensurepip", "__pycache__", "site-packages", "lib2to3"}
@@ -242,8 +243,12 @@ try {
 
   if (-not $modoServidor -and -not $SinFirewall -and (Preguntar "¿Permitir que los celulares y otras PC de la red se conecten al inventario?`n`nWindows pedirá permiso de administrador para abrir el puerto 8000 solo en redes privadas.")) {
     $reglas = "netsh advfirewall firewall delete rule name=`"__NOMBRE__`" | Out-Null; " +
-              "netsh advfirewall firewall add rule name=`"__NOMBRE__`" dir=in action=allow protocol=TCP localport=8000 profile=private,domain | Out-Null"
-    try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -Command $reglas" }
+              "netsh advfirewall firewall add rule name=`"__NOMBRE__`" dir=in action=allow protocol=TCP localport=8000 profile=private,domain | Out-Null; " +
+              "netsh advfirewall firewall delete rule name=`"__NOMBRE__ (nombre en la red)`" | Out-Null; " +
+              "netsh advfirewall firewall add rule name=`"__NOMBRE__ (nombre en la red)`" dir=in action=allow protocol=UDP localport=5353 program=`"$Destino\python\pythonw.exe`" profile=private,domain | Out-Null"
+    # Codificado: así las comillas de los nombres y de "Program Files" llegan intactas a netsh
+    $codificado = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($reglas))
+    try { Start-Process powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "-NoProfile -EncodedCommand $codificado" }
     catch { Avisar "No se dio el permiso. Los celulares podrán conectarse si, al abrir el inventario, eliges «Permitir» en redes privadas." "Warning" }
   }
 

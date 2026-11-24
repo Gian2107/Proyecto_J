@@ -52,6 +52,7 @@ def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
         os.environ.setdefault("INVENTARIO_RESPALDOS", destino or str(datos / "respaldos"))
         os.environ["INVENTARIO_LICENCIA"] = "1"
         os.environ["INVENTARIO_SIN_AVISOS"] = "1"
+        os.environ.setdefault("INVENTARIO_NOMBRE_RED", "inventario")
         return datos
     if instalado:
         datos = Path(os.environ["LOCALAPPDATA"]) / "InventarioGVA" / "datos"
@@ -62,6 +63,7 @@ def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
         respaldos = (Path(onedrive) / "Respaldos Inventario GVA") if onedrive and Path(onedrive).is_dir() else datos / "respaldos"
         os.environ.setdefault("INVENTARIO_RESPALDOS", str(respaldos))
         os.environ["INVENTARIO_LICENCIA"] = "1"
+        os.environ.setdefault("INVENTARIO_NOMBRE_RED", "inventario")
         return datos
     return Path(os.environ["INVENTARIO_DB"]).parent if os.environ.get("INVENTARIO_DB") else AQUI
 
@@ -75,6 +77,26 @@ def ip_local() -> str:
             return "localhost" if ip.startswith(("127.", "169.254.")) else ip
     except OSError:
         return "localhost"
+
+
+REGLA_NOMBRE = "Inventario GVA (nombre en la red)"
+
+
+def permitir_nombre_red():
+    """Modo servidor (corre como sistema): abre en el firewall el puerto de nombres (UDP 5353) para este
+    Python, para que los celulares encuentren inventario.local. Solo redes privadas y de dominio.
+    Las instalaciones que se actualizan a distancia no tenían esta regla: se crea al arrancar."""
+    sin_ventana = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        r = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={REGLA_NOMBRE}"],
+                           capture_output=True, creationflags=sin_ventana)
+        if r.returncode == 0:
+            return
+        subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={REGLA_NOMBRE}", "dir=in",
+                        "action=allow", "protocol=UDP", "localport=5353", f"program={sys.executable}",
+                        "profile=private,domain"], capture_output=True, creationflags=sin_ventana)
+    except OSError as e:
+        print(f"No se pudo abrir el nombre en la red en el firewall: {e}")
 
 
 def direccion(puerto: int) -> str:
@@ -211,6 +233,8 @@ if __name__ == "__main__":
         if args.detener:
             detener(datos, puerto)
         else:
+            if args.servidor:
+                permitir_nombre_red()
             arrancar(datos, puerto, not (args.sin_navegador or args.servidor))
     except (KeyboardInterrupt, SystemExit):
         raise

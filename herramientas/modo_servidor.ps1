@@ -198,6 +198,7 @@ try {
       Unregister-ScheduledTask -TaskName $TAREA -Confirm:$false -ErrorAction SilentlyContinue
       DetenerProcesos $programa
       Get-NetFirewallRule -DisplayName $TAREA -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+      Get-NetFirewallRule -DisplayName "$TAREA (nombre en la red)" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
       Remove-Item (Join-Path $escritorio "Inventario.lnk") -ErrorAction SilentlyContinue
       Remove-Item $menu -Recurse -Force -ErrorAction SilentlyContinue
       Avisar "El modo servidor se quitó: el inventario ya no arranca solo.`n`nLos datos siguen en $datos. Para volver a usarlo, activa de nuevo el modo servidor (o pide ayuda a tu proveedor)."
