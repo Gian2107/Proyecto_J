@@ -40,7 +40,8 @@ DURACION_SESION = timedelta(hours=12)      # como máximo, aunque se use
 # Sin usar la app este tiempo, la sesión se cierra (INVENTARIO_INACTIVIDAD_MIN cambia los 15 minutos)
 INACTIVIDAD = timedelta(minutes=float(os.environ.get("INVENTARIO_INACTIVIDAD_MIN") or 15))
 ANOTAR_ACTIVIDAD = timedelta(seconds=30)    # no se escribe en la base en cada pedido
-MAX_INTENTOS = 5
+MAX_INTENTOS = 5            # fallos seguidos desde un mismo equipo
+MAX_INTENTOS_USUARIO = 30   # fallos para un usuario desde todos los equipos juntos
 BLOQUEO = timedelta(minutes=10)
 
 Base.metadata.create_all(engine)
@@ -164,21 +165,33 @@ def get_db():
 
 
 # ---------- Autenticación ----------
-def revisar_bloqueo(db: Session, username: str):
-    """Bloquea el usuario 10 minutos tras 5 intentos fallidos (guardados en la base)."""
-    recientes = db.scalar(
-        select(func.count(IntentoFallido.id))
-        .where(IntentoFallido.username == username, IntentoFallido.fecha > datetime.now() - BLOQUEO)
-    )
-    if recientes >= MAX_INTENTOS:
-        raise HTTPException(429, "Demasiados intentos fallidos. Espera 10 minutos.")
+def reservar_intento(db: Session, username: str, origen: str) -> IntentoFallido:
+    """Anota el intento ANTES de revisar la contraseña y revisa los límites contándolo.
 
-
-def registrar_intento_fallido(db: Session, username: str):
-    db.add(IntentoFallido(username=username[:50]))
+    Así varios intentos a la vez no se saltan el límite: SQLite guarda las escrituras de a una,
+    y cada intento ya ve a los anteriores. El bloqueo es por usuario y equipo de origen: los fallos
+    desde otro equipo no impiden entrar al dueño de la cuenta. Además hay un tope por usuario
+    (MAX_INTENTOS_USUARIO) para muchos equipos a la vez. Si la contraseña resulta correcta, se borra."""
+    intento = IntentoFallido(username=username[:50], origen=origen[:64])
+    db.add(intento)
     # Se aprovecha para borrar intentos viejos, que ya no bloquean
     db.execute(delete(IntentoFallido).where(IntentoFallido.fecha < datetime.now() - timedelta(days=1)))
     db.commit()
+    desde = datetime.now() - BLOQUEO
+    recientes = select(func.count(IntentoFallido.id)).where(
+        IntentoFallido.username == intento.username, IntentoFallido.fecha > desde)
+    del_equipo = db.scalar(recientes.where(IntentoFallido.origen == intento.origen))
+    del_usuario = db.scalar(recientes)
+    if del_equipo > MAX_INTENTOS or del_usuario > MAX_INTENTOS_USUARIO:
+        # Bloqueado: este intento no cuenta, así un solo equipo no puede llegar al tope del usuario
+        db.delete(intento)
+        db.commit()
+        raise HTTPException(429, "Demasiados intentos fallidos. Espera 10 minutos.")
+    return intento
+
+
+def desbloquear(db: Session, username: str):
+    db.execute(delete(IntentoFallido).where(IntentoFallido.username == username))
 
 
 def bloquear_escritura(db: Session):
@@ -225,26 +238,58 @@ def solo_admin(usuario: Usuario = Depends(usuario_actual)) -> Usuario:
 
 
 # ---------- Tiempo real ----------
+def sesion_vigente(db: Session, token: str | None) -> bool:
+    """Como usuario_desde_token pero sin anotar actividad: un aviso recibido no es usar la app."""
+    sesion = db.get(Sesion, token) if token else None
+    if not sesion:
+        return False
+    ahora = datetime.now()
+    if ahora - sesion.creada > DURACION_SESION or ahora - (sesion.ultima_actividad or sesion.creada) > INACTIVIDAD:
+        return False
+    usuario = db.get(Usuario, sesion.usuario_id)
+    return bool(usuario and usuario.activo)
+
+
 class GestorConexiones:
-    """Guarda a todos los que están conectados y les avisa de los cambios."""
+    """Guarda a todos los que están conectados (con su sesión) y les avisa de los cambios.
+
+    Antes de cada aviso se revisa que la sesión siga vigente: quien cerró sesión, fue desactivado
+    o dejó vencer la sesión deja de recibir avisos y su conexión se cierra."""
 
     def __init__(self):
-        self.conexiones: list[WebSocket] = []
+        self.conexiones: dict[WebSocket, str] = {}
 
-    async def conectar(self, ws: WebSocket):
+    async def conectar(self, ws: WebSocket, token: str):
         await ws.accept()
-        self.conexiones.append(ws)
+        self.conexiones[ws] = token
 
     def desconectar(self, ws: WebSocket):
-        if ws in self.conexiones:
-            self.conexiones.remove(ws)
+        self.conexiones.pop(ws, None)
 
     async def avisar(self, mensaje: dict):
-        for ws in list(self.conexiones):
+        if not self.conexiones:
+            return
+        with SessionLocal() as db:
+            vigentes = {ws: sesion_vigente(db, token) for ws, token in list(self.conexiones.items())}
+        for ws, vigente in vigentes.items():
+            if not vigente:
+                self.desconectar(ws)
+                try:
+                    await ws.close(code=1008)
+                except Exception:
+                    pass
+                continue
             try:
                 await ws.send_json(mensaje)
             except Exception:
                 self.desconectar(ws)
+
+
+def mismo_origen(origen: str | None, host: str | None) -> bool:
+    """Sin cabecera Origin (apps que no son navegador) se acepta; con ella, debe ser este mismo servidor."""
+    if not origen:
+        return True
+    return bool(host) and origen.split("://", 1)[-1].rstrip("/").lower() == host.lower()
 
 
 gestor = GestorConexiones()
@@ -252,15 +297,16 @@ gestor = GestorConexiones()
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
+    token = ws.cookies.get(COOKIE)
     db = SessionLocal()
     try:
-        usuario = usuario_desde_token(db, ws.cookies.get(COOKIE))
+        usuario = usuario_desde_token(db, token)
     finally:
         db.close()
-    if not usuario:
+    if not usuario or not mismo_origen(ws.headers.get("origin"), ws.headers.get("host")):
         await ws.close(code=1008)
         return
-    await gestor.conectar(ws)
+    await gestor.conectar(ws, token)
     try:
         while True:
             await ws.receive_text()
@@ -1076,15 +1122,14 @@ def pagina_admin(request: Request, db: Session = Depends(get_db)):
 
 # ---------- Sesión ----------
 @app.post("/login")
-def login(datos: Credenciales, response: Response, db: Session = Depends(get_db)):
+def login(datos: Credenciales, request: Request, response: Response, db: Session = Depends(get_db)):
     username = datos.username.strip().lower()
-    revisar_bloqueo(db, username)
+    reservar_intento(db, username, request.client.host if request.client else "")
     usuario = db.scalar(select(Usuario).where(Usuario.username == username))
     if (not usuario or not usuario.activo
             or not verificar_clave(datos.clave, usuario.clave_hash)):
-        registrar_intento_fallido(db, username)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
-    db.execute(delete(IntentoFallido).where(IntentoFallido.username == username))
+    desbloquear(db, username)
     # Las sesiones vencidas ya no sirven: se borran para que no se acumulen
     db.execute(delete(Sesion).where(Sesion.creada < datetime.now() - DURACION_SESION))
     db.execute(delete(Sesion).where(func.coalesce(Sesion.ultima_actividad, Sesion.creada) < datetime.now() - INACTIVIDAD))
@@ -1197,6 +1242,7 @@ def cambiar_clave_usuario(
     validar_clave(datos.clave)
     usuario.clave_hash = hashear_clave(datos.clave)
     cerrar_otras_sesiones(db, usuario.id, conservar=request.cookies.get(COOKIE))
+    desbloquear(db, usuario.username)
     registrar(db, admin, "usuario", f"Puso una contraseña nueva a {usuario.nombre} ({usuario.username})")
     db.commit()
     return {"ok": True}
@@ -1689,6 +1735,9 @@ async def restaurar_respaldo(datos: Restauracion, request: Request, db: Session 
 
     sigue_dentro = False
     with SessionLocal() as nueva:
+        # Las sesiones que venían en la copia no valen: todos vuelven a entrar (así no revive
+        # ninguna sesión que se cerró después de la copia)
+        nueva.execute(delete(Sesion).where(Sesion.token != (token or "")))
         quien = nueva.scalar(select(Usuario).where(Usuario.username == yo["username"]))
         if quien and quien.activo and quien.rol == "admin" and token:
             # Quien restauró sigue con su sesión, aunque en la copia no existiera
@@ -2595,7 +2644,9 @@ async def registrar_movimiento(
         if faltan:
             raise HTTPException(400, "No alcanzan los insumos" + (f" en {almacen_insumos.nombre}" if varios else "") +
                                      ": " + "; ".join(faltan))
-        costo_receta = sum(c * i.costo for i, c, _s in consumos) / datos.cantidad if consumos else 0
+        # Con la receta exacta (no con los consumos redondeados): así no depende del tamaño de la producción
+        lineas = db.scalars(select(RecetaInsumo).where(RecetaInsumo.producto_id == producto.id)).all()
+        costo_receta = sum(l.cantidad * db.get(Producto, l.insumo_id).costo for l in lineas) / (producto.rinde or 1)
         if costo_receta > 0:
             costo = round(costo_receta, 4)
             producto.costo = costo   # el costo del producto terminado es el de su última producción
@@ -2802,6 +2853,15 @@ async def anular_movimiento(
     motivo = datos.motivo.strip()
     if len(motivo) < 3:
         raise HTTPException(400, "Escribe por qué se anula el movimiento")
+
+    # Algo desactivado queda sin stock: anular no puede devolverle unidades
+    for c in [m, *db.scalars(select(Movimiento).where(Movimiento.origen_id == m.id, VIGENTE)).all()]:
+        prod = db.get(Producto, c.producto_id)
+        if not prod.activo:
+            raise HTTPException(400, f"{prod.nombre} está desactivado. Reactívalo antes de anular este movimiento.")
+        alm = db.get(Almacen, c.almacen_id) if c.almacen_id is not None else None
+        if alm and not alm.activo:
+            raise HTTPException(400, f"El almacén {alm.nombre} está desactivado. Reactívalo antes de anular este movimiento.")
 
     producto = db.get(Producto, m.producto_id)
     stock_actual = calcular_stock(db, producto.id)

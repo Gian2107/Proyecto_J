@@ -35,6 +35,9 @@ COLUMNAS_NUEVAS = {
     "sesiones": {
         "ultima_actividad": "DATETIME",
     },
+    "intentos_fallidos": {
+        "origen": "VARCHAR(64)",
+    },
     "movimientos": {
         "usuario_id": "INTEGER",
         "anulado": "BOOLEAN NOT NULL DEFAULT 0",

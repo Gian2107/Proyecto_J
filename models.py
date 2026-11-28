@@ -169,6 +169,8 @@ class IntentoFallido(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), index=True)
+    # Equipo desde donde se intentó: los fallos de otro equipo no bloquean al dueño de la cuenta
+    origen: Mapped[str | None] = mapped_column(String(64), default=None)
     fecha: Mapped[datetime] = mapped_column(default=datetime.now)
 
 
