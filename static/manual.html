@@ -67,7 +67,7 @@
       <a href="#movimientos">4. Entradas y salidas</a>
       <a href="#presentaciones">5. Presentaciones (cilindros, cajas)</a>
       <a href="#lotes">6. Lotes y vencimientos</a>
-      <a href="#produccion">7. Recetas y producción</a>
+      <a href="#produccion">7. Recetas, producción y reproceso</a>
       <a href="#almacenes">8. Varios almacenes y traslados</a>
       <a href="#conteo">9. Conteo físico</a>
       <a href="#reportes">10. Resumen, historial y reportes</a>
@@ -131,9 +131,11 @@
     <table>
       <tr><th>Entradas</th><th>Salidas</th></tr>
       <tr><td><b>Compra</b> (se puede elegir el proveedor y, el administrador, el costo),
-        <b>Producción terminada</b> y <b>Ajuste</b>.</td>
-        <td><b>Consumo en producción</b>, <b>Venta</b> y <b>Ajuste</b>.</td></tr>
+        <b>Producción terminada</b> y <b>Devolución</b> (sección 7).</td>
+        <td><b>Consumo en producción</b>, <b>Venta</b> y <b>Merma</b> (roto, vencido, perdido u otra causa).</td></tr>
     </table>
+    <p>Debajo del motivo, la app explica en una frase qué hace cada uno. Si el stock no cuadra con lo que hay de verdad (sobra o falta),
+      no se corrige aquí: se hace un <b>conteo físico</b> (sección 9) y la app registra la diferencia.</p>
     <p>Antes de confirmar, la app muestra cuánto quedará y avisa si el producto quedará bajo el mínimo o agotado. No deja sacar más de lo que hay.</p>
     <h3>Me equivoqué: anular un movimiento</h3>
     <p>En <b>Historial</b>, toca <b class="btn">Anular</b> en el movimiento y escribe el motivo. El movimiento queda tachado (no se borra) y el
@@ -157,16 +159,38 @@
     </ul>
     <div class="consejo">El stock que había antes de activar los lotes aparece como «Sin lote» y se usa primero.</div>
 
-    <h2 id="produccion">7. Recetas y producción</h2>
+    <h2 id="produccion">7. Recetas, producción y reproceso</h2>
     <p>En la ficha de un producto terminado, <b class="btn">Crear receta</b>: indica cuántas unidades rinde una tanda y qué insumos lleva.
       Luego, al registrar una <b>Entrada → Producción terminada</b>, la app muestra los insumos que se descontarán, avisa si no alcanzan y
       calcula el costo de la producción. Se puede desmarcar «Descontar los insumos de la receta» si ya se descontaron a mano.</p>
+    <h3 id="devoluciones">Devoluciones con fallas</h3>
+    <p>Cuando el cliente devuelve producto: <b>Entrada → Devolución</b>. Escribe cuántas vuelven (por ejemplo 30 cajas), el <b>lote</b> de
+      donde salieron y, en «¿cuántas vienen con fallas?», las defectuosas (por ejemplo 5). Las buenas vuelven al almacén para venderse; las
+      que tienen fallas pasan al almacén <b>Reproceso</b>, que la app crea sola. Desde Reproceso no se puede vender: solo se usa para reprocesar.</p>
+    <h3 id="reproceso">Reproceso: agregar las cajas con fallas a un lote nuevo</h3>
+    <p>Al registrar la <b>Producción terminada</b> del lote nuevo, marca <b>Agregar unidades con fallas (reproceso)</b> e indica:</p>
+    <ul>
+      <li><b>Cantidad:</b> cuántas salieron de verdad en total (por ejemplo 161 cajas, si hubo merma).</li>
+      <li><b>Con fallas que se agregan</b> (5 cajas) y <b>de qué lote</b> son.</li>
+      <li><b>Materia prima nueva para:</b> lo que rendiría la tanda nueva sola, sin lo reprocesado (por ejemplo 157 cajas = 1 tanda).
+        Con eso la app descuenta la materia prima nueva.</li>
+    </ul>
+    <p>La app calcula la <b>materia prima que ya traen</b> las cajas con fallas, con lo que de verdad consumió su lote original
+      (por ejemplo: si el lote de 157 cajas llevó 50 kg de soda cáustica, 5 cajas traen 1.59 kg). Esa materia prima <b>no vuelve a salir</b>
+      del inventario: ya se descontó cuando se fabricó el primer lote. Queda anotada en el recorrido del lote nuevo.</p>
+    <p>Si alguna caja con fallas ya no sirve ni para reprocesar, haz un <b>conteo físico</b> del almacén Reproceso con lo que de verdad queda.</p>
+    <h3 id="fiscalizados">Insumos fiscalizados</h3>
+    <p>Al editar un insumo (soda cáustica, carbonato de calcio…) marca <b>Insumo fiscalizado</b>. En <b>Stock bajo → Insumos fiscalizados</b>
+      eliges el mes y ves, por insumo: stock inicial, compras, <b>consumo en producción</b> (solo la materia prima nueva), otras entradas y
+      salidas, stock final y, aparte, lo que volvió <b>en reprocesos</b>. Debajo, cada producción con cuánto llevó de cada insumo, nuevo y
+      reprocesado. Se puede exportar a Excel o imprimir para cuadrar con lo que se declara.</p>
 
     <h2 id="almacenes">8. Varios almacenes y traslados</h2>
     <p>Si la mercadería se guarda en más de un lugar (por ejemplo, materia prima y producto terminado), el administrador crea los almacenes en
       <b>Ajustes → Almacenes</b>. Con uno solo, la app funciona como siempre; con dos o más:</p>
     <ul>
-      <li>En el <b>Inventario</b> aparecen botones para ver el stock de cada almacén; «Todos los almacenes» muestra el total.</li>
+      <li>En el <b>Inventario</b> aparecen botones para cada almacén: al tocar uno se ven solo los productos que tienen stock ahí,
+        separados en <b>Productos terminados</b> e <b>Insumos</b>. «Todos los almacenes» muestra todos los productos con su total.</li>
       <li>Cada <b>entrada</b> dice a qué almacén entra y cada <b>salida</b>, de cuál sale. No se puede sacar de un almacén más de lo que tiene.</li>
       <li>En una <b>producción</b> se elige de qué almacén se toman los insumos («Insumos desde»).</li>
       <li>Para pasar stock de un almacén a otro: ficha del producto → <b class="btn">Trasladar</b>. El total no cambia y el traslado no cuenta como

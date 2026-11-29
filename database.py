@@ -31,6 +31,10 @@ COLUMNAS_NUEVAS = {
         "rinde": "FLOAT NOT NULL DEFAULT 1",
         "usa_lotes": "BOOLEAN NOT NULL DEFAULT 0",
         "vida_util_dias": "INTEGER NOT NULL DEFAULT 0",
+        "fiscalizado": "BOOLEAN NOT NULL DEFAULT 0",
+    },
+    "almacenes": {
+        "reproceso": "BOOLEAN NOT NULL DEFAULT 0",
     },
     "sesiones": {
         "ultima_actividad": "DATETIME",

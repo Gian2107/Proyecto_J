@@ -21,11 +21,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, delete, func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote, Registro, Almacen, StockActual)
+                    Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -387,6 +387,7 @@ class ProductoNuevo(BaseModel):
     # None = no se envió: al crear vale False / 0, al editar se conserva
     usa_lotes: bool | None = None
     vida_util_dias: int | None = Field(None, ge=0, le=36500)
+    fiscalizado: bool | None = None
 
 
 class ProveedorNuevo(BaseModel):
@@ -437,6 +438,8 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
         limpio["usa_lotes"] = datos.usa_lotes
     if datos.vida_util_dias is not None:
         limpio["vida_util_dias"] = datos.vida_util_dias
+    if datos.fiscalizado is not None:
+        limpio["fiscalizado"] = datos.fiscalizado
     return limpio
 
 
@@ -459,9 +462,18 @@ class MovimientoNuevo(BaseModel):
     lote: str | None = Field(None, max_length=50)
     vencimiento: date | None = None
     lote_id: int | None = None
+    # Devolución: de lo devuelto, cuánto viene con fallas (va al almacén Reproceso). Misma unidad que cantidad
+    defectuosas: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
+    # Producción con reproceso: unidades con fallas que se agregan (salen del almacén Reproceso), de qué
+    # lote (0 = sin lote, None = primero lo que vence antes) y para cuántas unidades es la materia prima
+    # nueva (None = lo producido menos lo reprocesado). Misma unidad que cantidad
+    reproceso: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
+    reproceso_lote_id: int | None = None
+    base_receta: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
 
 
 MOTIVO_PRODUCCION = "producción terminada"
+MOTIVO_DEVOLUCION = "devolución"
 
 
 class LineaReceta(BaseModel):
@@ -533,7 +545,8 @@ def diferencias(antes: dict, despues: dict, nombres: dict[str, str]) -> list[str
 
 CAMPOS_PRODUCTO = {"codigo": "código", "nombre": "nombre", "tipo": "tipo", "unidad": "unidad",
                    "stock_minimo": "stock mínimo", "costo": "costo", "precio": "precio", "proveedor": "proveedor",
-                   "usa_lotes": "controla lotes", "vida_util_dias": "vida útil (días)"}
+                   "usa_lotes": "controla lotes", "vida_util_dias": "vida útil (días)",
+                   "fiscalizado": "fiscalizado"}
 
 
 def datos_para_registro(db: Session, producto: Producto) -> dict:
@@ -547,11 +560,11 @@ NO_TRASLADO = ~Movimiento.motivo.like("traslado %")   # un traslado no es entrad
 
 
 def almacen_principal(db: Session) -> Almacen:
-    """El primer almacén activo. Si no hay ninguno, se crea el «Almacén principal»."""
-    a = db.scalar(select(Almacen).where(Almacen.activo).order_by(Almacen.id))
+    """El primer almacén activo (sin contar el de reproceso). Si no hay ninguno, se crea el «Almacén principal»."""
+    a = db.scalar(select(Almacen).where(Almacen.activo, Almacen.reproceso.is_(False)).order_by(Almacen.id))
     if a:
         return a
-    a = db.scalar(select(Almacen).order_by(Almacen.id))
+    a = db.scalar(select(Almacen).where(Almacen.reproceso.is_(False)).order_by(Almacen.id))
     if a:
         a.activo = True
     else:
@@ -2128,7 +2141,7 @@ async def cambiar_activo(
         stock = calcular_stock(db, producto_id)
         if stock > 0:
             raise HTTPException(400, f"Todavía hay {stock:g} {producto.unidad} de {producto.nombre}. "
-                                     "Registra la salida o un ajuste hasta dejarlo en 0 antes de desactivarlo.")
+                                     "Registra la salida (o una merma) hasta dejarlo en 0 antes de desactivarlo.")
     if producto.activo != datos.activo:
         registrar(db, admin, "producto", f"{'Reactivó' if datos.activo else 'Desactivó'} {producto.codigo} {producto.nombre}")
     producto.activo = datos.activo
@@ -2161,6 +2174,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "presentaciones": presentaciones.get(p.id, []),
             "usa_lotes": p.usa_lotes,
             "vida_util_dias": p.vida_util_dias,
+            "fiscalizado": p.fiscalizado,
             "vencimiento": vencimientos.get(p.id) if p.usa_lotes else None,
             "stock_almacenes": {str(a): st for a, st in por_almacen.get(p.id, {}).items()},
         }
@@ -2211,7 +2225,30 @@ def datos_almacen(db: Session, a: Almacen, principal_id: int) -> dict:
         select(Movimiento.producto_id).where(Movimiento.almacen_id == a.id, VIGENTE)
         .group_by(Movimiento.producto_id).having(func.sum(Movimiento.cantidad) > 1e-9).subquery()))
     return {"id": a.id, "nombre": a.nombre, "activo": a.activo, "principal": a.id == principal_id,
-            "productos_con_stock": con_stock or 0}
+            "reproceso": a.reproceso, "productos_con_stock": con_stock or 0}
+
+
+NOMBRE_REPROCESO = "Reproceso"
+
+
+def almacen_reproceso(db: Session, crear: bool = True) -> Almacen | None:
+    """El almacén donde esperan las unidades devueltas con fallas. Se crea con la primera devolución
+    con fallas (así, quien no lo usa no ve un almacén de más)."""
+    a = db.scalar(select(Almacen).where(Almacen.reproceso).order_by(Almacen.id))
+    if a or not crear:
+        if a and not a.activo and crear:
+            a.activo = True
+        return a
+    almacen_principal(db)   # el principal tiene que existir antes, para que no sea este
+    nombre = NOMBRE_REPROCESO
+    n = 2
+    while db.scalar(select(Almacen).where(func.lower(Almacen.nombre) == nombre.lower())):
+        nombre = f"{NOMBRE_REPROCESO} {n}"
+        n += 1
+    a = Almacen(nombre=nombre, reproceso=True)
+    db.add(a)
+    db.flush()
+    return a
 
 
 @app.get("/almacenes")
@@ -2263,7 +2300,7 @@ def activar_almacen(almacen_id: int, datos: EstadoActivo, db: Session = Depends(
     if not a:
         raise HTTPException(404, "Almacén no encontrado")
     if not datos.activo and a.activo:
-        if len(almacenes_activos(db)) <= 1:
+        if not a.reproceso and len([x for x in almacenes_activos(db) if not x.reproceso]) <= 1:
             raise HTTPException(400, "Tiene que quedar al menos un almacén activo")
         con_stock = datos_almacen(db, a, 0)["productos_con_stock"]
         if con_stock:
@@ -2500,9 +2537,15 @@ def trazabilidad_lote(lote_id: int, db: Session = Depends(get_db), usuario: Usua
                  "lote": nombre_lote(c.lote_id), "lote_id": c.lote_id}
                 for c, i in db.execute(select(Movimiento, Producto).join(Producto, Producto.id == Movimiento.producto_id)
                                        .where(Movimiento.origen_id == m.id).order_by(Producto.nombre))]
-        if m.origen_id:
+            reproc = db.execute(select(ReprocesoInsumo, Producto).join(Producto, Producto.id == ReprocesoInsumo.insumo_id)
+                                .where(ReprocesoInsumo.produccion_id == m.id).order_by(Producto.nombre)).all()
+            if reproc:
+                dato["materia_reprocesada"] = [
+                    {"producto": i.nombre, "unidad": i.unidad, "cantidad": r.cantidad, "fiscalizado": i.fiscalizado,
+                     "estimado": r.estimado} for r, i in reproc]
+        origen = db.get(Movimiento, m.origen_id) if m.origen_id else None
+        if origen and origen.motivo == MOTIVO_PRODUCCION:
             # Se usó en una producción: qué se produjo y en qué lote
-            origen = db.get(Movimiento, m.origen_id)
             hecho = db.get(Producto, origen.producto_id)
             dato["produccion"] = {"producto": hecho.nombre, "codigo": hecho.codigo, "unidad": hecho.unidad,
                                   "cantidad": origen.cantidad, "lote": nombre_lote(origen.lote_id),
@@ -2606,12 +2649,29 @@ async def registrar_movimiento(
             raise HTTPException(400, "Esa presentación no es de este producto. Recarga la página.")
         cantidad_presentacion = datos.cantidad
         datos.cantidad = round(datos.cantidad * presentacion.factor, 6)
+        for campo in ("defectuosas", "reproceso", "base_receta"):
+            if getattr(datos, campo) is not None:
+                setattr(datos, campo, round(getattr(datos, campo) * presentacion.factor, 6))
         if abs(datos.cantidad) > MAX_CANTIDAD:
             raise HTTPException(400, "La cantidad es demasiado grande")
         if datos.costo_unitario is not None:
             datos.costo_unitario = round(datos.costo_unitario / presentacion.factor, 6)
 
     almacen = resolver_almacen(db, datos.almacen_id)
+    # Merma («merma: vencido»…); «ajuste» era su nombre anterior
+    if almacen.reproceso and motivo.split(":")[0] not in ("merma", "ajuste"):
+        raise HTTPException(400, f"{almacen.nombre} solo guarda lo devuelto con fallas: úsalo en una producción "
+                                 "(reproceso) o trasládalo a otro almacén.")
+    defectuosas = round(datos.defectuosas or 0, 6) if motivo == MOTIVO_DEVOLUCION and datos.cantidad > 0 else 0
+    if defectuosas and defectuosas > datos.cantidad + 1e-9:
+        raise HTTPException(400, "Las unidades con fallas no pueden ser más que las devueltas")
+    if motivo == MOTIVO_DEVOLUCION and datos.cantidad > 0 and producto.usa_lotes:
+        codigo = (datos.lote or "").strip().upper()
+        if codigo and not db.scalar(select(Lote).where(Lote.producto_id == producto.id, Lote.codigo == codigo)):
+            raise HTTPException(400, f"El lote {codigo} no existe: lo devuelto vuelve al lote de donde salió")
+    reproceso = None
+    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and (datos.reproceso or 0) > 1e-9:
+        reproceso = preparar_reproceso(db, producto, datos)
     varios = len(almacenes_activos(db)) > 1
     stock_actual = calcular_stock(db, producto_id)
     if stock_actual + datos.cantidad < -1e-9:
@@ -2636,10 +2696,14 @@ async def registrar_movimiento(
     # Producción con receta: se revisan todos los insumos antes de registrar nada
     consumos = []
     almacen_insumos = almacen
-    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and datos.usar_receta:
+    # Con reproceso, la materia prima nueva es para lo producido menos lo reprocesado (o lo que se indique)
+    base = datos.cantidad
+    if reproceso:
+        base = datos.base_receta if datos.base_receta is not None else max(datos.cantidad - reproceso["cantidad"], 0)
+    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and datos.usar_receta and base > 1e-9:
         if datos.almacen_insumos_id is not None:
             almacen_insumos = resolver_almacen(db, datos.almacen_insumos_id)
-        consumos = consumos_de_produccion(db, producto, datos.cantidad, almacen_insumos.id)
+        consumos = consumos_de_produccion(db, producto, base, almacen_insumos.id)
         faltan = [f"{i.nombre} (necesitas {c:g} {i.unidad}, hay {s:g})" for i, c, s in consumos if s < c - 1e-9]
         if faltan:
             raise HTTPException(400, "No alcanzan los insumos" + (f" en {almacen_insumos.nombre}" if varios else "") +
@@ -2647,22 +2711,44 @@ async def registrar_movimiento(
         # Con la receta exacta (no con los consumos redondeados): así no depende del tamaño de la producción
         lineas = db.scalars(select(RecetaInsumo).where(RecetaInsumo.producto_id == producto.id)).all()
         costo_receta = sum(l.cantidad * db.get(Producto, l.insumo_id).costo for l in lineas) / (producto.rinde or 1)
+        if reproceso and costo_receta > 0:
+            # Lo reprocesado entra con el costo que ya tenía: el costo es el promedio de las dos partes
+            costo_receta = (costo_receta * base + producto.costo * reproceso["cantidad"]) / datos.cantidad
         if costo_receta > 0:
             costo = round(costo_receta, 4)
             producto.costo = costo   # el costo del producto terminado es el de su última producción
 
+    # Devolución con fallas: las buenas entran al almacén elegido y las con fallas al de reproceso,
+    # en dos movimientos unidos (anular la devolución deshace las dos partes)
+    buenas = round(datos.cantidad - defectuosas, 6)
+    alm_fallas = almacen_reproceso(db) if defectuosas > 1e-9 else None
+    if defectuosas > 1e-9 and buenas <= 1e-9:
+        almacen, buenas = alm_fallas, defectuosas   # todo vino con fallas: un solo movimiento
+        defectuosas = 0
+        alm_fallas = None
+        varios = True
+    proporcion = buenas / datos.cantidad if presentacion else 1
     movimiento = Movimiento(
-        producto_id=producto_id, cantidad=datos.cantidad,
+        producto_id=producto_id, cantidad=buenas,
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
         costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
         proveedor_id=proveedor_id,
         presentacion=texto_presentacion(presentacion, producto) if presentacion else None,
-        cantidad_presentacion=abs(cantidad_presentacion) if presentacion else None,
+        cantidad_presentacion=round(abs(cantidad_presentacion) * proporcion, 6) if presentacion else None,
         lote_id=lote.id if lote else None,
         almacen_id=almacen.id,
     )
     db.add(movimiento)
     db.flush()   # para tener el id de la producción
+    if alm_fallas:
+        db.add(Movimiento(
+            producto_id=producto_id, cantidad=defectuosas, motivo=f"{MOTIVO_DEVOLUCION} con fallas (para reproceso)",
+            usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=costo,
+            presentacion=movimiento.presentacion,
+            cantidad_presentacion=round(abs(cantidad_presentacion) - movimiento.cantidad_presentacion, 6) if presentacion else None,
+            lote_id=lote.id if lote else None, almacen_id=alm_fallas.id, origen_id=movimiento.id))
+    if reproceso:
+        registrar_reproceso(db, producto, movimiento, reproceso, usuario)
     totales_insumos = {i.id: calcular_stock(db, i.id) for i, _c, _s in consumos}
     for insumo, cantidad, _stock in consumos:
         # Insumos con lotes: se descuenta primero de lo que vence antes (puede tocar varios lotes)
@@ -2677,11 +2763,11 @@ async def registrar_movimiento(
             ))
     db.commit()
 
-    nuevo_stock = stock_actual + datos.cantidad
+    nuevo_stock = calcular_stock(db, producto_id)
     await avisar_cambio_stock(producto, stock_actual, nuevo_stock)
     for insumo, cantidad, _stock in consumos:
         await avisar_cambio_stock(insumo, totales_insumos[insumo.id], totales_insumos[insumo.id] - cantidad)
-    return {
+    respuesta = {
         "producto": producto.nombre,
         "stock_anterior": stock_actual,
         "stock_actual": nuevo_stock,
@@ -2689,6 +2775,117 @@ async def registrar_movimiento(
         "almacen": almacen.nombre if varios else None,
         "consumos": [{"nombre": i.nombre, "cantidad": c, "unidad": i.unidad} for i, c, _s in consumos],
     }
+    if alm_fallas:
+        respuesta["con_fallas"] = {"cantidad": defectuosas, "almacen": alm_fallas.nombre}
+    if reproceso:
+        respuesta["reproceso"] = {
+            "cantidad": reproceso["cantidad"], "almacen": reproceso["almacen"].nombre,
+            "contenido": [{"nombre": i.nombre, "cantidad": round(c, 4), "unidad": i.unidad}
+                          for i, c in reproceso["contenido"].items()]}
+    return respuesta
+
+
+# ---------- Reproceso: unidades con fallas que vuelven a una producción ----------
+def contenido_por_unidad(db: Session, producto: Producto, lote_id: int | None) -> tuple[dict[int, float], bool]:
+    """Materia prima que trae cada unidad de un lote: {insumo_id: cantidad}, y si es estimado.
+
+    Sale de lo que de verdad consumieron las producciones de ese lote (más lo que ya traía lo que se
+    reprocesó en ellas). Si no hay producción registrada del lote (sin lote, o lote anterior a la app),
+    se estima con la receta actual."""
+    if lote_id:
+        producciones = db.scalars(select(Movimiento).where(
+            Movimiento.producto_id == producto.id, Movimiento.lote_id == lote_id, VIGENTE,
+            Movimiento.motivo == MOTIVO_PRODUCCION, Movimiento.cantidad > 0)).all()
+        hecho = sum(m.cantidad for m in producciones)
+        if hecho > 1e-9:
+            total: dict[int, float] = {}
+            ids = [m.id for m in producciones]
+            for c in db.scalars(select(Movimiento).where(Movimiento.origen_id.in_(ids), VIGENTE,
+                                                         Movimiento.producto_id != producto.id)):
+                total[c.producto_id] = total.get(c.producto_id, 0) - c.cantidad
+            for r in db.scalars(select(ReprocesoInsumo).where(ReprocesoInsumo.produccion_id.in_(ids))):
+                total[r.insumo_id] = total.get(r.insumo_id, 0) + r.cantidad
+            return {i: c / hecho for i, c in total.items() if abs(c) > 1e-12}, False
+    lineas = db.scalars(select(RecetaInsumo).where(RecetaInsumo.producto_id == producto.id)).all()
+    return {l.insumo_id: l.cantidad / (producto.rinde or 1) for l in lineas}, True
+
+
+def preparar_reproceso(db: Session, producto: Producto, datos: MovimientoNuevo) -> dict:
+    """Revisa que haya esas unidades en el almacén Reproceso y calcula qué materia prima traen."""
+    alm = almacen_reproceso(db, crear=False)
+    cantidad = round(datos.reproceso, 6)
+    hay = calcular_stock(db, producto.id, alm.id) if alm and alm.activo else 0
+    if not alm or hay + 1e-9 < cantidad:
+        raise HTTPException(400, f"Para reprocesar {cantidad:g} {producto.unidad} tiene que haberlas en el almacén "
+                                 f"Reproceso (hay {hay:g}). Regístralas primero como devolución con fallas.")
+    if datos.base_receta is not None and datos.base_receta > datos.cantidad + 1e-9:
+        raise HTTPException(400, "La materia prima nueva no puede ser para más de lo que se produjo")
+    if producto.usa_lotes and datos.reproceso_lote_id is not None:
+        lote = db.get(Lote, datos.reproceso_lote_id) if datos.reproceso_lote_id else None
+        if datos.reproceso_lote_id and (not lote or lote.producto_id != producto.id):
+            raise HTTPException(400, "Ese lote no es de este producto. Recarga la página.")
+        en_lote = stock_de_lote(db, producto.id, lote.id if lote else None, alm.id)
+        if en_lote + 1e-9 < cantidad:
+            nombre = f"el lote {lote.codigo}" if lote else "sin lote"
+            raise HTTPException(400, f"En Reproceso solo hay {en_lote:g} {producto.unidad} de {nombre}")
+        partes = [(lote.id if lote else None, cantidad)]
+    elif producto.usa_lotes:
+        partes = repartir_por_lotes(db, producto, cantidad, alm.id)
+    else:
+        partes = [(None, cantidad)]
+    contenido: dict[Producto, float] = {}
+    estimado = False
+    for lote_id, parte in partes:
+        por_unidad, est = contenido_por_unidad(db, producto, lote_id)
+        estimado |= est
+        for insumo_id, c in por_unidad.items():
+            insumo = db.get(Producto, insumo_id)
+            contenido[insumo] = contenido.get(insumo, 0) + c * parte
+    return {"cantidad": cantidad, "almacen": alm, "partes": partes, "contenido": contenido, "estimado": estimado,
+            "costo": producto.costo}
+
+
+def registrar_reproceso(db: Session, producto: Producto, produccion: Movimiento, reproceso: dict, usuario: Usuario):
+    """Saca del almacén Reproceso las unidades usadas y guarda la materia prima que traían."""
+    for lote_id, parte in reproceso["partes"]:
+        db.add(Movimiento(
+            producto_id=producto.id, cantidad=-parte,
+            motivo=f"reprocesado en producción: {produccion.cantidad:g} {producto.nombre}"[:100],
+            usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=reproceso["costo"],
+            origen_id=produccion.id, lote_id=lote_id, almacen_id=reproceso["almacen"].id))
+    for insumo, c in reproceso["contenido"].items():
+        db.add(ReprocesoInsumo(produccion_id=produccion.id, insumo_id=insumo.id, cantidad=round(c, 6),
+                               estimado=reproceso["estimado"]))
+
+
+@app.get("/productos/{producto_id}/reproceso")
+def ver_reproceso(producto_id: int, cantidad: float = 0, lote_id: int | None = None,
+                  db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    """Para el formulario de producción: cuánto hay para reprocesar (por lote) y qué materia prima trae."""
+    producto = db.get(Producto, producto_id)
+    if not producto:
+        raise HTTPException(404, "Producto no encontrado")
+    alm = almacen_reproceso(db, crear=False)
+    if not alm or not alm.activo:
+        return {"almacen": None, "stock": 0, "lotes": [], "contenido": [], "estimado": False}
+    lotes = lotes_con_stock(db, producto, alm.id) if producto.usa_lotes else []
+    cantidad = max(0.0, min(cantidad, MAX_CANTIDAD))
+    if producto.usa_lotes and lote_id is None:
+        partes = repartir_por_lotes(db, producto, cantidad, alm.id) if cantidad else []
+    else:
+        partes = [(lote_id or None, cantidad)] if cantidad else []
+    contenido: dict[int, float] = {}
+    estimado = False
+    for lid, parte in partes:
+        por_unidad, est = contenido_por_unidad(db, producto, lid)
+        estimado |= est
+        for i, c in por_unidad.items():
+            contenido[i] = contenido.get(i, 0) + c * parte
+    return {"almacen": alm.nombre, "almacen_id": alm.id, "stock": calcular_stock(db, producto.id, alm.id),
+            "lotes": lotes, "estimado": estimado,
+            "contenido": [{"insumo_id": i, "nombre": db.get(Producto, i).nombre, "unidad": db.get(Producto, i).unidad,
+                           "fiscalizado": db.get(Producto, i).fiscalizado, "cantidad": round(c, 6)}
+                          for i, c in sorted(contenido.items(), key=lambda x: db.get(Producto, x[0]).nombre)]}
 
 
 def consumos_de_produccion(db: Session, producto: Producto, cantidad: float, almacen_id: int | None = None) -> list:
@@ -2845,6 +3042,9 @@ async def anular_movimiento(
         if origen and origen.motivo.startswith("traslado"):
             raise HTTPException(400, "Este movimiento es parte de un traslado: anula la salida del traslado "
                                      "(en el almacén de origen) y se deshace completo.")
+        if origen and origen.motivo == MOTIVO_DEVOLUCION:
+            raise HTTPException(400, "Este movimiento es parte de una devolución: anula la devolución "
+                                     "y se deshace completa.")
         raise HTTPException(400, "Este consumo es parte de una producción: anula la producción y se "
                                  "devolverán todos sus insumos.")
     if not puede_anular(m, usuario):
@@ -2865,8 +3065,11 @@ async def anular_movimiento(
 
     producto = db.get(Producto, m.producto_id)
     stock_actual = calcular_stock(db, producto.id)
-    nuevo_stock = stock_actual - m.cantidad
-    if nuevo_stock < 0:
+    # Lo que se deshace del mismo producto (la parte con fallas de una devolución, lo reprocesado)
+    nuevo_stock = stock_actual - m.cantidad - sum(
+        c.cantidad for c in db.scalars(select(Movimiento).where(
+            Movimiento.origen_id == m.id, VIGENTE, Movimiento.producto_id == m.producto_id)))
+    if nuevo_stock < -1e-9:
         raise HTTPException(400, f"No se puede anular: el stock de {producto.nombre} quedaría en "
                                  f"{nuevo_stock:g} {producto.unidad}, porque parte de esa entrada "
                                  "ya salió. Anula primero esas salidas.")
@@ -2897,6 +3100,8 @@ async def anular_movimiento(
         c.anulado_motivo = (motivo if c is m else f"se anuló la producción: {motivo}")[:200]
         c.anulado_fecha = datetime.now()
     for c in consumos:
+        if c.producto_id == producto.id:
+            continue
         insumo = db.get(Producto, c.producto_id)
         antes = calcular_stock(db, insumo.id)
         devoluciones.append((insumo, antes, antes - c.cantidad))
@@ -3260,6 +3465,87 @@ def reporte_stock_bajo(
     if es_admin(usuario):
         respuesta["costo_reponer"] = round(sum(x["costo_reponer"] for x in productos), 2)
     return respuesta
+
+
+@app.get("/fiscalizados")
+def pagina_fiscalizados(request: Request, db: Session = Depends(get_db)):
+    if not usuario_desde_token(db, request.cookies.get(COOKIE)):
+        return RedirectResponse("/login")
+    return pagina("fiscalizados.html")
+
+
+@app.get("/reportes/fiscalizados")
+def reporte_fiscalizados(desde: date | None = None, hasta: date | None = None, db: Session = Depends(get_db),
+                         _: Usuario = Depends(usuario_actual)):
+    """Insumos fiscalizados en un período: stock inicial, compras, consumo real en producción, otras
+    entradas y salidas, stock final, y la materia prima que volvió dentro de lo reprocesado.
+
+    Lo reprocesado ya se descontó cuando se fabricó el lote original: se muestra aparte y no se
+    suma al consumo, así no se cuenta dos veces."""
+    hoy = date.today()
+    desde = desde or hoy.replace(day=1)
+    hasta = hasta or hoy
+    if hasta < desde:
+        raise HTTPException(400, "La fecha final es anterior a la inicial")
+    if (hasta - desde).days > 3660:
+        raise HTTPException(400, "Elige un período de hasta 10 años")
+    ini = datetime.combine(desde, datetime.min.time())
+    fin = datetime.combine(hasta + timedelta(days=1), datetime.min.time())
+    insumos = db.scalars(select(Producto).where(Producto.fiscalizado).order_by(Producto.nombre)).all()
+    ids = [p.id for p in insumos]
+    es_consumo = Movimiento.origen_id.is_not(None) & Movimiento.motivo.like("consumo en producción%")
+
+    def sumar(*condiciones):
+        return dict(db.execute(select(Movimiento.producto_id, func.sum(Movimiento.cantidad))
+                               .where(Movimiento.producto_id.in_(ids), VIGENTE, *condiciones)
+                               .group_by(Movimiento.producto_id)).all())
+
+    en_periodo = (Movimiento.fecha >= ini, Movimiento.fecha < fin)
+    inicial = sumar(Movimiento.fecha < ini)
+    final = sumar(Movimiento.fecha < fin)
+    compras = sumar(*en_periodo, Movimiento.motivo == "compra", Movimiento.cantidad > 0)
+    consumo = sumar(*en_periodo, es_consumo)
+    otras_entradas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad > 0, Movimiento.motivo != "compra")
+    otras_salidas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad < 0, ~es_consumo)
+
+    produccion = aliased(Movimiento)
+    reprocesado = dict(db.execute(
+        select(ReprocesoInsumo.insumo_id, func.sum(ReprocesoInsumo.cantidad))
+        .join(produccion, produccion.id == ReprocesoInsumo.produccion_id)
+        .where(ReprocesoInsumo.insumo_id.in_(ids), produccion.anulado.is_(False),
+               produccion.fecha >= ini, produccion.fecha < fin)
+        .group_by(ReprocesoInsumo.insumo_id)).all())
+
+    # Detalle por producción: cuánto de cada fiscalizado fue nuevo y cuánto venía en lo reprocesado
+    detalle: dict[int, dict] = {}
+    for c in db.scalars(select(Movimiento).where(Movimiento.producto_id.in_(ids), VIGENTE, es_consumo, *en_periodo)):
+        detalle.setdefault(c.origen_id, {}).setdefault(c.producto_id, [0.0, 0.0])[0] -= c.cantidad
+    for r, p in db.execute(select(ReprocesoInsumo, produccion).join(produccion, produccion.id == ReprocesoInsumo.produccion_id)
+                           .where(ReprocesoInsumo.insumo_id.in_(ids), produccion.anulado.is_(False),
+                                  produccion.fecha >= ini, produccion.fecha < fin)):
+        detalle.setdefault(p.id, {}).setdefault(r.insumo_id, [0.0, 0.0])[1] += r.cantidad
+    producciones = []
+    for pid, por_insumo in detalle.items():
+        m = db.get(Movimiento, pid)
+        hecho = db.get(Producto, m.producto_id)
+        reproc = -sum(c.cantidad for c in db.scalars(select(Movimiento).where(
+            Movimiento.origen_id == m.id, VIGENTE, Movimiento.producto_id == m.producto_id)))
+        producciones.append({
+            "id": m.id, "fecha": m.fecha.strftime("%d/%m/%Y"), "orden": m.fecha.isoformat(),
+            "producto": hecho.nombre, "unidad": hecho.unidad, "cantidad": m.cantidad, "reprocesado": reproc,
+            "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion,
+            "lote": db.get(Lote, m.lote_id).codigo if m.lote_id else None, "lote_id": m.lote_id,
+            "insumos": {str(i): {"nuevo": round(v[0], 6), "reprocesado": round(v[1], 6)} for i, v in por_insumo.items()}})
+    producciones.sort(key=lambda x: x["orden"])
+    r6 = lambda d, i, signo=1: round(signo * (d.get(i) or 0), 6)
+    return {
+        "desde": desde.isoformat(), "hasta": hasta.isoformat(),
+        "insumos": [{"id": p.id, "codigo": p.codigo, "nombre": p.nombre, "unidad": p.unidad, "activo": p.activo,
+                     "stock_inicial": r6(inicial, p.id), "compras": r6(compras, p.id), "consumo": r6(consumo, p.id, -1),
+                     "otras_entradas": r6(otras_entradas, p.id), "otras_salidas": r6(otras_salidas, p.id, -1),
+                     "stock_final": r6(final, p.id), "reprocesado": r6(reprocesado, p.id)} for p in insumos],
+        "producciones": producciones,
+    }
 
 
 @app.get("/reportes/resumen")

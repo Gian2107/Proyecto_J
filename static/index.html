@@ -63,6 +63,21 @@
     .mov-receta h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: var(--tinta-suave); }
     .mov-receta .receta-lista { border-top: none; }
     .mov-receta .receta-lista li { padding: 4px 0; border-bottom: none; font-size: 14px; }
+
+    /* Secciones: título de cada bloque y su contenido, siempre a la vista; pestañas de la ficha */
+    .grupo + .grupo { margin-top: 28px; }
+    .grupo-tit { margin: 0 0 10px; font-size: 20px; font-weight: 700; }
+    .bloque-tit { margin: 10px 0 -6px; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--tinta-suave); }
+    .bloque-tit .tenue { text-transform: none; letter-spacing: 0; font-weight: 400; }
+    .bloque { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--linea);
+      border-radius: var(--radio-chico); background: rgba(255, 255, 255, .03); }
+    .motivo-nota { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--radio-chico); background: rgba(255, 255, 255, .05);
+      border-left: 3px solid var(--marca); font-size: 14px; }
+    .mov-receta .sub-tit { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--linea); }
+    .pestanas { gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--linea); }
+    .pestanas .chip { min-height: 38px; padding: 0 14px; }
+    .ficha .panel { display: flex; flex-direction: column; gap: 16px; }
+    .ficha .panel[hidden] { display: none; }
     .casilla { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; cursor: pointer; }
     .casilla input { width: 18px; height: 18px; min-height: 0; accent-color: var(--marca-osc); }
     .ed-lineas { display: flex; flex-direction: column; gap: 8px; }
@@ -191,10 +206,8 @@
       <div class="chips" id="chips-alm" role="group" aria-label="Almacén" hidden></div>
     </div>
 
-    <div class="lista productos">
-      <div class="lista-cab"><span>Producto</span><span>Stock</span><span>Registrar</span></div>
-      <div id="lista"></div>
-    </div>
+    <!-- Una tarjeta por sección: productos terminados e insumos -->
+    <div id="lista"></div>
   </main>
 
   <!-- Registrar entrada o salida -->
@@ -228,9 +241,24 @@
         <label class="campo" id="mov-lote-salida"><span>Sale del lote</span><select id="mov-lote-sel"></select></label>
         <p class="nota" id="mov-lote-nota"></p>
       </div>
+      <label class="campo" id="mov-fallas-caja" hidden>
+        <span id="mov-fallas-etq">De esas, ¿cuántas vienen con fallas?</span>
+        <input id="mov-fallas" type="number" inputmode="decimal" min="0" step="any" value="0">
+        <span class="nota" id="mov-fallas-nota">Las que tienen fallas van al almacén Reproceso: no se pueden vender, solo agregarse a una producción.</span>
+      </label>
       <fieldset>
         <legend>Motivo</legend>
         <div class="chips" id="mov-motivos"></div>
+        <p class="nota motivo-nota" id="mov-motivo-nota" hidden></p>
+        <div id="mov-causa-caja" style="margin-top:12px" hidden>
+          <p class="nota" style="margin:0 0 6px">¿Qué pasó?</p>
+          <div class="chips" id="mov-causa">
+            <label class="chip"><input type="radio" name="causa" value="roto" checked>Roto o dañado</label>
+            <label class="chip"><input type="radio" name="causa" value="vencido">Vencido</label>
+            <label class="chip"><input type="radio" name="causa" value="perdido">Perdido</label>
+            <label class="chip"><input type="radio" name="causa" value="">Otro</label>
+          </div>
+        </div>
       </fieldset>
       <label class="campo" id="mov-proveedor-caja" hidden>
         <span>Proveedor</span>
@@ -245,6 +273,21 @@
         <span>Insumos desde</span>
         <select id="mov-alm-ins"></select>
       </label>
+      <div class="mov-receta mov-rep" id="mov-rep-caja" hidden>
+        <label class="casilla" style="margin:0"><input type="checkbox" id="mov-rep-usar"> <strong>Agregar unidades con fallas (reproceso)</strong></label>
+        <p class="receta-pie" id="mov-rep-hay"></p>
+        <div id="mov-rep-campos" hidden>
+          <div class="rejilla-2">
+            <label class="campo"><span id="mov-rep-etq">Con fallas que se agregan</span>
+              <input id="mov-rep-cant" type="number" inputmode="decimal" min="0" step="any"></label>
+            <label class="campo" id="mov-rep-lote-caja"><span>De qué lote</span><select id="mov-rep-lote"></select></label>
+          </div>
+          <label class="campo"><span id="mov-base-etq">Materia prima nueva para</span>
+            <input id="mov-base" type="number" inputmode="decimal" min="0" step="any"></label>
+          <p class="receta-pie" id="mov-base-nota"></p>
+          <div id="mov-rep-contenido"></div>
+        </div>
+      </div>
       <div class="mov-receta" id="mov-receta" hidden></div>
       <div class="prevista" id="mov-prevista"></div>
       <p class="error-form" id="mov-error"></p>
@@ -322,6 +365,7 @@
     <form id="form-nuevo">
       <h2 id="n-titulo">Nuevo producto</h2>
       <p class="hoja-sub" id="n-sub" hidden></p>
+      <h3 class="bloque-tit">Datos del producto</h3>
       <div class="rejilla-2">
         <label class="campo"><span>Código</span><input id="n-codigo" placeholder="INS-002" maxlength="50" required></label>
         <label class="campo"><span>Tipo</span>
@@ -336,25 +380,33 @@
         <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro" maxlength="20"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
       </div>
+      <h3 class="bloque-tit">Costo y proveedor</h3>
       <div class="rejilla-2">
         <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
         <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Si se vende"></label>
       </div>
       <label class="campo"><span>Proveedor habitual</span><select id="n-proveedor"></select></label>
-      <div class="campo">
-        <span>Presentaciones <span class="tenue" style="font-weight:400">(opcional)</span></span>
+      <h3 class="bloque-tit">Presentaciones <span class="tenue">(opcional)</span></h3>
+      <div class="bloque">
         <p class="nota" style="margin:0">Cómo llega o sale el producto. Por ejemplo: 1 Cilindro = 200 kg, 1 Caja = 12 unidades.
           Así se puede registrar «3 cilindros» y la app suma 600 kg.</p>
         <div class="ed-lineas" id="n-pres"></div>
         <button type="button" class="btn btn-sec ed-agregar" id="n-pres-agregar">+ Agregar presentación</button>
       </div>
-      <div class="campo">
+      <h3 class="bloque-tit">Lotes y vencimientos</h3>
+      <div class="bloque">
         <label class="casilla" style="margin:0"><input type="checkbox" id="n-lotes"> <strong>Controlar lotes y vencimientos</strong></label>
         <p class="nota" style="margin:0">Cada entrada lleva su lote y fecha de vencimiento, y cada salida dice de qué lote sale.
           Así se sabe qué lote de insumo se usó en cada producción.</p>
+        <label class="campo" id="n-vida-caja" hidden><span>Vida útil en días <span class="tenue" style="font-weight:400">(para proponer el vencimiento al producir)</span></span>
+          <input id="n-vida" type="number" inputmode="numeric" min="0" step="1" placeholder="Ej.: 180"></label>
       </div>
-      <label class="campo" id="n-vida-caja" hidden><span>Vida útil en días <span class="tenue" style="font-weight:400">(para proponer el vencimiento al producir)</span></span>
-        <input id="n-vida" type="number" inputmode="numeric" min="0" step="1" placeholder="Ej.: 180"></label>
+      <h3 class="bloque-tit">Insumo fiscalizado</h3>
+      <div class="bloque">
+        <label class="casilla" style="margin:0"><input type="checkbox" id="n-fisc"> <strong>Es un insumo fiscalizado</strong></label>
+        <p class="nota" style="margin:0">Por ejemplo soda cáustica o carbonato de calcio. Sale en el reporte de insumos fiscalizados,
+          con lo que se compró, lo que se consumió de verdad y lo que volvió dentro de un reproceso.</p>
+      </div>
       <div class="prevista" id="n-prevista" hidden></div>
       <p class="error-form" id="n-error"></p>
       <div class="hoja-acciones">
@@ -418,9 +470,11 @@
   <script src="/recursos/graficos.js"></script>
   <script>
     const MOTIVOS = {
-      entrada: ["compra", "producción terminada", "ajuste"],
-      salida: ["consumo en producción", "venta", "ajuste"],
+      // Lo que sobra o falta al contar se corrige con el conteo físico; aquí solo las mermas del día a día
+      entrada: ["compra", "producción terminada", "devolución"],
+      salida: ["consumo en producción", "venta", "merma"],
     };
+    const ETIQUETA_MOTIVO = { "merma": "Merma (roto, vencido, perdido)" };
     let productos = [];
     let filtro = "todos";
     let mov = null; // { producto, tipo }
@@ -508,11 +562,16 @@
       const base = filtro === "desactivados" ? inactivos : activos;
       const visibles = base.filter(p =>
         (filtro === "todos" || filtro === "desactivados" || p.estado === filtro) &&
-        (p.codigo + " " + p.nombre).toLowerCase().includes(texto));
+        (p.codigo + " " + p.nombre).toLowerCase().includes(texto) &&
+        // Con un almacén elegido: solo lo que hay en él (los agotados no tienen stock en ninguno, se muestran igual)
+        (!almSel || filtro === "desactivados" || filtro === "agotado" || stockEn(p, almSel) > 0));
 
       const lista = document.getElementById("lista");
       if (!visibles.length) {
-        lista.innerHTML = filtro === "desactivados" && !texto
+        lista.innerHTML = almSel && filtro !== "desactivados" && productos.length
+          ? `<div class="vacio"><strong>${texto ? "Ningún producto coincide" : `No hay stock en ${esc(nombreAlm(almSel))}`}</strong>${
+              texto ? "Prueba con otro nombre o quita el filtro." : "Elige «Todos los almacenes» para ver todos los productos."}</div>`
+          : filtro === "desactivados" && !texto
           ? `<div class="vacio"><strong>No hay productos desactivados</strong>Desactiva desde la ficha los productos que ya no uses.</div>`
           : productos.length
           ? `<div class="vacio"><strong>Ningún producto coincide</strong>Prueba con otro nombre o quita el filtro.</div>`
@@ -521,9 +580,24 @@
                 ? "Pide al administrador que agregue el primero."
                 : `Agrégalos uno por uno con “Nuevo producto”, o todos de una vez desde Excel.
                    <div style="margin-top:14px"><button class="btn" onclick="abrirImportar()">Importar desde Excel</button></div>`}</div>`;
+        lista.innerHTML = `<div class="lista">${lista.innerHTML}</div>`;   // el aviso va en su tarjeta
         return;
       }
-      lista.innerHTML = visibles.map(p => `
+      // Dos secciones: productos terminados e insumos
+      const grupos = [["Productos terminados", visibles.filter(p => p.tipo === "terminado")],
+                      ["Insumos", visibles.filter(p => p.tipo !== "terminado")]].filter(([, l]) => l.length);
+      lista.innerHTML = grupos.map(([titulo, l]) => `
+        <section class="grupo">
+          <h2 class="grupo-tit">${titulo}</h2>
+          <div class="lista productos">
+            <div class="lista-cab"><span>Producto</span><span>Stock</span><span>Registrar</span></div>
+            ${l.map(filaProducto).join("")}
+          </div>
+        </section>`).join("");
+    }
+
+    function filaProducto(p) {
+      return `
         <article class="fila producto ${p.activo ? "estado-" + p.estado : "inactivo"}">
           <div class="p-info">
             <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span></span>
@@ -551,7 +625,7 @@
             <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${stockEn(p, almSel) <= 0 ? "disabled" : ""}>− Salida</button>`
             : `<button class="btn btn-sec" onclick="abrirActivo(${p.id})">Reactivar</button>`}
           </div>
-        </article>`).join("");
+        </article>`;
     }
 
     document.getElementById("buscar").addEventListener("input", dibujar);
@@ -574,21 +648,25 @@
       document.getElementById("mov-alm-caja").hidden = !varios();
       if (varios()) {
         const selAlm = document.getElementById("mov-alm");
-        const opciones = tipo === "salida" ? almacenes.filter(a => stockEn(producto, a.id) > 0) : almacenes;
+        // El almacén Reproceso no se elige aquí: se llena con las devoluciones con fallas y se vacía al reprocesar
+        const normales = almacenes.filter(a => !a.reproceso);
+        const opciones = tipo === "salida" ? normales.filter(a => stockEn(producto, a.id) > 0) : normales;
         selAlm.innerHTML = opciones.map(a =>
           `<option value="${a.id}">${esc(a.nombre)} · hay ${num(stockEn(producto, a.id))}</option>`).join("");
         const mayor = [...opciones].sort((a, b) => stockEn(producto, b.id) - stockEn(producto, a.id))[0];
         selAlm.value = opciones.some(a => String(a.id) === almSel) ? almSel : String((tipo === "salida" ? mayor : opciones[0])?.id ?? "");
         document.getElementById("mov-alm-etq").textContent = tipo === "entrada" ? "Entra al almacén" : "Sale del almacén";
         const selIns = document.getElementById("mov-alm-ins");
-        selIns.innerHTML = almacenes.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
+        selIns.innerHTML = almacenes.filter(a => !a.reproceso).map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
         let ins = "";
         try { ins = localStorage.getItem("almacen_insumos") || ""; } catch (_) {}
         selIns.value = almacenes.some(a => String(a.id) === ins) ? ins : selAlm.value;
       }
       textoActual();
       document.getElementById("mov-motivos").innerHTML = MOTIVOS[tipo].map((m, i) => `
-        <label class="chip"><input type="radio" name="motivo" value="${m}" ${i === 0 ? "checked" : ""}>${m[0].toUpperCase() + m.slice(1)}</label>`).join("");
+        <label class="chip"><input type="radio" name="motivo" value="${m}" ${i === 0 ? "checked" : ""}>${ETIQUETA_MOTIVO[m] || m[0].toUpperCase() + m.slice(1)}</label>`).join("");
+      document.querySelector('input[name="causa"][value="roto"]').checked = true;
+      ayudaMotivo();
       const ok = document.getElementById("mov-ok");
       ok.textContent = tipo === "entrada" ? "Registrar entrada" : "Registrar salida";
       ok.className = "btn " + (tipo === "entrada" ? "btn-entrada" : "btn-salida");
@@ -605,7 +683,13 @@
       cambiarPresentacion();
       llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
       document.getElementById("mov-receta").innerHTML = "";
+      document.getElementById("mov-fallas").value = 0;
+      document.getElementById("mov-rep-usar").checked = false;
+      document.getElementById("mov-rep-cant").value = "";
+      document.getElementById("mov-base").value = "";
+      delete mov.baseEditada;
       cargarRecetaMov(producto);
+      cargarReproceso(producto);
       prepararLotes(producto, tipo);
       cant.value = 1;
       prever();
@@ -670,10 +754,133 @@
       const vence = document.getElementById("mov-vence");
       vence.disabled = !!existe?.vencimiento;
       if (existe?.vencimiento) vence.value = existe.vencimiento;
-      document.getElementById("mov-lote-nota").className = "nota";
-      document.getElementById("mov-lote-nota").textContent = !codigo ? "Escribe el lote (está en la etiqueta del proveedor o en tu orden de producción)."
+      // En una devolución el lote ya existe: su vencimiento no se cambia
+      vence.closest(".campo").hidden = esDevolucion();
+      const nota = document.getElementById("mov-lote-nota");
+      nota.className = "nota" + (esDevolucion() && codigo && !existe ? " mal" : "");
+      nota.textContent = esDevolucion()
+        ? (!codigo ? "Escribe el lote de donde salió (está en la caja)." : existe ? `Vuelve al lote ${codigo}.` : `El lote ${codigo} no existe: revisa el código de la caja.`)
+        : !codigo ? "Escribe el lote (está en la etiqueta del proveedor o en tu orden de producción)."
         : existe ? `Se suma al lote ${codigo}, que ya existe.` : "Lote nuevo.";
     }
+    const esDevolucion = () => mov?.tipo === "entrada" &&
+      document.querySelector('input[name="motivo"]:checked')?.value === "devolución";
+
+    // Al elegir devolución, el lote propuesto (uno nuevo) no sirve: se vacía para escribir el de la caja
+    document.getElementById("mov-motivos").addEventListener("change", () => {
+      if (!mov?.lotes || mov.tipo !== "entrada") return;
+      const lote = document.getElementById("mov-lote");
+      if (esDevolucion() && lote.value === mov.lotes.sugerido) lote.value = "";
+      else if (!esDevolucion() && !lote.value) lote.value = mov.lotes.sugerido;
+      revisarLoteEntrada();
+    });
+
+    // Qué hace cada motivo, en una frase (para productos terminados e insumos)
+    const AYUDA_ENTRADA = {
+      terminado: {
+        "compra": "Llega comprado a un proveedor, ya listo para vender. Si anotas el costo, pasa a ser el del producto.",
+        "producción terminada": "Se fabricó aquí. Si tiene receta, descuenta los insumos solo y guarda el lote.",
+        "devolución": "Regresa de un cliente. Indica cuántas vienen con fallas: esas van al almacén Reproceso.",
+      },
+      insumo: {
+        "compra": "Llega comprado a un proveedor. Si anotas el costo, pasa a ser el del insumo. Cuenta como compra en el reporte de fiscalizados.",
+        "producción terminada": "Se preparó aquí mismo (por ejemplo, una mezcla). Si tiene receta, descuenta sus insumos solo.",
+        "devolución": "Regresa sin usar desde producción o desde un cliente.",
+      },
+    };
+    const AYUDA_SALIDA = {
+      terminado: {
+        "venta": "Sale para un cliente. Cuenta en las ventas del reporte, con el precio de venta del producto.",
+        "consumo en producción": "Se usa como parte de otro producto que se fabrica (por ejemplo, para armar un pack).",
+        "merma": "Producto que se pierde: roto, vencido o extraviado. No es una venta. Si el stock no cuadra al contar, usa el conteo físico.",
+      },
+      insumo: {
+        "venta": "Se vende el insumo tal cual a un cliente. Cuenta en las ventas del reporte.",
+        "consumo en producción": "Se gastó en producción. Si el producto tiene receta, mejor registra la producción: descuenta los insumos solo.",
+        "merma": "Insumo que se pierde: dañado, vencido, derramado o extraviado. Si el stock no cuadra al contar, usa el conteo físico.",
+      },
+    };
+    function ayudaMotivo() {
+      const nota = document.getElementById("mov-motivo-nota");
+      const motivo = document.querySelector('input[name="motivo"]:checked')?.value;
+      const ayuda = mov && (mov.tipo === "salida" ? AYUDA_SALIDA : AYUDA_ENTRADA);
+      const texto = ayuda && ayuda[mov.producto.tipo === "terminado" ? "terminado" : "insumo"][motivo];
+      nota.hidden = !texto;
+      nota.textContent = texto || "";
+      document.getElementById("mov-causa-caja").hidden = !(mov?.tipo === "salida" && motivo === "merma");
+    }
+    document.getElementById("mov-motivos").addEventListener("change", ayudaMotivo);
+
+    // ---------- Devolución con fallas y reproceso ----------
+    const unidadMov = () => presMov()?.nombre || mov?.producto.unidad || "";
+    const factorMov = () => presMov()?.factor || 1;
+
+    async function cargarReproceso(producto) {
+      mov.rep = null;
+      if (mov.tipo !== "entrada" || producto.tipo !== "terminado") return;
+      const r = await (await api(`/productos/${producto.id}/reproceso`)).json();
+      if (mov?.producto.id !== producto.id) return;
+      mov.rep = r;
+      document.getElementById("mov-rep-lote").innerHTML = `<option value="">El más antiguo</option>` +
+        r.lotes.map(l => `<option value="${l.id}">${esc(l.codigo)} · ${num(l.stock)} ${esc(producto.unidad)}</option>`).join("");
+      preverCompra();
+    }
+
+    const usaReproceso = () => esProduccion() && !!mov?.rep?.stock && document.getElementById("mov-rep-usar").checked;
+    const repCant = () => usaReproceso() ? (parseFloat(document.getElementById("mov-rep-cant").value) || 0) : 0;
+    // Para cuánto es la materia prima nueva (en la unidad del formulario)
+    const baseMov = () => usaReproceso() ? (parseFloat(document.getElementById("mov-base").value) || 0) : (parseFloat(cant.value) || 0);
+
+    let pedidoRep = 0;
+    async function preverContenido() {
+      const caja = document.getElementById("mov-rep-contenido");
+      const c = repCant() * factorMov();
+      if (!usaReproceso() || c <= 0) { caja.innerHTML = ""; return; }
+      const lote = document.getElementById("mov-rep-lote").value;
+      const mio = ++pedidoRep;
+      const r = await (await api(`/productos/${mov.producto.id}/reproceso?cantidad=${c}${mov.producto.usa_lotes && lote !== "" ? `&lote_id=${lote}` : ""}`)).json();
+      if (mio !== pedidoRep) return;
+      caja.innerHTML = r.contenido.length ? `
+        <h3 class="sub-tit">Materia prima que ya traen</h3>
+        <p class="receta-pie" style="margin-top:0">Ya se descontó al fabricar el lote original: no vuelve a salir del inventario.</p>
+        <ul class="receta-lista">${r.contenido.map(i => `<li><span>${esc(i.nombre)}${i.fiscalizado ? ' <span class="pastilla bajo">Fiscalizado</span>' : ""}</span>
+          <span class="cant">${num(i.cantidad)} ${esc(i.unidad)}</span></li>`).join("")}</ul>
+        ${r.estimado ? '<p class="receta-pie">Calculado con la receta actual: no se encontró la producción de ese lote.</p>' : ""}` : "";
+    }
+
+    function preverReproceso() {
+      const { producto } = mov;
+      const fallas = document.getElementById("mov-fallas-caja");
+      fallas.hidden = !esDevolucion();
+      document.getElementById("mov-fallas-etq").textContent = `De esas, ¿cuántas vienen con fallas? (${unidadMov()})`;
+      const caja = document.getElementById("mov-rep-caja");
+      caja.hidden = !(esProduccion() && mov.rep?.stock > 0);
+      if (caja.hidden) return "";
+      const hay = mov.rep.stock / factorMov();
+      document.getElementById("mov-rep-hay").textContent = `En ${mov.rep.almacen} hay ${num(hay)} ${unidadMov()} con fallas esperando reproceso.`;
+      const usar = document.getElementById("mov-rep-usar").checked;
+      document.getElementById("mov-rep-campos").hidden = !usar;
+      if (!usar) return "";
+      document.getElementById("mov-rep-etq").textContent = `Con fallas que se agregan (${unidadMov()})`;
+      document.getElementById("mov-base-etq").textContent = `Materia prima nueva para (${unidadMov()})`;
+      document.getElementById("mov-rep-lote-caja").hidden = !producto.usa_lotes;
+      const c = parseFloat(cant.value) || 0, rep = repCant();
+      if (!mov.baseEditada) document.getElementById("mov-base").value = Math.max(Math.round((c - rep) * 1e6) / 1e6, 0);
+      const tanda = recetaMov?.rinde ? recetaMov.rinde / factorMov() : null;
+      document.getElementById("mov-base-nota").textContent = (tanda ? `Una tanda de la receta rinde ${num(tanda)} ${unidadMov()}. ` : "") +
+        "Pon aquí lo que rendiría la materia prima nueva sola, sin contar lo reprocesado.";
+      const lote = document.getElementById("mov-rep-lote").value;
+      const enLote = producto.usa_lotes && lote !== "" ? (mov.rep.lotes.find(l => String(l.id) === lote)?.stock || 0) / factorMov() : hay;
+      if (rep > enLote + 1e-9) return `Solo hay ${num(enLote)} ${unidadMov()} con fallas${producto.usa_lotes && lote !== "" ? " de ese lote" : ""}.`;
+      if (baseMov() > c + 1e-9) return "La materia prima nueva no puede ser para más de lo que se produjo.";
+      if (rep <= 0) return "Indica cuántas con fallas se agregan.";
+      return "";
+    }
+    document.getElementById("mov-rep-usar").addEventListener("change", () => { preverCompra(); preverContenido(); });
+    document.getElementById("mov-rep-cant").addEventListener("input", () => { preverCompra(); preverContenido(); });
+    document.getElementById("mov-rep-lote").addEventListener("change", () => { preverCompra(); preverContenido(); });
+    document.getElementById("mov-base").addEventListener("input", () => { mov.baseEditada = true; preverCompra(); });
+    document.getElementById("mov-fallas").addEventListener("input", preverCompra);
     document.getElementById("mov-lote").addEventListener("input", revisarLoteEntrada);
     document.getElementById("mov-lote-sel").addEventListener("change", prever);
 
@@ -751,29 +958,35 @@
 
     // Qué insumos se descontarán y si alcanzan
     function preverReceta() {
+      let errorRep = mov ? preverReproceso() : "";
+      if (esDevolucion() && (parseFloat(document.getElementById("mov-fallas").value) || 0) > (parseFloat(cant.value) || 0) + 1e-9)
+        errorRep = "Las que vienen con fallas no pueden ser más que las devueltas.";
+      document.getElementById("mov-error").textContent = errorRep;
+      if (errorRep) document.getElementById("mov-ok").disabled = true;
       const caja = document.getElementById("mov-receta");
       const visible = esProduccion() && recetaMov && recetaMov.insumos.length;
       caja.hidden = !visible;
       document.getElementById("mov-alm-ins-caja").hidden = !(esProduccion() && mov?.producto.tiene_receta && varios());
       if (!visible) return;
       const usar = document.getElementById("usar-receta")?.checked ?? true;
-      const c = cantidadBase();
+      const c = baseMov() * factorMov();   // con reproceso, la materia prima nueva es solo para una parte
       const tandas = c / (recetaMov.rinde || 1);
       const lineas = recetaMov.insumos.map(i => ({ ...i, necesita: i.cantidad * tandas }));
       const falta = usar && lineas.some(l => l.necesita > l.stock + 1e-9);
       const costo = recetaMov.costo_unidad !== undefined ? recetaMov.costo_unidad * c : null;
       caja.className = "mov-receta" + (falta ? " falta" : "");
       caja.innerHTML = `
-        <h3>${usar ? "Se descontarán de la receta" : "No se descontarán insumos"}</h3>
-        ${usar ? `<ul class="receta-lista">${lineas.map(l => `
+        ${usar ? `<h3>Se descontarán de la receta</h3>
+          <ul class="receta-lista">${lineas.map(l => `
           <li><span>${esc(l.nombre)}</span><span class="cant ${l.necesita > l.stock + 1e-9 ? "falta" : "ok"}">${num(l.necesita)} ${esc(l.unidad)}
             <span class="tenue" style="font-weight:400">(hay ${num(l.stock)}${almIns() ? ` en ${esc(nombreAlm(almIns()))}` : ""})</span></span></li>`).join("")}</ul>
           ${falta ? `<p class="receta-pie" style="color:var(--salida)">${almIns()
             ? "No alcanza en ese almacén: traslada los insumos o registra la compra de lo que falta."
             : "No alcanza: registra primero la compra de lo que falta."}</p>` : ""}
-          ${costo !== null && costo > 0 ? `<p class="receta-pie">Costo de esta producción: <strong>${soles(costo)}</strong></p>` : ""}` : ""}
+          ${costo !== null && costo > 0 ? `<p class="receta-pie">Costo de esta producción: <strong>${soles(costo)}</strong></p>` : ""}`
+          : "<h3>No se descontarán insumos</h3>"}
         <label class="casilla"><input type="checkbox" id="usar-receta" ${usar ? "checked" : ""}> Descontar los insumos de la receta</label>`;
-      document.getElementById("mov-ok").disabled = falta || c <= 0;
+      document.getElementById("mov-ok").disabled = falta || cantidadBase() <= 0 || !!errorRep;
     }
 
     function preverCompra() {
@@ -810,13 +1023,15 @@
       ok.disabled = true;
       const pr = presMov();
       const base = cantidadBase();
-      const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo };
+      // La merma lleva su causa en el motivo: «merma: vencido»
+      const causa = motivo === "merma" ? document.querySelector('input[name="causa"]:checked')?.value : "";
+      const datosMov = { cantidad: tipo === "entrada" ? c : -c, motivo: causa ? `${motivo}: ${causa}` : motivo };
       if (pr) datosMov.presentacion_id = pr.id;
       if (producto.usa_lotes) {
         if (tipo === "entrada") {
           datosMov.lote = document.getElementById("mov-lote").value.trim();
           const vence = document.getElementById("mov-vence").value;
-          if (vence && !document.getElementById("mov-vence").disabled) datosMov.vencimiento = vence;
+          if (vence && !document.getElementById("mov-vence").disabled && !esDevolucion()) datosMov.vencimiento = vence;
           if (!datosMov.lote) { document.getElementById("mov-error").textContent = "Indica el lote."; ok.disabled = false; return; }
         } else {
           datosMov.lote_id = Number(document.getElementById("mov-lote-sel").value);
@@ -829,6 +1044,13 @@
         datosMov.proveedor_id = pv ? Number(pv) : null;
       }
       if (esProduccion()) datosMov.usar_receta = document.getElementById("usar-receta")?.checked ?? true;
+      if (esDevolucion()) datosMov.defectuosas = parseFloat(document.getElementById("mov-fallas").value) || 0;
+      if (usaReproceso() && repCant() > 0) {
+        datosMov.reproceso = repCant();
+        datosMov.base_receta = baseMov();
+        const lote = document.getElementById("mov-rep-lote").value;
+        if (producto.usa_lotes && lote !== "") datosMov.reproceso_lote_id = Number(lote);
+      }
       if (varios()) {
         datosMov.almacen_id = almMov();
         if (esProduccion()) datosMov.almacen_insumos_id = almIns();
@@ -838,9 +1060,12 @@
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
       dlgMov.close();
       const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
-      aviso(tipo === "entrada" ? (descontado.length ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
+      aviso(tipo === "entrada" ? (motivo === "devolución" ? "Devolución registrada" : descontado.length || r.datos.reproceso ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
         { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}${r.datos.almacen ? `, ${tipo === "entrada" ? "en" : "de"} ${r.datos.almacen}` : ""}. Ahora hay ${num(r.datos.stock_actual)}${r.datos.almacen ? " en total" : ""}.` +
-            (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : ""), tipo: "exito", ms: descontado.length ? 7000 : 4000 });
+            (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : "") +
+            (r.datos.con_fallas ? ` ${num(r.datos.con_fallas.cantidad / (pr?.factor || 1))} ${pr ? pr.nombre.toLowerCase() : producto.unidad} con fallas pasaron a ${r.datos.con_fallas.almacen}.` : "") +
+            (r.datos.reproceso ? ` Se reprocesaron ${num(r.datos.reproceso.cantidad / (pr?.factor || 1))} ${pr ? pr.nombre.toLowerCase() : producto.unidad} con fallas.` : ""),
+          tipo: "exito", ms: descontado.length || r.datos.con_fallas || r.datos.reproceso ? 8000 : 4000 });
     });
 
     document.querySelectorAll("[data-cerrar]").forEach(b =>
@@ -877,6 +1102,13 @@
         ${d.presentaciones.length ? `<p class="ficha-pres">Presentaciones: ${d.presentaciones.map(pr =>
             `1 ${esc(pr.nombre)} = ${num(pr.factor)} ${u}`).join(" · ")}${enPresentacion(d.stock, d.unidad, d.presentaciones)
             ? ` — hay ${esc(enPresentacion(d.stock, d.unidad, d.presentaciones))}` : ""}</p>` : ""}
+        <div class="chips pestanas" role="tablist" aria-label="Secciones de la ficha">
+          <button type="button" class="chip" role="tab" data-pestana="resumen">Stock</button>
+          ${d.usa_lotes ? `<button type="button" class="chip" role="tab" data-pestana="lotes">Lotes <span class="cuenta">${d.lotes.length}</span></button>` : ""}
+          ${d.tipo === "terminado" || productos.find(x => x.id === id)?.tiene_receta ? '<button type="button" class="chip" role="tab" data-pestana="receta">Receta</button>' : ""}
+          <button type="button" class="chip" role="tab" data-pestana="movimientos">Movimientos</button>
+        </div>
+        <div class="panel" role="tabpanel" data-panel="resumen">
         ${(d.almacenes || []).length > 1 ? `<section>
           <div class="receta-cab"><h3>Stock por almacén</h3>
             ${d.activo && d.stock > 0 ? '<button class="btn btn-sec" data-trasladar>Trasladar</button>' : ""}</div>
@@ -893,7 +1125,8 @@
           </div>
           <div id="graf-stock"></div>
         </section>
-        ${d.usa_lotes ? `<section>
+        </div>
+        ${d.usa_lotes ? `<section class="panel" role="tabpanel" data-panel="lotes" hidden>
           <h3 style="margin-bottom:6px">Lotes con stock</h3>
           ${d.lotes.length ? `<ul class="ficha-lotes">${d.lotes.map(l => `
             <li>${l.id ? `<button class="btn-lote" onclick="abrirLote(${l.id})">${esc(l.codigo)}</button>` : `<strong>${esc(l.codigo)}</strong>`}
@@ -901,8 +1134,8 @@
               ${pastillaVence(l.dias)}<span class="l-stock">${num(l.stock)} ${u}</span></li>`).join("")}</ul>`
             : '<p class="tenue">No hay stock en ningún lote.</p>'}
         </section>` : ""}
-        <section id="ficha-receta" hidden></section>
-        <section>
+        <div class="panel" role="tabpanel" data-panel="receta" hidden><section id="ficha-receta"></section></div>
+        <section class="panel" role="tabpanel" data-panel="movimientos" hidden>
           <h3 style="margin-bottom:6px">Últimos movimientos</h3>
           ${d.ultimos.length ? `<ul class="ficha-movs">${d.ultimos.map(m => `
             <li><span class="cant ${m.cantidad > 0 ? "mas" : "menos"}">${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}</span>
@@ -917,6 +1150,29 @@
           <button class="btn btn-salida" data-mov="salida" ${d.stock <= 0 ? "disabled" : ""}>− Salida</button>
         </div>` : '<p class="tenue">Este producto está desactivado: no se pueden registrar entradas ni salidas.</p>'}`;
       const ficha = document.getElementById("ficha");
+      // Pestañas: se ve una parte a la vez (la última que se eligió, si este producto la tiene)
+      const elegir = nombre => {
+        ficha.querySelectorAll("[data-pestana]").forEach(b => {
+          const activa = b.dataset.pestana === nombre;
+          b.setAttribute("aria-pressed", activa);
+          b.setAttribute("aria-selected", activa);
+        });
+        ficha.querySelectorAll("[data-panel]").forEach(p => p.hidden = p.dataset.panel !== nombre);
+        try { localStorage.setItem("ficha_pestana", nombre); } catch (_) {}
+        dibujarGrafico();
+      };
+      // El gráfico se dibuja cuando su pestaña se ve (oculto no sabe su ancho)
+      let graficado = false;
+      const dibujarGrafico = () => {
+        const graf = document.getElementById("graf-stock");
+        if (graficado || !dlgFicha.open || graf.closest("[data-panel]").hidden) return;
+        graficado = true;
+        graficoStock(graf, d.serie, d.stock_minimo, d.unidad);
+      };
+      ficha.querySelectorAll("[data-pestana]").forEach(b => b.onclick = () => elegir(b.dataset.pestana));
+      let ultima = "resumen";
+      try { ultima = localStorage.getItem("ficha_pestana") || "resumen"; } catch (_) {}
+      elegir(ficha.querySelector(`[data-pestana="${ultima}"]`) ? ultima : "resumen");
       ficha.querySelector("[data-cerrar]").onclick = () => dlgFicha.close();
       const editar = ficha.querySelector("[data-editar]");
       if (editar) editar.onclick = () => { dlgFicha.close(); abrirEditar(id); };
@@ -929,7 +1185,7 @@
         abrirMov(id, b.dataset.mov);
       });
       dlgFicha.showModal();
-      graficoStock(document.getElementById("graf-stock"), d.serie, d.stock_minimo, d.unidad);
+      dibujarGrafico();
       // La receta se muestra en productos terminados o en los que ya tienen una
       const p = productos.find(x => x.id === id);
       if (p && (p.tipo === "terminado" || p.tiene_receta)) mostrarRecetaEnFicha(id);
@@ -1128,7 +1384,7 @@
       aviso_.hidden = !conStock;
       aviso_.className = "prevista bajo";
       aviso_.innerHTML = conStock
-        ? `<span>Todavía hay <strong>${num(p.stock)} ${esc(p.unidad)}</strong>. Registra la salida o un ajuste hasta dejarlo en 0 antes de desactivarlo.</span>` : "";
+        ? `<span>Todavía hay <strong>${num(p.stock)} ${esc(p.unidad)}</strong>. Registra la salida (o una merma) hasta dejarlo en 0 antes de desactivarlo.</span>` : "";
       const ok = document.getElementById("act-ok");
       ok.textContent = desactivar ? "Desactivar" : "Reactivar";
       ok.className = "btn " + (desactivar ? "btn-salida" : "");
@@ -1175,6 +1431,7 @@
       }
       dibujarPresentaciones(producto?.presentaciones || []);
       campo("n-lotes").checked = !!producto?.usa_lotes;
+      campo("n-fisc").checked = !!producto?.fiscalizado;
       campo("n-vida").value = producto?.vida_util_dias || "";
       campo("n-vida-caja").hidden = !campo("n-lotes").checked;
       preverMinimo();
@@ -1247,7 +1504,10 @@
                 <span>${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${m.anulado ? " (anulado)" : ""}</span>
                 <span class="t-fecha">${esc(m.fecha)} · ${esc(m.usuario)}</span></div>
               ${m.insumos?.length ? `<div class="t-detalle">Se hizo con:<ul>${m.insumos.map(i =>
-                `<li>${num(i.cantidad)} ${esc(i.unidad)} de ${esc(i.producto)}, lote ${enlace(i.lote_id, i.lote)}</li>`).join("")}</ul></div>` : ""}
+                `<li>${num(i.cantidad)} ${esc(i.unidad)} de ${esc(i.producto)}${i.producto === l.producto ? " con fallas (reproceso)" : ""}, lote ${enlace(i.lote_id, i.lote)}</li>`).join("")}</ul></div>` : ""}
+              ${m.materia_reprocesada?.length ? `<div class="t-detalle">Materia prima que ya traía lo reprocesado (no volvió a salir del inventario)${
+                m.materia_reprocesada.some(i => i.estimado) ? ", estimada con la receta" : ""}:<ul>${m.materia_reprocesada.map(i =>
+                `<li>${num(i.cantidad)} ${esc(i.unidad)} de ${esc(i.producto)}${i.fiscalizado ? ' <span class="pastilla bajo">Fiscalizado</span>' : ""}</li>`).join("")}</ul></div>` : ""}
               ${m.produccion ? `<div class="t-detalle">Se usó para producir ${num(m.produccion.cantidad)} ${esc(m.produccion.unidad)} de
                 ${esc(m.produccion.producto)}, lote ${enlace(m.produccion.lote_id, m.produccion.lote)} (${esc(m.produccion.fecha)})</div>` : ""}
             </li>`).join("")}</ul>
@@ -1292,6 +1552,7 @@
         proveedor_id: campo("n-proveedor").value ? Number(campo("n-proveedor").value) : null,
         usa_lotes: campo("n-lotes").checked,
         vida_util_dias: parseInt(campo("n-vida").value) || 0,
+        fiscalizado: campo("n-fisc").checked,
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }

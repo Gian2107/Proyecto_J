@@ -56,6 +56,8 @@ class Producto(Base):
     # Lotes: cada entrada indica su lote y vencimiento, y cada salida de qué lote sale
     usa_lotes: Mapped[bool] = mapped_column(default=False)
     vida_util_dias: Mapped[int] = mapped_column(default=0)  # para proponer el vencimiento (0 = no se sabe)
+    # Insumo químico fiscalizado (soda cáustica, carbonato…): sale en el reporte de fiscalizados
+    fiscalizado: Mapped[bool] = mapped_column(default=False)
 
 
 class StockActual(Base):
@@ -76,6 +78,8 @@ class Almacen(Base):
     nombre: Mapped[str] = mapped_column(String(60), unique=True)
     activo: Mapped[bool] = mapped_column(default=True)
     creado: Mapped[datetime] = mapped_column(default=datetime.now)
+    # El almacén «Reproceso»: guarda lo devuelto con fallas hasta usarlo en un reproceso. No se vende desde ahí
+    reproceso: Mapped[bool] = mapped_column(default=False)
 
 
 class Lote(Base):
@@ -150,6 +154,21 @@ class RecetaInsumo(Base):
     producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
     insumo_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
     cantidad: Mapped[float]
+
+
+class ReprocesoInsumo(Base):
+    """Materia prima que ya venía dentro de lo reprocesado en una producción.
+
+    Ya se descontó cuando se fabricó el lote original: no es una salida nueva. Se calcula y se guarda
+    al registrar la producción, con lo que de verdad consumió el lote de donde vienen las unidades."""
+    __tablename__ = "reproceso_insumos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    produccion_id: Mapped[int] = mapped_column(ForeignKey("movimientos.id"), index=True)
+    insumo_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)
+    cantidad: Mapped[float]
+    # True si no se encontró la producción del lote original y se calculó con la receta actual
+    estimado: Mapped[bool] = mapped_column(default=False)
 
 
 class Usuario(Base):

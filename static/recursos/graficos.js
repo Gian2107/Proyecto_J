@@ -71,6 +71,7 @@ function graficoMovimientos(caja, dias) {
   const tip = prepararCaja(caja);
   const dibujar = () => {
     const W = caja.clientWidth, H = 240;
+    if (!W) return;   // oculto (otra pestaña): se dibuja cuando vuelva a verse
     const m = { izq: 30, der: 6, arr: 18, aba: 30 };
     const pw = W - m.izq - m.der, ph = H - m.arr - m.aba;
     const n = dias.length, banda = pw / n;
@@ -144,6 +145,7 @@ function graficoStock(caja, serie, minimo, unidad) {
   const ahora = new Date();
   const dibujar = () => {
     const W = caja.clientWidth, H = 200;
+    if (!W) return;   // oculto (otra pestaña): se dibuja cuando vuelva a verse
     const m = { izq: 34, der: 56, arr: 16, aba: 26 };
     const pw = W - m.izq - m.der, ph = H - m.arr - m.aba;
     const t0 = puntos[0].f.getTime(), t1 = Math.max(ahora.getTime(), t0 + 3600e3);
