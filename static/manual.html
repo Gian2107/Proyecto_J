@@ -107,7 +107,7 @@
       <tr><td>Administrador</td><td>Todo lo anterior y además: crear y editar productos, recetas, proveedores y usuarios; ver costos y precios;
         hacer conteos; anular cualquier movimiento; configurar la empresa, avisos y copias de seguridad.</td></tr>
     </table>
-    <p>Arriba (en el celular, abajo) están las secciones: <b>Resumen</b>, <b>Inventario</b>, <b>Historial</b>, <b>Stock bajo</b>,
+    <p>Arriba (en el celular, abajo) están las secciones: <b>Resumen</b>, <b>Inventario</b>, <b>Historial</b>, <b>Reportes</b>,
       <b>Proveedores</b> y <b>Ajustes</b>. Tocando tu nombre puedes cambiar tu contraseña. El punto verde «En vivo» indica que la pantalla se
       actualiza sola cuando otra persona registra algo.</p>
 
@@ -131,7 +131,8 @@
     <table>
       <tr><th>Entradas</th><th>Salidas</th></tr>
       <tr><td><b>Compra</b> (se puede elegir el proveedor y, el administrador, el costo),
-        <b>Producción terminada</b> y <b>Devolución</b> (sección 7).</td>
+        <b>Producción terminada</b> y <b>Devolución</b> (sección 7). Un producto recién creado también tiene
+        <b>Stock inicial</b>: lo que ya había al empezar, que no cuenta como compra.</td>
         <td><b>Consumo en producción</b>, <b>Venta</b> y <b>Merma</b> (roto, vencido, perdido u otra causa).</td></tr>
     </table>
     <p>Debajo del motivo, la app explica en una frase qué hace cada uno. Si el stock no cuadra con lo que hay de verdad (sobra o falta),
@@ -155,7 +156,7 @@
       <li>La <b>producción con receta</b> descuenta los insumos de los lotes que vencen antes y guarda cuáles usó.</li>
       <li>En la ficha del producto, cada lote abre su <b>recorrido</b>: de qué compra o producción salió, con qué lotes de insumos se hizo y en
         qué producciones o ventas se usó. Sirve para atender un reclamo o retirar un lote.</li>
-      <li>La lista marca «Vencido» o «Vence en N d», y <b>Stock bajo</b> muestra los lotes que vencen en 30 días.</li>
+      <li>La lista marca «Vencido» o «Vence en N d», y <b>Reportes</b> muestra los lotes que vencen en 30 días.</li>
     </ul>
     <div class="consejo">El stock que había antes de activar los lotes aparece como «Sin lote» y se usa primero.</div>
 
@@ -180,7 +181,7 @@
       del inventario: ya se descontó cuando se fabricó el primer lote. Queda anotada en el recorrido del lote nuevo.</p>
     <p>Si alguna caja con fallas ya no sirve ni para reprocesar, haz un <b>conteo físico</b> del almacén Reproceso con lo que de verdad queda.</p>
     <h3 id="fiscalizados">Insumos fiscalizados</h3>
-    <p>Al editar un insumo (soda cáustica, carbonato de calcio…) marca <b>Insumo fiscalizado</b>. En <b>Stock bajo → Insumos fiscalizados</b>
+    <p>Al editar un insumo (soda cáustica, carbonato de calcio…) marca <b>Insumo fiscalizado</b>. En <b>Reportes → Insumos fiscalizados</b>
       eliges el mes y ves, por insumo: stock inicial, compras, <b>consumo en producción</b> (solo la materia prima nueva), otras entradas y
       salidas, stock final y, aparte, lo que volvió <b>en reprocesos</b>. Debajo, cada producción con cuánto llevó de cada insumo, nuevo y
       reprocesado. Se puede exportar a Excel o imprimir para cuadrar con lo que se declara.</p>
@@ -209,7 +210,7 @@
     <ul>
       <li><b>Resumen:</b> movimientos de hoy, entradas y salidas de los últimos días, productos por reponer y gráficos.</li>
       <li><b>Historial:</b> todos los movimientos, con filtros por fecha, tipo y búsqueda. Se puede exportar a Excel o imprimir.</li>
-      <li><b>Stock bajo:</b> lo que hay que reponer (primero lo agotado), el costo de reponer y los lotes por vencer.
+      <li><b>Reportes:</b> lo que hay que reponer (primero lo agotado), el costo de reponer y los lotes por vencer.
         <b>Pedido sugerido / PDF</b> arma la lista agrupada por proveedor.</li>
       <li><b>Imprimir / PDF</b> en Inventario: inventario valorizado con el logo y los datos de tu empresa.</li>
     </ul>

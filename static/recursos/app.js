@@ -4,6 +4,16 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const num = n => Number(n).toLocaleString("es", { maximumFractionDigits: 2 });
+// La unidad en plural cuando son varias: «1000 potes», «2 cajas», «3 unidades». Las abreviaturas (kg, L, ml)
+// y lo que ya está en plural quedan igual.
+function unidadEn(n, unidad) {
+  const u = String(unidad || "");
+  // Solo una palabra en minúsculas («bolsa grande» o «Caja x6» se dejan como están)
+  if (Math.abs(Number(n)) === 1 || u.length < 3 || /[^a-záéíóúñ]/.test(u) || /s$/.test(u)) return u;
+  if (/[aeiouáéó]$/i.test(u)) return u + "s";
+  const sinTilde = u.replace(/ó(?=n$)/, "o").replace(/á(?=n$)/, "a");   // galón → galones, botellón → botellones
+  return (/z$/.test(u) ? sinTilde.slice(0, -1) + "c" : sinTilde) + "es";
+}
 
 // Montos en soles: S/ 1,234.50
 const soles = n => "S/ " + Number(n || 0).toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -56,7 +66,7 @@ function aviso(titulo, { texto = "", tipo = "info", ms = 4000 } = {}) {
 }
 
 // ---------- Estado del stock ----------
-const NOMBRE_ESTADO = { ok: "Disponible", bajo: "Stock bajo", agotado: "Agotado" };
+const NOMBRE_ESTADO = { ok: "Disponible", bajo: "Stock bajo", agotado: "Agotado", nuevo: "Sin stock todavía" };
 
 // Porcentaje de la barra: el mínimo queda a la mitad de la barra
 function nivel(stock, minimo) {
@@ -106,7 +116,7 @@ async function montarMarco(actual) {
     { id: "resumen", url: "/resumen", texto: "Resumen" },
     { id: "inventario", url: "/", texto: "Inventario" },
     { id: "historial", url: "/historial", texto: "Historial" },
-    { id: "reportes", url: "/reportes", texto: "Stock bajo" },
+    { id: "reportes", url: "/reportes", texto: "Reportes" },
   ];
   if (yo.rol === "admin") enlaces.push(
     { id: "proveedores", url: "/compras", texto: "Proveedores" },
@@ -359,7 +369,7 @@ function montarMiClave(yo) {
   });
 }
 
-// Número de productos con problemas junto a "Stock bajo"
+// Número de productos con problemas junto a "Reportes"
 async function actualizarInsignia(total) {
   if (total === undefined) {
     const r = await api("/reportes/stock-bajo");

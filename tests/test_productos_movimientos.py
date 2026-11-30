@@ -69,7 +69,7 @@ class TestMovimientos(PruebaBase):
         self.assertEqual(self.stock(self.prod), 2)
 
     def test_estado_del_stock(self):
-        self.assertEqual(self.producto(self.prod)["estado"], "agotado")
+        self.assertEqual(self.producto(self.prod)["estado"], "nuevo")      # recién creado: todavía no es alarma
         self.mover(self.prod, 5)
         self.assertEqual(self.producto(self.prod)["estado"], "bajo")   # mínimo 5
         self.mover(self.prod, 1)

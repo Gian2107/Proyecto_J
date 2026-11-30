@@ -367,7 +367,7 @@
       <p class="hoja-sub" id="n-sub" hidden></p>
       <h3 class="bloque-tit">Datos del producto</h3>
       <div class="rejilla-2">
-        <label class="campo"><span>Código</span><input id="n-codigo" placeholder="INS-002" maxlength="50" required></label>
+        <label class="campo"><span>Código</span><input id="n-codigo" placeholder="SODA-01" maxlength="50" required></label>
         <label class="campo"><span>Tipo</span>
           <select id="n-tipo">
             <option value="insumo">Insumo</option>
@@ -375,11 +375,18 @@
           </select>
         </label>
       </div>
-      <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Harina de trigo" maxlength="200" required></label>
+      <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Soda cáustica en escamas" maxlength="200" required></label>
       <div class="rejilla-2">
-        <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, unidad, litro" maxlength="20"></label>
+        <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, L, unidad" maxlength="20" list="unidades-comunes"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
       </div>
+      <datalist id="unidades-comunes">
+        <option value="kg"><option value="g"><option value="L"><option value="ml"><option value="unidad">
+        <option value="galón"><option value="metro"><option value="rollo"><option value="pote"><option value="botella">
+      </datalist>
+      <label class="campo" id="n-inicial-caja"><span>Stock inicial <span class="tenue">(lo que ya hay hoy en el almacén)</span></span>
+        <input id="n-inicial" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+        <span class="nota">Se registra como «stock inicial», no como compra. Con lotes, cárgalo después con «+ Entrada» y su lote.</span></label>
       <h3 class="bloque-tit">Costo y proveedor</h3>
       <div class="rejilla-2">
         <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
@@ -474,7 +481,7 @@
       entrada: ["compra", "producción terminada", "devolución"],
       salida: ["consumo en producción", "venta", "merma"],
     };
-    const ETIQUETA_MOTIVO = { "merma": "Merma (roto, vencido, perdido)" };
+    const ETIQUETA_MOTIVO = { "merma": "Merma (roto, vencido, perdido)", "inventario inicial": "Stock inicial (lo que ya había)" };
     let productos = [];
     let filtro = "todos";
     let mov = null; // { producto, tipo }
@@ -608,7 +615,7 @@
           </div>
           <div class="p-stock">
             <div class="p-linea">
-              <span><span class="cifra">${num(stockEn(p, almSel))}</span><span class="unidad">${esc(p.unidad)}</span></span>
+              <span><span class="cifra">${num(stockEn(p, almSel))}</span><span class="unidad">${esc(unidadEn(stockEn(p, almSel), p.unidad))}</span></span>
               <span class="p-linea">${!p.activo ? '<span class="pastilla desactivado">Desactivado</span>'
                 : p.estado !== "ok" ? `<span class="pastilla ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}
               ${p.activo ? pastillaVence(diasHasta(p.vencimiento)) : ""}</span>
@@ -617,7 +624,7 @@
               ? `<span class="p-pres">= ${esc(enPresentacion(stockEn(p, almSel), p.unidad, p.presentaciones))}</span>` : ""}
             ${almSel && p.activo ? `<span class="p-pres">En todos los almacenes: ${num(p.stock)} ${esc(p.unidad)}</span>` : ""}
             <div class="nivel" role="img" aria-label="Nivel de stock"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
-            <span class="p-min"><span>Mínimo ${num(p.stock_minimo)} ${esc(p.unidad)}</span>${
+            <span class="p-min"><span>Mínimo ${num(p.stock_minimo)} ${esc(unidadEn(p.stock_minimo, p.unidad))}</span>${
               esAdmin && p.activo ? `<span class="p-valor" title="Valor del stock a ${soles(p.costo)} por ${esc(p.unidad)}">${soles(p.valor)}</span>` : ""}</span>
           </div>
           <div class="p-acciones">${p.activo ? `
@@ -663,8 +670,15 @@
         selIns.value = almacenes.some(a => String(a.id) === ins) ? ins : selAlm.value;
       }
       textoActual();
-      document.getElementById("mov-motivos").innerHTML = MOTIVOS[tipo].map((m, i) => `
-        <label class="chip"><input type="radio" name="motivo" value="${m}" ${i === 0 ? "checked" : ""}>${ETIQUETA_MOTIVO[m] || m[0].toUpperCase() + m.slice(1)}</label>`).join("");
+      // El motivo que viene marcado es el más común para ESE producto: un terminado con receta se produce,
+      // un terminado se vende; un insumo se compra y se consume. Así un descuido no deja mal el stock.
+      const terminado = producto.tipo === "terminado";
+      const defecto = tipo === "entrada" ? (terminado && producto.tiene_receta ? "producción terminada" : "compra")
+                                         : (terminado ? "venta" : "consumo en producción");
+      // «Stock inicial» (lo que ya había al empezar) solo se ofrece mientras el producto no tenga movimientos
+      const motivos = tipo === "entrada" && producto.estado === "nuevo" ? [...MOTIVOS.entrada, "inventario inicial"] : MOTIVOS[tipo];
+      document.getElementById("mov-motivos").innerHTML = motivos.map(m => `
+        <label class="chip"><input type="radio" name="motivo" value="${m}" ${m === defecto ? "checked" : ""}>${ETIQUETA_MOTIVO[m] || m[0].toUpperCase() + m.slice(1)}</label>`).join("");
       document.querySelector('input[name="causa"][value="roto"]').checked = true;
       ayudaMotivo();
       const ok = document.getElementById("mov-ok");
@@ -703,8 +717,8 @@
     function textoActual() {
       const { producto } = mov, a = almMov();
       document.getElementById("mov-actual").textContent = a
-        ? `Hay ${num(stockEn(producto, a))} ${producto.unidad} en ${nombreAlm(a)} (${num(producto.stock)} en total)`
-        : `Hay ${num(producto.stock)} ${producto.unidad} ahora`;
+        ? `Hay ${num(stockEn(producto, a))} ${unidadEn(stockEn(producto, a), producto.unidad)} en ${nombreAlm(a)} (${num(producto.stock)} en total)`
+        : `Hay ${num(producto.stock)} ${unidadEn(producto.stock, producto.unidad)} ahora`;
     }
     document.getElementById("mov-alm").addEventListener("change", () => {
       textoActual();
@@ -781,11 +795,13 @@
         "compra": "Llega comprado a un proveedor, ya listo para vender. Si anotas el costo, pasa a ser el del producto.",
         "producción terminada": "Se fabricó aquí. Si tiene receta, descuenta los insumos solo y guarda el lote.",
         "devolución": "Regresa de un cliente. Indica cuántas vienen con fallas: esas van al almacén Reproceso.",
+        "inventario inicial": "Lo que ya había en el almacén al empezar a usar la app. No cuenta como compra. Solo se usa una vez.",
       },
       insumo: {
         "compra": "Llega comprado a un proveedor. Si anotas el costo, pasa a ser el del insumo. Cuenta como compra en el reporte de fiscalizados.",
         "producción terminada": "Se preparó aquí mismo (por ejemplo, una mezcla). Si tiene receta, descuenta sus insumos solo.",
         "devolución": "Regresa sin usar desde producción o desde un cliente.",
+        "inventario inicial": "Lo que ya había en el almacén al empezar a usar la app. No cuenta como compra (tampoco en el reporte de fiscalizados). Solo se usa una vez.",
       },
     };
     const AYUDA_SALIDA = {
@@ -922,7 +938,7 @@
       else if (quedaTotal <= producto.stock_minimo) { clase = "bajo"; nota = `Quedará bajo el mínimo (${num(producto.stock_minimo)} ${u} en total)`; }
       else if (a && queda <= 0) nota = `${esc(nombreAlm(a))} quedará sin stock`;
       caja.className = "prevista " + clase;
-      caja.innerHTML = `<span>Quedarán${a ? ` en ${esc(nombreAlm(a))}` : ""}</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${u}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
+      caja.innerHTML = `<span>Quedarán${a ? ` en ${esc(nombreAlm(a))}` : ""}</span><span class="cifra">${num(Math.max(queda, 0))}</span><span>${esc(unidadEn(Math.max(queda, 0), producto.unidad))}</span>${nota ? `<span style="margin-left:auto;font-size:14px;font-weight:500">${nota}</span>` : ""}`;
       const loteSalida = loteElegido();
       const noAlcanza = !!loteSalida && c > loteSalida.stock + 1e-9;
       if (mov.lotes !== undefined) {
@@ -940,8 +956,9 @@
     }
 
     // Solo el administrador, en una compra: cuánto costó y el total de la compra
+    // Compra o stock inicial: el administrador puede anotar el costo (pasa a ser el costo del producto)
     const esCompra = () => esAdmin && mov?.tipo === "entrada" &&
-      document.querySelector('input[name="motivo"]:checked')?.value === "compra";
+      ["compra", "inventario inicial"].includes(document.querySelector('input[name="motivo"]:checked')?.value);
 
     let recetaMov = null;   // receta del producto que se está produciendo
 
@@ -1003,7 +1020,8 @@
       const c = parseFloat(cant.value) || 0;   // el costo también va por presentación
       total.innerHTML = isNaN(costo)
         ? "Sin costo: se usará el costo actual del producto."
-        : `Total de la compra: <strong>${soles(c * costo)}</strong>. Este pasará a ser el costo del producto.`;
+        : `${document.querySelector('input[name="motivo"]:checked')?.value === "inventario inicial" ? "Valor de este stock" : "Total de la compra"}: ` +
+          `<strong>${soles(c * costo)}</strong>. Este pasará a ser el costo del producto.`;
     }
     document.getElementById("form-mov").addEventListener("change", preverCompra);
     document.getElementById("mov-costo").addEventListener("input", preverCompra);
@@ -1435,6 +1453,7 @@
       verFiscalizado();
       campo("n-vida").value = producto?.vida_util_dias || "";
       campo("n-vida-caja").hidden = !campo("n-lotes").checked;
+      verInicial();
       preverMinimo();
       dlgNuevo.showModal();
       (producto ? campo("n-nombre") : campo("n-codigo")).focus();
@@ -1546,13 +1565,26 @@
 
     campo("btn-nuevo").onclick = () => abrirProducto(null);
 
+    // Stock inicial: solo al crear, y sin lotes (con lotes hay que decir de qué lote es: se carga con + Entrada)
+    function verInicial() {
+      campo("n-inicial-caja").hidden = !!editando || campo("n-lotes").checked;
+    }
+    campo("n-lotes").addEventListener("change", verInicial);
+
+    // La misma unidad escrita de varias formas («Kg», «kilos») parece otra: se deja la forma común
+    const UNIDAD_COMUN = { kg: "kg", kgs: "kg", kilo: "kg", kilos: "kg", kilogramo: "kg", kilogramos: "kg",
+                           g: "g", gr: "g", grs: "g", gramo: "g", gramos: "g", l: "L", lt: "L", lts: "L", litro: "L", litros: "L",
+                           ml: "ml", mililitro: "ml", mililitros: "ml", und: "unidad", unid: "unidad", u: "unidad",
+                           unidad: "unidad", unidades: "unidad", galon: "galón", "galón": "galón", galones: "galón" };
+    const unidadComun = u => UNIDAD_COMUN[u.trim().toLowerCase().replace(/\.$/, "")] || u.trim();
+
     formNuevo.addEventListener("submit", async e => {
       e.preventDefault();
       const datos = {
         codigo: campo("n-codigo").value.trim(),
         nombre: campo("n-nombre").value.trim(),
         tipo: campo("n-tipo").value,
-        unidad: campo("n-unidad").value.trim() || "unidad",
+        unidad: unidadComun(campo("n-unidad").value) || "unidad",
         stock_minimo: parseFloat(campo("n-minimo").value) || 0,
         costo: parseFloat(campo("n-costo").value) || 0,
         precio: parseFloat(campo("n-precio").value) || 0,
@@ -1563,6 +1595,8 @@
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }
+      const inicial = !editando && !campo("n-inicial-caja").hidden ? parseFloat(campo("n-inicial").value) || 0 : 0;
+      if (inicial < 0) { campo("n-error").textContent = "El stock inicial no puede ser negativo"; return; }
       const presentaciones = leerPresentaciones();
       const malPres = presentaciones.find(p => !p.nombre || !(p.factor > 0));
       if (malPres) {
@@ -1587,9 +1621,23 @@
           return;
         }
       }
+      let textoInicial = "";
+      if (inicial > 0) {
+        const datosMov = { cantidad: inicial, motivo: "inventario inicial" };
+        if (esAdmin && datos.costo > 0) datosMov.costo_unitario = datos.costo;
+        const ri = await enviar(`/productos/${r.datos.id}/movimientos`, datosMov);
+        if (!ri.ok) {
+          // El producto ya se guardó: se avisa, y el stock se puede cargar con + Entrada › Stock inicial
+          dlgNuevo.close();
+          editando = null;
+          aviso("Producto guardado, pero falta el stock inicial", { texto: ri.datos.detail, tipo: "alerta", ms: 8000 });
+          return;
+        }
+        textoInicial = ` Stock inicial: ${num(inicial)} ${datos.unidad}.`;
+      }
       dlgNuevo.close();
       aviso(editando ? "Cambios guardados" : "Producto guardado",
-        { texto: `${r.datos.codigo} ${r.datos.nombre}`, tipo: "exito" });
+        { texto: `${r.datos.codigo} ${r.datos.nombre}.${textoInicial}`, tipo: "exito" });
       editando = null;
     });
 

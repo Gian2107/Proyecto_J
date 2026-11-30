@@ -218,6 +218,7 @@ input:-webkit-autofill {
 .pastilla.ok { background: var(--entrada-claro); color: var(--entrada); }
 .pastilla.bajo { background: var(--alerta-claro); color: var(--alerta-texto); }
 .pastilla.agotado { background: var(--salida-claro); color: var(--salida); }
+.pastilla.nuevo { background: rgba(255, 255, 255, .08); color: var(--tinta-suave); }
 
 .nivel { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .nivel i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #10B981, #34D399); }
@@ -393,6 +394,20 @@ dialog.hoja[open] { animation: hoja-entra .25s cubic-bezier(.2, .8, .2, 1); }
   .logo-texto { display: none; }
   .logo.sin-logo .logo-texto { display: inline; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 }
+/* Laptops (1024 px y menos): sin el nombre del usuario ni el texto «En vivo», para que «Salir» siempre se vea */
+@media (min-width: 761px) and (max-width: 1200px) {
+  .barra-sup-in { gap: 12px; padding: 0 14px; }
+  .nav-sup a { padding: 0 10px; }
+  .usuario-nombre { display: none; }
+  .btn-cuenta { padding: 4px; }
+  .en-vivo { font-size: 0; gap: 0; padding: 6px; }
+  .usuario-caja { gap: 8px; }
+  .logo.sin-logo .logo-texto { max-width: 140px; }
+}
+/* Por si el nombre de la empresa o el menú son largos: el menú se achica antes que la barra se salga */
+.nav-sup { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.nav-sup::-webkit-scrollbar { display: none; }
+.usuario-caja { flex: none; }
 
 /* ---------- Celular ---------- */
 @media (max-width: 760px) {

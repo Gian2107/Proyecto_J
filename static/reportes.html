@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Stock bajo</title>
+  <title>Reportes</title>
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#0B0D24">
   <link rel="icon" type="image/png" href="/marca/icono/64">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/recursos/app.css">
   <style>
     .rep .lista-cab, .rep-fila { grid-template-columns: minmax(0, 1fr) 200px 150px 170px; }
+    .rep-tit { margin: 0 0 10px; font-size: 20px; }
     .r-nombre { font-weight: 600; font-size: 17px; }
     .r-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .r-stock { display: flex; flex-direction: column; gap: 6px; }
@@ -47,8 +48,8 @@
   <main class="contenido">
     <div class="encabezado-pag">
       <div>
-        <h1>Stock bajo</h1>
-        <p>Productos que hay que reponer. Primero los agotados.</p>
+        <h1>Reportes</h1>
+        <p>Lo que hay que reponer (primero los agotados), el pedido sugerido, los lotes por vencer y los insumos fiscalizados.</p>
       </div>
       <div class="chips">
         <a class="btn btn-sec" href="/reporte?tipo=stock-bajo">Pedido sugerido / PDF</a>
@@ -57,6 +58,7 @@
       </div>
     </div>
 
+    <h2 class="rep-tit">Stock bajo</h2>
     <div class="resumen">
       <div class="resumen-item agotado"><span class="cifra" id="n-agotados">–</span><p>Agotados</p></div>
       <div class="resumen-item bajo"><span class="cifra" id="n-bajos">–</span><p>Bajo el mínimo</p></div>
@@ -155,12 +157,12 @@
           </div>
           <div class="r-stock">
             <span class="r-etq">Stock actual</span>
-            <span><span class="cifra">${num(p.stock)}</span><span class="unidad">de ${num(p.stock_minimo)} ${esc(p.unidad)}</span></span>
+            <span><span class="cifra">${num(p.stock)}</span><span class="unidad">de ${num(p.stock_minimo)} ${esc(unidadEn(p.stock_minimo, p.unidad))}</span></span>
             <div class="nivel"><i style="width:${nivel(p.stock, p.stock_minimo)}%"></i></div>
           </div>
           <div class="r-falta">
             <span class="r-etq">Falta reponer</span>
-            <strong>${num(p.faltante)}</strong> <span class="unidad">${esc(p.unidad)}</span>
+            <strong>${num(p.faltante)}</strong> <span class="unidad">${esc(unidadEn(p.faltante, p.unidad))}</span>
             ${p.costo_reponer !== undefined ? `<span class="r-costo">${p.costo ? soles(p.costo_reponer) : "sin costo registrado"}</span>` : ""}
           </div>
           <span class="r-fecha">${p.ultimo_movimiento ? '<span class="r-pre">Último movimiento: </span>' + esc(p.ultimo_movimiento) : "Sin movimientos todavía"}</span>

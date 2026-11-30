@@ -112,7 +112,7 @@ Se activa por producto, al editarlo: **Controlar lotes y vencimientos** (y, si s
 - **Salidas**: se elige de qué lote sale; viene elegido el que vence primero. No deja sacar más de lo que tiene el lote.
 - **Producción con receta**: descuenta los insumos de sus lotes, primero los que vencen antes, y guarda qué lotes se usaron.
 - **Trazabilidad**: en la ficha del producto, cada lote abre su recorrido: de qué compra o producción salió (con los lotes de insumos que llevó) y en qué producciones o ventas se usó.
-- **Vencimientos**: la lista marca los productos con lotes vencidos o que vencen en 30 días, y la página **Stock bajo** los detalla.
+- **Vencimientos**: la lista marca los productos con lotes vencidos o que vencen en 30 días, y la página **Reportes** los detalla.
 - El stock de antes de activar los lotes aparece como «Sin lote» y se usa primero. En el **conteo físico**, lo que falta se descuenta de los lotes que vencen antes y lo que sobra queda «sin lote».
 
 ## Varios almacenes y traslados

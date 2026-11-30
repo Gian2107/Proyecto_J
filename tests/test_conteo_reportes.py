@@ -49,6 +49,8 @@ class TestReportes(PruebaBase):
         c = self.crear_producto(codigo="C", nombre="Sal", minimo=2, tipo="terminado")
         self.mover(a, 8)
         self.mover(c, 50)
+        self.mover(b, 3)
+        self.mover(b, -3, "consumo en producción")          # se acabó (uno sin movimientos sería «nuevo», no agotado)
         r = self.admin.get("/reportes/stock-bajo").json()
         self.assertEqual((r["agotados"], r["bajos"]), (1, 1))
         self.assertEqual([p["codigo"] for p in r["productos"]], ["B", "A"])

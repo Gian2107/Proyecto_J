@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import case, delete, func, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
 from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD
@@ -499,6 +499,7 @@ class MovimientoNuevo(BaseModel):
 
 MOTIVO_PRODUCCION = "producción terminada"
 MOTIVO_DEVOLUCION = "devolución"
+MOTIVO_STOCK_INICIAL = "inventario inicial"   # lo que ya había al empezar (también al importar de Excel): no es una compra
 
 
 class LineaReceta(BaseModel):
@@ -657,6 +658,8 @@ def consulta_stock():
     )
     stock = func.coalesce(totales.c.stock, 0)
     estado = case(
+        # Recién creado, sin ningún movimiento todavía: no es una alarma de «agotado»
+        (and_(totales.c.ultimo.is_(None), stock <= 0), "nuevo"),
         (stock <= 0, "agotado"),
         (stock <= Producto.stock_minimo, "bajo"),
         else_="ok",
@@ -675,6 +678,9 @@ def montos(producto: Producto, stock: float) -> dict:
     """Costo, precio y valor del stock de un producto (solo se muestran al administrador)."""
     return {"costo": producto.costo, "precio": producto.precio,
             "valor": round(max(stock, 0) * producto.costo, 2)}
+
+
+ALARMAS = ("bajo", "agotado")   # «nuevo» (recién creado, sin movimientos) no es una alarma
 
 
 def estado_stock(stock: float, minimo: float) -> str:
@@ -1366,7 +1372,7 @@ async def probar_correo(db: Session = Depends(get_db), _: Usuario = Depends(solo
     alertas = sorted(
         ({"producto_id": p.id, "codigo": p.codigo, "producto": p.nombre, "estado": estado, "stock": stock,
           "stock_minimo": p.stock_minimo, "unidad": p.unidad}
-         for p, stock, _u, estado in filas if estado != "ok"),
+         for p, stock, _u, estado in filas if estado in ALARMAS),
         key=lambda a: (a["estado"] != "agotado", a["producto"]))
     contenido = correo.correo_activacion(config["enlace"], {"productos": len(filas), "alertas": alertas})
     try:
@@ -1937,7 +1943,7 @@ ALIAS_COLUMNA = {
 }
 MAX_ARCHIVO = 5_000_000
 MAX_FILAS_IMPORTAR = 5000
-MOTIVO_INICIAL = "inventario inicial"
+MOTIVO_INICIAL = MOTIVO_STOCK_INICIAL
 INSTRUCCIONES_EXCEL = [
     "Cómo llenar la plantilla de productos",
     "",
@@ -2737,6 +2743,15 @@ async def registrar_movimiento(
         raise HTTPException(404, "Producto no encontrado")
     if not producto.activo:
         raise HTTPException(400, f"{producto.nombre} está desactivado. Reactívalo para registrar movimientos.")
+    if motivo == MOTIVO_STOCK_INICIAL:
+        # Lo que ya había al empezar a usar la app: una sola vez, antes de cualquier otro movimiento.
+        # Después, las diferencias se corrigen con el conteo físico.
+        if datos.cantidad < 0:
+            raise HTTPException(400, "El stock inicial es una entrada")
+        ya = db.scalar(select(Movimiento.id).where(Movimiento.producto_id == producto_id, Movimiento.anulado.is_(False)).limit(1))
+        if ya is not None:
+            raise HTTPException(400, f"{producto.nombre} ya tiene movimientos: el stock inicial solo se carga al empezar. "
+                                     "Para corregir lo que hay, usa el conteo físico.")
 
     presentacion = None
     if datos.presentacion_id is not None:
@@ -2786,8 +2801,8 @@ async def registrar_movimiento(
     costo = producto.costo
     if datos.costo_unitario is not None and datos.cantidad > 0 and es_admin(usuario):
         costo = datos.costo_unitario
-        if motivo == "compra":
-            producto.costo = costo   # el costo del producto pasa a ser el de la última compra
+        if motivo in ("compra", MOTIVO_STOCK_INICIAL):
+            producto.costo = costo   # el costo del producto pasa a ser el de la última compra (o el del stock inicial)
 
     # Producción con receta: se revisan todos los insumos antes de registrar nada
     consumos = []
@@ -3050,6 +3065,11 @@ def guardar_receta(
     db.add_all(RecetaInsumo(producto_id=producto_id, insumo_id=l.insumo_id, cantidad=l.cantidad)
                for l in datos.insumos)
     producto.rinde = datos.rinde
+    if not producto.costo and ids:
+        # Todavía sin costo (no se produjo nunca): se toma el de la receta, así el valor del inventario
+        # no sale en cero. Con la primera producción se calcula con lo que de verdad se gastó.
+        costos = {i.id: i.costo for i in db.scalars(select(Producto).where(Producto.id.in_(ids)))}
+        producto.costo = round(sum(l.cantidad * (costos.get(l.insumo_id) or 0) for l in datos.insumos) / datos.rinde, 6)
     nombres = {i.id: i.nombre for i in db.scalars(select(Producto).where(Producto.id.in_(ids)))} if ids else {}
     detalle = ", ".join(f"{l.cantidad:g} {nombres.get(l.insumo_id, '?')}" for l in datos.insumos) or "sin insumos"
     registrar(db, usuario, "producto", f"Cambió la receta de {producto.codigo} {producto.nombre} "
@@ -3263,9 +3283,12 @@ async def aplicar_conteo(
         # Con lotes: lo que falta se descuenta de lo que vence antes; lo que sobra queda "sin lote"
         partes = (repartir_por_lotes(db, p, -diferencia, almacen.id) if p.usa_lotes and diferencia < 0
                   else [(None, -diferencia)])
+        # El primer conteo de un producto que nunca tuvo movimientos es su stock inicial, no un ajuste
+        sin_movimientos = diferencia > 0 and db.scalar(select(Movimiento.id).where(
+            Movimiento.producto_id == p.id, Movimiento.anulado.is_(False)).limit(1)) is None
         for lote_id, parte in partes:
             db.add(Movimiento(
-                producto_id=l.producto_id, cantidad=-parte, motivo=motivo,
+                producto_id=l.producto_id, cantidad=-parte, motivo=MOTIVO_STOCK_INICIAL if sin_movimientos else motivo,
                 usuario=usuario.nombre, usuario_id=usuario.id,
                 costo_unitario=p.costo, lote_id=lote_id, almacen_id=almacen.id,
             ))
@@ -3308,7 +3331,7 @@ def detalle_producto(
         "id": producto.id, "codigo": producto.codigo, "nombre": producto.nombre,
         "tipo": producto.tipo, "unidad": producto.unidad,
         "stock": stock, "stock_minimo": producto.stock_minimo,
-        "estado": estado_stock(stock, producto.stock_minimo),
+        "estado": "nuevo" if not movimientos else estado_stock(stock, producto.stock_minimo),
         "activo": producto.activo,
         **(montos(producto, stock) if es_admin(usuario) else {}),
         "presentaciones": presentaciones_por_producto(db).get(producto.id, []),
@@ -3526,7 +3549,7 @@ def reporte_stock_bajo(
     usuario: Usuario = Depends(usuario_actual),
 ):
     consulta, stock, estado = consulta_stock()
-    consulta = consulta.where(estado != "ok", Producto.activo.is_(True))
+    consulta = consulta.where(estado.in_(ALARMAS), Producto.activo.is_(True))
     if tipo:
         consulta = consulta.where(Producto.tipo == tipo)
     # Primero los agotados, luego los que están más lejos de su mínimo
@@ -3597,11 +3620,13 @@ def reporte_fiscalizados(desde: date | None = None, hasta: date | None = None, d
                                .group_by(Movimiento.producto_id)).all())
 
     en_periodo = (Movimiento.fecha >= ini, Movimiento.fecha < fin)
-    inicial = sumar(Movimiento.fecha < ini)
+    # El «stock inicial» que se cargó al empezar a usar la app es stock inicial, aunque se haya cargado en este período
+    inicial = sumar(or_(Movimiento.fecha < ini, and_(*en_periodo, Movimiento.motivo == MOTIVO_STOCK_INICIAL)))
     final = sumar(Movimiento.fecha < fin)
     compras = sumar(*en_periodo, Movimiento.motivo == "compra", Movimiento.cantidad > 0)
     consumo = sumar(*en_periodo, es_consumo)
-    otras_entradas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad > 0, Movimiento.motivo != "compra")
+    otras_entradas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad > 0,
+                           Movimiento.motivo.not_in(("compra", MOTIVO_STOCK_INICIAL)))
     otras_salidas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad < 0, ~es_consumo)
 
     produccion = aliased(Movimiento)
@@ -3655,11 +3680,14 @@ def reporte_resumen(
     es_entrada = case((Movimiento.cantidad > 0, 1), else_=0)
     es_salida = case((Movimiento.cantidad < 0, 1), else_=0)
 
-    # Cantidad de movimientos por día (no se suman cantidades: cada producto tiene su unidad)
+    # Cantidad de movimientos por día (no se suman cantidades: cada producto tiene su unidad).
+    # Solo los que registró una persona: los insumos que descuenta sola una producción (u otro movimiento
+    # que nace de uno principal) no se cuentan aparte, o «una producción» parecería cinco movimientos.
     dia = func.date(Movimiento.fecha)
     filas = db.execute(
         select(dia, func.sum(es_entrada), func.sum(es_salida))
-        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()), VIGENTE, NO_TRASLADO)
+        .where(Movimiento.fecha >= datetime.combine(desde, datetime.min.time()), VIGENTE, NO_TRASLADO,
+               Movimiento.origen_id.is_(None))
         .group_by(dia)
     ).all()
     conteo = {f: (e or 0, s or 0) for f, e, s in filas}
@@ -3684,7 +3712,7 @@ def reporte_resumen(
     _consulta, _stock, estado = consulta_stock()
     reponer = db.scalar(
         select(func.count()).select_from(
-            _consulta.where(estado != "ok", Producto.activo.is_(True)).subquery())
+            _consulta.where(estado.in_(ALARMAS), Producto.activo.is_(True)).subquery())
     )
     total_productos = db.scalar(select(func.count(Producto.id)).where(Producto.activo.is_(True)))
     ultimos_7 = por_dia[-7:]
@@ -3703,6 +3731,17 @@ def reporte_resumen(
     if es_admin(usuario):
         respuesta["dinero"] = resumen_dinero(db, desde)
     return respuesta
+
+
+@app.get("/primeros-pasos")
+def primeros_pasos(db: Session = Depends(get_db), _: Usuario = Depends(solo_admin)):
+    """Lo que falta para dejar el inventario listo (lo muestra el resumen a quien recién empieza)."""
+    return {
+        "productos": db.scalar(select(func.count(Producto.id)).where(Producto.activo.is_(True))) > 0,
+        "stock": db.scalar(select(Movimiento.id).where(VIGENTE).limit(1)) is not None,
+        "equipo": db.scalar(select(func.count(Usuario.id)).where(Usuario.activo.is_(True))) > 1,
+        "correo": bool(correo.leer().get("activo")),
+    }
 
 
 def resumen_dinero(db: Session, desde) -> dict:

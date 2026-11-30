@@ -42,6 +42,23 @@
     .apilada i:last-child { border-radius: 0 4px 4px 0; }
     .apilada i:only-child { border-radius: 4px; }
 
+    /* Primeros pasos: lo que falta para dejar el inventario listo (solo administrador, hasta que esté todo) */
+    .pasos { margin-bottom: 16px; }
+    .pasos-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .pasos-cab h2 { margin: 0; font-size: 20px; }
+    .pasos-cab p { margin: 4px 0 0; color: var(--tinta-suave); font-size: 14px; }
+    .pasos ol { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+    .paso-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radio-chico);
+      background: rgba(255, 255, 255, .03); text-decoration: none; color: inherit; border: 1px solid var(--linea); }
+    a.paso-item:hover { border-color: var(--tinta-suave); }
+    .paso-marca { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+      border: 2px solid var(--linea); font-size: 13px; font-weight: 700; color: var(--tinta-suave); }
+    .paso-item.hecho .paso-marca { background: var(--entrada); border-color: var(--entrada); color: #fff; }
+    .paso-item.hecho .paso-txt strong { text-decoration: line-through; color: var(--tinta-suave); }
+    .paso-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .paso-txt span { font-size: 13.5px; color: var(--tinta-suave); }
+    .paso-ir { margin-left: auto; color: var(--marca); font-size: 14px; font-weight: 600; white-space: nowrap; }
+
     @media (max-width: 900px) { .dos-col { grid-template-columns: 1fr; } }
     @media (max-width: 760px) {
       .cifras { grid-template-columns: 1fr 1fr; }
@@ -64,6 +81,17 @@
         <button class="chip" data-dias="30" aria-pressed="false">30 días</button>
       </div>
     </div>
+
+    <section class="tarjeta-graf pasos" id="pasos" hidden>
+      <div class="pasos-cab">
+        <div>
+          <h2>Primeros pasos</h2>
+          <p id="pasos-sub">Lo que falta para dejar tu inventario listo. Toca cada paso para hacerlo.</p>
+        </div>
+        <button class="btn btn-sec" id="pasos-ocultar" type="button">Ocultar</button>
+      </div>
+      <ol id="pasos-lista"></ol>
+    </section>
 
     <div class="cifras">
       <div class="cifra-caja principal">
@@ -158,7 +186,8 @@
       document.getElementById("k-reponer").textContent = r.reponer;
       document.getElementById("k-reponer-det").textContent = r.reponer
         ? `de ${plural(r.total_productos, "producto", "productos")}. Ver cuáles`
-        : `Los ${r.total_productos} productos están sobre el mínimo`;
+        : !r.total_productos ? "Todavía no hay productos"
+        : r.total_productos === 1 ? "El producto está sobre el mínimo" : `Los ${r.total_productos} productos están sobre el mínimo`;
       document.getElementById("k-reponer-caja").classList.toggle("alerta", r.reponer > 0);
 
       if (r.dinero) {
@@ -190,6 +219,41 @@
         : `<div class="vacio"><strong>Sin movimientos recientes</strong>Aquí verás los productos que más se usan.</div>`;
     }
 
+    // ---------- Primeros pasos (solo administrador) ----------
+    const guardado = (clave, valor) => { try { if (valor === undefined) return localStorage.getItem(clave); localStorage.setItem(clave, valor); } catch (_) {} };
+    async function cargarPasos() {
+      if (guardado("primeros_pasos_ocultos") === "1") return;
+      const r = await api("/primeros-pasos");
+      if (!r.ok) return;
+      const e = await r.json();
+      const celulares = guardado("primeros_pasos_celulares") === "1";
+      const pasos = [
+        ["productos", e.productos, "Carga tus productos", "Uno por uno con «Nuevo producto», o todos de una vez desde Excel.", "/"],
+        ["stock", e.stock, "Anota lo que ya tienes en el almacén", "Al crear cada producto («Stock inicial») o con un conteo físico.", "/conteo"],
+        ["equipo", e.equipo, "Crea las cuentas de tu equipo", "Cada operario entra con su usuario: así se sabe quién registró qué.", "/admin#usuarios"],
+        ["celulares", celulares, "Conecta los celulares", "La dirección para abrir el inventario en el celular, con el mismo Wi-Fi.", "/admin#conexion"],
+        ["correo", e.correo, "Activa los avisos por correo", "Te llega un correo cuando algo baja del mínimo.", "/admin#avisos"],
+      ];
+      const faltan = pasos.filter(p => !p[1]).length;
+      const caja = document.getElementById("pasos");
+      if (!faltan) { caja.hidden = true; return; }
+      caja.hidden = false;
+      document.getElementById("pasos-sub").textContent = faltan === pasos.length
+        ? "Lo que falta para dejar tu inventario listo. Toca cada paso para hacerlo."
+        : `Te ${faltan === 1 ? "falta 1 paso" : `faltan ${faltan} pasos`} para dejar tu inventario listo.`;
+      document.getElementById("pasos-lista").innerHTML = pasos.map(([id, hecho, titulo, texto, enlace], i) => `
+        <li><a class="paso-item ${hecho ? "hecho" : ""}" href="${enlace}" data-paso="${id}">
+          <span class="paso-marca" aria-hidden="true">${hecho ? "✓" : i + 1}</span>
+          <span class="paso-txt"><strong>${titulo}</strong><span>${texto}</span></span>
+          ${hecho ? "" : '<span class="paso-ir">Hacerlo ›</span>'}
+        </a></li>`).join("");
+      document.querySelector('[data-paso="celulares"]').addEventListener("click", () => guardado("primeros_pasos_celulares", "1"));
+    }
+    document.getElementById("pasos-ocultar").onclick = () => {
+      guardado("primeros_pasos_ocultos", "1");
+      document.getElementById("pasos").hidden = true;
+    };
+
     document.querySelectorAll("[data-dias]").forEach(b => b.addEventListener("click", () => {
       dias = Number(b.dataset.dias);
       document.querySelectorAll("[data-dias]").forEach(x => x.setAttribute("aria-pressed", x === b));
@@ -201,6 +265,7 @@
       const saludo = h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
       document.getElementById("saludo").textContent = `${saludo}, ${yo.nombre.split(" ")[0]}. Así se movió el almacén.`;
       conectarEnVivo(m => m.evento !== "alerta_stock" && cargar(), cargar);
+      cargarPasos();
     });
   </script>
 </body>

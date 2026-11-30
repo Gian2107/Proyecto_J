@@ -112,8 +112,11 @@ class TestAvisosPorCorreo(PruebaBase):
     def test_confirmacion_incluye_el_estado_del_inventario(self):
         self.configurar()
         a = self.crear_producto(codigo="A", nombre="Harina", minimo=10)
-        self.crear_producto(codigo="B", nombre="Azucar", minimo=5)
+        b = self.crear_producto(codigo="B", nombre="Azucar", minimo=5)
         self.mover(a, 4)
+        self.mover(b, 2)
+        self.mover(b, -2, "consumo en producción")          # se acabó (uno sin movimientos sería «nuevo», no agotado)
+        ENVIADOS.clear()
         self.admin.post("/correo/prueba")
         texto = ENVIADOS[0].get_body(("plain",)).get_content()
         self.assertIn("Estado actual: 2 productos activos, 1 bajo el mínimo, 1 agotado.", texto)
