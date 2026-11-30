@@ -401,8 +401,8 @@
         <label class="campo" id="n-vida-caja" hidden><span>Vida útil en días <span class="tenue" style="font-weight:400">(para proponer el vencimiento al producir)</span></span>
           <input id="n-vida" type="number" inputmode="numeric" min="0" step="1" placeholder="Ej.: 180"></label>
       </div>
-      <h3 class="bloque-tit">Insumo fiscalizado</h3>
-      <div class="bloque">
+      <h3 class="bloque-tit" id="n-fisc-tit">Insumo fiscalizado</h3>
+      <div class="bloque" id="n-fisc-caja">
         <label class="casilla" style="margin:0"><input type="checkbox" id="n-fisc"> <strong>Es un insumo fiscalizado</strong></label>
         <p class="nota" style="margin:0">Por ejemplo soda cáustica o carbonato de calcio. Sale en el reporte de insumos fiscalizados,
           con lo que se compró, lo que se consumió de verdad y lo que volvió dentro de un reproceso.</p>
@@ -1432,6 +1432,7 @@
       dibujarPresentaciones(producto?.presentaciones || []);
       campo("n-lotes").checked = !!producto?.usa_lotes;
       campo("n-fisc").checked = !!producto?.fiscalizado;
+      verFiscalizado();
       campo("n-vida").value = producto?.vida_util_dias || "";
       campo("n-vida-caja").hidden = !campo("n-lotes").checked;
       preverMinimo();
@@ -1475,6 +1476,12 @@
     });
 
     campo("n-lotes").addEventListener("change", () => { campo("n-vida-caja").hidden = !campo("n-lotes").checked; });
+    // «Insumo fiscalizado» solo se elige en los insumos: un producto terminado no lo es
+    function verFiscalizado() {
+      const terminado = campo("n-tipo").value === "terminado";
+      campo("n-fisc-tit").hidden = campo("n-fisc-caja").hidden = terminado;
+    }
+    campo("n-tipo").addEventListener("change", verFiscalizado);
 
     // ---------- Trazabilidad de un lote ----------
     const dlgLote = document.getElementById("dlg-lote");
@@ -1552,7 +1559,7 @@
         proveedor_id: campo("n-proveedor").value ? Number(campo("n-proveedor").value) : null,
         usa_lotes: campo("n-lotes").checked,
         vida_util_dias: parseInt(campo("n-vida").value) || 0,
-        fiscalizado: campo("n-fisc").checked,
+        fiscalizado: campo("n-tipo").value !== "terminado" && campo("n-fisc").checked,
       };
       if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
       if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }

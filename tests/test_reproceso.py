@@ -227,3 +227,9 @@ class TestReporteFiscalizados(PruebaReproceso):
     def test_marca_de_fiscalizado(self):
         self.assertTrue(self.producto(self.soda)["fiscalizado"])
         self.assertFalse(self.producto(self.agua)["fiscalizado"])
+
+    def test_un_producto_terminado_no_es_fiscalizado(self):
+        r = self.admin.post("/productos", json={"codigo": "PT-X", "nombre": "Detergente", "tipo": "terminado",
+                                                "unidad": "unidad", "fiscalizado": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(self.producto(r.json()["id"])["fiscalizado"])

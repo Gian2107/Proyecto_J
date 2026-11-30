@@ -440,6 +440,8 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
         limpio["vida_util_dias"] = datos.vida_util_dias
     if datos.fiscalizado is not None:
         limpio["fiscalizado"] = datos.fiscalizado
+    if limpio["tipo"] == "terminado":
+        limpio["fiscalizado"] = False   # solo los insumos son fiscalizados
     return limpio
 
 
