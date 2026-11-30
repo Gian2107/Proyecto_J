@@ -53,6 +53,32 @@ class TestCopiaExterna(PruebaBase):
             self.assertIn("¿Está conectado", self.configurar(libre + "Copias", 400)["detail"])
         self.assertIn("misma carpeta", self.configurar(respaldo.carpeta_respaldos(), 400)["detail"])
 
+    def test_no_acepta_carpetas_de_windows(self):
+        """Auditoría: en modo servidor la app es la cuenta del sistema; no escribe donde no debe."""
+        sistema = Path(self.usb) / "Windows"
+        programas = Path(self.usb) / "Program Files"
+        datos = Path(self.usb) / "ProgramData"
+        with mock.patch.dict("os.environ", {"SystemRoot": str(sistema), "ProgramFiles": str(programas),
+                                            "ProgramData": str(datos), "SystemDrive": "Q:"}):
+            for carpeta in (sistema / "System32" / "gva-prueba", programas / "Copias", datos, "Q:\\"):
+                with self.subTest(carpeta=carpeta):
+                    self.assertIn("carpeta de Windows", self.configurar(carpeta, 400)["detail"])
+                    self.assertFalse(Path(str(carpeta)).exists() and Path(str(carpeta)) != datos)
+        self.assertEqual(respaldo.leer_externa()["carpeta"], "")
+
+    def test_al_podar_no_borra_archivos_ajenos(self):
+        """Auditoría: solo se borran copias con el nombre exacto que pone la app."""
+        destino = self.usb / "Copias"
+        destino.mkdir()
+        ajenos = [destino / f"inventario_ajeno_{i}.db" for i in range(3)] + [destino / "inventario_final.db"]
+        for a in ajenos:
+            a.write_text("de otra persona")
+        with mock.patch.object(respaldo, "CONSERVAR", 1):
+            self.configurar(destino)
+            self.admin.post("/respaldos")
+        self.assertTrue(all(a.exists() for a in ajenos))
+        self.assertEqual(len(respaldo.copias(destino)), 1)
+
     def test_usb_desconectado_y_reintento(self):
         destino = self.usb / "Copias"
         self.configurar(destino)

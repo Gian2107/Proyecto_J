@@ -60,16 +60,35 @@ class TestAppInstalable(PruebaBase):
         import arrancar
         self.assertFalse(arrancar.es_python(999_999_9))
 
+    def test_carpeta_de_datos_solo_para_sistema_y_administradores(self):
+        """Auditoría: sin heredar los permisos de ProgramData (Usuarios podía leer la base y crear archivos)."""
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        import arrancar
+        with tempfile.TemporaryDirectory() as carpeta, mock.patch.object(arrancar.os, "name", "nt"), \
+                mock.patch.object(arrancar.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=0, stdout=b"", stderr=b"")
+            self.assertTrue(arrancar.proteger_carpeta(Path(carpeta)))
+        primero, segundo = (c.args[0] for c in run.call_args_list)
+        self.assertEqual(primero[:3], ["icacls", carpeta, "/inheritance:r"])
+        self.assertIn("*S-1-5-18:(OI)(CI)F", primero)          # cuenta del sistema
+        self.assertIn("*S-1-5-32-544:(OI)(CI)F", primero)      # administradores
+        self.assertFalse(any("S-1-5-32-545" in a or "Usuarios" in a or "Users" in a for a in primero[2:]))
+        self.assertEqual(segundo[2:4], ["/reset", "/T"])
+
     def test_modo_servidor_usa_programdata_y_no_muestra_ventanas(self):
         import os, tempfile
         from pathlib import Path
         from unittest import mock
         import arrancar
-        with tempfile.TemporaryDirectory() as carpeta, mock.patch.dict(os.environ, {"ProgramData": carpeta}, clear=False):
+        with tempfile.TemporaryDirectory() as carpeta, mock.patch.dict(os.environ, {"ProgramData": carpeta}, clear=False), \
+                mock.patch.object(arrancar, "proteger_carpeta") as proteger:
             for var in ("INVENTARIO_DATOS", "INVENTARIO_DB", "INVENTARIO_CORREO", "INVENTARIO_RESPALDOS"):
                 os.environ.pop(var, None)
             datos = arrancar.preparar_carpetas(instalado=False, servidor=True)
             self.assertEqual(datos, Path(carpeta) / "InventarioGVA" / "datos")
+            proteger.assert_called_once_with(Path(carpeta) / "InventarioGVA")   # auditoría: permisos propios
             self.assertEqual(os.environ["INVENTARIO_DB"], str(datos / "inventario.db"))
             self.assertEqual(os.environ["INVENTARIO_RESPALDOS"], str(datos / "respaldos"))
             self.assertEqual((os.environ["INVENTARIO_LICENCIA"], os.environ["INVENTARIO_SIN_AVISOS"]), ("1", "1"))

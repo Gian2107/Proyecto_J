@@ -167,6 +167,31 @@ class TestActualizador(unittest.TestCase):
     def estado(self):
         return json.loads((self.datos / "actualizacion.json").read_text(encoding="utf-8"))
 
+    def test_no_cierra_un_proceso_que_no_es_el_inventario(self):
+        """Auditoría: un número cambiado en servidor.pid no debe cerrar otro programa."""
+        act = Actualizador(self.raiz, self.datos, 8000, "2", "1", [])
+        (self.datos / "servidor.pid").write_text("4321")
+        salida = b'"svchost.exe","4321","Services","0","10.000 K"\r\n'
+        with mock.patch("actualizador.subprocess.run") as run:
+            run.return_value = mock.Mock(stdout=salida, returncode=0)
+            act.apagar_actual()
+        self.assertFalse(any(c.args[0][0] == "taskkill" for c in run.call_args_list))
+        salida = b'"pythonw.exe","4321","Services","0","90.000 K"\r\n'
+        (self.datos / "servidor.pid").write_text("4321")
+        with mock.patch("actualizador.subprocess.run") as run, mock.patch("actualizador.time.sleep"):
+            run.return_value = mock.Mock(stdout=salida, returncode=0)
+            act.apagar_actual()
+        self.assertTrue(any(c.args[0][0] == "taskkill" for c in run.call_args_list))
+
+    def test_el_actualizador_corre_aislado(self):
+        """Auditoría: con -I, un json.py dejado en la carpeta de datos no se importa."""
+        (self.raiz / "app.nueva" / "actualizador.py").write_text("# actualizador")
+        with mock.patch("actualizacion.subprocess.Popen") as popen:
+            actualizacion.lanzar_actualizador(self.raiz, self.datos, 8000, "2", "1")
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[1], "-I")
+        self.assertNotIn("-E", argv)
+
     def test_actualiza(self):
         self.act.responde_con = lambda version, segundos=120: version == "2"
         self.assertTrue(self.act.ejecutar(123))

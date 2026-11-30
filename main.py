@@ -10,6 +10,7 @@ import unicodedata
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import (
     FastAPI, Depends, HTTPException, Request, Response,
@@ -150,6 +151,28 @@ async def exigir_licencia(request: Request, call_next):
             if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
                 return RedirectResponse("/activar")
             return JSONResponse(status_code=403, content={"detail": est["mensaje"] or "Falta activar la licencia"})
+    return await call_next(request)
+
+
+METODOS_QUE_CAMBIAN = ("POST", "PUT", "PATCH", "DELETE")
+
+
+@app.middleware("http")
+async def mismo_origen(request: Request, call_next):
+    """Lo que cambia datos solo se acepta desde las páginas del propio inventario.
+
+    La cookie de sesión también viaja si otra página del mismo equipo (otro puerto en la misma IP o en
+    inventario.local) envía un formulario hacia acá. El navegador dice de dónde viene el pedido (Origin o
+    Sec-Fetch-Site); si es de otro lado, se rechaza. Los programas que no son navegador no envían ninguna
+    de las dos cabeceras y no llevan la cookie de nadie, así que no cambia nada para ellos."""
+    if request.method in METODOS_QUE_CAMBIAN:
+        origen = request.headers.get("origin")
+        if origen is not None:
+            permitidos = {h.lower() for h in (request.headers.get("host"), request.headers.get("x-forwarded-host")) if h}
+            if origen == "null" or urlsplit(origen).netloc.lower() not in permitidos:
+                return JSONResponse(status_code=403, content={"detail": "Pedido rechazado: no viene de una página del inventario"})
+        elif request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            return JSONResponse(status_code=403, content={"detail": "Pedido rechazado: no viene de una página del inventario"})
     return await call_next(request)
 
 

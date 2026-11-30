@@ -118,6 +118,14 @@ try {
         Paso "Datos en $datos"
         if (-not $Simular) { New-Item -ItemType Directory -Force $datos | Out-Null }
       }
+      # Permisos: la carpeta solo para la cuenta del sistema y los administradores (no hereda los de ProgramData,
+      # donde cualquier usuario podría leer la base o dejar archivos que el inventario usaría). SID: vale en cualquier idioma.
+      $carpetaGva = Split-Path -Parent $datos
+      Paso "Permisos de $carpetaGva solo para el sistema y los administradores"
+      if (-not $Simular) {
+        icacls $carpetaGva /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" /C /Q | Out-Null
+        icacls (Join-Path $carpetaGva "*") /reset /T /C /Q | Out-Null
+      }
 
       # 4) La tarea: al encender, cuenta del sistema, sin límite de tiempo y reinicio si se cae
       $puerto = Puerto

@@ -291,6 +291,16 @@
         : '<svg class="flecha" id="btn-flecha" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>';
     }
 
+    // A dónde ir después de entrar: solo una pantalla de esta misma app. Se revisa la dirección ya interpretada
+    // por el navegador (no el texto): «/<TAB>/otro-sitio» parece una ruta, pero el navegador la lee como //otro-sitio.
+    function destinoSeguro(volver) {
+      if (!volver || volver[0] !== "/") return "/";
+      try {
+        const u = new URL(volver, location.origin);
+        return u.origin === location.origin ? u.pathname + u.search + u.hash : "/";
+      } catch (_) { return "/"; }
+    }
+
     function fallar(texto) {
       nota(texto, true);
       const t = $("tarjeta");
@@ -316,8 +326,7 @@
         if (r.ok) {
           try { localStorage.setItem("ultimo_usuario", username); } catch (_) {}
           // Si la sesión se cerró por inactividad, se vuelve a la misma pantalla (solo rutas de esta app)
-          const volver = new URLSearchParams(location.search).get("volver") || "";
-          location.href = /^\/(?!\/)[^\\]*$/.test(volver) ? volver : "/";
+          location.href = destinoSeguro(new URLSearchParams(location.search).get("volver"));
           return;
         }
         const d = await r.json().catch(() => ({}));

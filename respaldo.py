@@ -5,6 +5,7 @@ El servidor además hace una copia automática cada 24 horas.
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 from datetime import datetime, timedelta
@@ -35,7 +36,12 @@ def copias(carpeta: Path | None = None) -> list[Path]:
     carpeta = carpeta or carpeta_respaldos()
     if not carpeta.is_dir():
         return []
-    return sorted(carpeta.glob("inventario_*.db"), key=lambda r: (r.stat().st_mtime_ns, r.name))
+    # Solo las que hizo la app (inventario_2026-11-24_220324[_etiqueta][_2].db): al podar no se borra nada ajeno
+    return sorted((r for r in carpeta.glob("inventario_*.db") if NOMBRE_COPIA.match(r.name)),
+                  key=lambda r: (r.stat().st_mtime_ns, r.name))
+
+
+NOMBRE_COPIA = re.compile(r"^inventario_\d{4}-\d{2}-\d{2}_\d{6}(_[\w.-]+)?\.db$")   # etiqueta: «antes-de-la-version-2026.11.30.0119»
 
 
 def hacer_respaldo(etiqueta: str = "", podar: bool = True) -> Path:
@@ -144,6 +150,24 @@ def _mensaje(e: OSError, carpeta: Path) -> str:
     return f"No se pudo copiar a {carpeta}: {e.strerror or e}"
 
 
+def carpeta_del_sistema(carpeta: Path) -> bool:
+    """La carpeta es (o está dentro de) Windows, Program Files, ProgramData o la raíz del disco del sistema.
+    En modo servidor la app corre como la cuenta del sistema: no debe escribir ni borrar ahí lo que pida un
+    administrador de la app, que no tiene por qué serlo de Windows."""
+    normal = lambda p: os.path.normcase(os.path.abspath(str(p))).rstrip("\\/")
+    ruta = normal(carpeta)
+    sistema = os.environ.get("SystemDrive", "C:") + "\\"
+    if ruta == normal(sistema):
+        return True
+    prohibidas = [os.environ.get(v) for v in ("SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)",
+                                               "ProgramW6432", "ProgramData")]   # en modo servidor, los datos están en ProgramData
+    for p in filter(None, prohibidas):
+        base = normal(p)
+        if ruta == base or ruta.startswith(base + os.sep):
+            return True
+    return False
+
+
 def validar_carpeta(texto: str) -> Path:
     """Revisa que la carpeta sirva para la copia externa. Lanza ValueError con un mensaje entendible."""
     texto = (texto or "").strip().strip('"')
@@ -152,6 +176,8 @@ def validar_carpeta(texto: str) -> Path:
     carpeta = Path(texto)
     if not carpeta.is_absolute() or not carpeta.anchor:
         raise ValueError(r"Escribe la ruta completa, por ejemplo E:\Copias inventario o \\OTRA-PC\Copias")
+    if carpeta_del_sistema(carpeta):
+        raise ValueError("Esa es una carpeta de Windows o de los programas: elige un USB, otro disco o una carpeta de red")
     if not Path(carpeta.anchor).exists():
         raise ValueError(f"No se encuentra {carpeta.anchor}. ¿Está conectado el disco o el USB?")
     try:

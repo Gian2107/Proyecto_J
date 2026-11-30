@@ -26,6 +26,39 @@ class TestPaquetes(unittest.TestCase):
         bucle = struct.pack("!HHHHHH", 1, 0, 1, 0, 0, 0) + b"\xc0\x0c" + struct.pack("!HH", 1, 1)
         self.assertEqual(nombre_red.preguntas(bucle)[1], [])
 
+    def test_paquete_armado_para_gastar_cpu(self):
+        """Auditoría: cientos de preguntas que apuntan a una región larga de etiquetas costaban ~1 s de CPU."""
+        region = b"\x01a" * 2000 + b"\x00"
+        punteros = (b"\xc0\x0c" + struct.pack("!HH", 1, 1)) * 900
+        paquete = struct.pack("!HHHHHH", 1, 0, 901, 0, 0, 0) + region + struct.pack("!HH", 1, 1) + punteros
+        inicio = time.perf_counter()
+        self.assertEqual(nombre_red.preguntas(paquete)[1], [])
+        poco = struct.pack("!HHHHHH", 1, 0, 16, 0, 0, 0) + region + struct.pack("!HH", 1, 1) + punteros[:15 * 6]
+        self.assertEqual(nombre_red.preguntas(poco)[1], [])            # nombre de más de 255: roto
+        self.assertLess(time.perf_counter() - inicio, 0.05)
+        adelante = struct.pack("!HHHHHH", 1, 0, 1, 0, 0, 0) + b"\xc0\x20" + struct.pack("!HH", 1, 1) + b"\x00" * 30
+        self.assertEqual(nombre_red.preguntas(adelante)[1], [])         # puntero hacia adelante: roto
+
+    def test_una_respuesta_que_falla_no_apaga_el_nombre(self):
+        """Auditoría: responder a un origen raro lanzaba un error que cerraba el socket por 30 segundos."""
+        anunciador = nombre_red.Anunciador("inventario")
+        enviados = []
+
+        class SocketFalso:
+            def sendto(self, datos, destino):
+                if destino[0] == "10.0.0.9":
+                    raise OSError(10022, "argumento no válido")
+                enviados.append(destino)
+
+        anunciador.sock = socket_falso = SocketFalso()
+        pregunta = consulta("inventario.local")
+        anunciador.atender(pregunta, ("255.255.255.255", 40000), "10.0.0.5")   # difusión: no se responde
+        anunciador.atender(pregunta, ("127.0.0.1", 0), "10.0.0.5")             # puerto 0: no se responde
+        anunciador.atender(pregunta, ("10.0.0.9", 40000), "10.0.0.5")          # falla el envío: no pasa nada
+        anunciador.atender(pregunta, ("10.0.0.7", 40000), "10.0.0.5")
+        self.assertEqual(enviados, [("10.0.0.7", 40000)])
+        self.assertIs(anunciador.sock, socket_falso)
+
     def test_respuesta_con_la_ip(self):
         r = nombre_red.respuesta("inventario", "192.168.18.22", 7, con_pregunta=True)
         ident, banderas, preg, resp = struct.unpack_from("!HHHH", r)

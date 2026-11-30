@@ -153,7 +153,9 @@ def lanzar_actualizador(raiz: Path, datos: Path, puerto: int, version: str, ante
     """Corre fuera de este proceso: espera a que el inventario se apague, cambia las carpetas y lo vuelve a abrir."""
     script = datos / "actualizador.py"
     shutil.copyfile(raiz / "app.nueva" / "actualizador.py", script)
-    argumentos = [str(raiz / "python" / "pythonw.exe"), "-E", "-s", str(script),
+    # -I (modo aislado): la carpeta del script no entra en sys.path, así un archivo dejado en la carpeta de datos
+    # (por ejemplo json.py) no se importa en lugar de la biblioteca estándar. Implica también -E y -s.
+    argumentos = [str(raiz / "python" / "pythonw.exe"), "-I", str(script),
                   "--raiz", str(raiz), "--datos", str(datos), "--puerto", str(puerto),
                   "--pid", str(os.getpid()), "--version", version, "--anterior", anterior,
                   "--nombre", nombre, "--nombre-anterior", nombre_anterior,

@@ -60,6 +60,34 @@ class ConHora:
         return getattr(self.archivo, nombre)
 
 
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+SISTEMA, ADMINISTRADORES = "*S-1-5-18", "*S-1-5-32-544"   # SID: valen en Windows en cualquier idioma
+
+
+def proteger_carpeta(carpeta: Path) -> bool:
+    """Modo servidor: la carpeta de datos queda solo para la cuenta del sistema y los administradores.
+
+    Por defecto hereda los permisos de ProgramData, donde cualquier usuario de Windows puede leer la base
+    (sesiones, costos) y crear archivos que el inventario, que corre como sistema, usaría (respaldos.txt,
+    correo.json…). Se aplica en cada arranque, así también se corrigen las instalaciones anteriores."""
+    if os.name != "nt" or not carpeta.is_dir():
+        return False
+    try:
+        r = subprocess.run(["icacls", str(carpeta), "/inheritance:r", "/grant:r",
+                            f"{SISTEMA}:(OI)(CI)F", f"{ADMINISTRADORES}:(OI)(CI)F", "/C", "/Q"],
+                           capture_output=True, creationflags=SIN_VENTANA, timeout=60)
+        if r.returncode != 0:
+            print(f"No se pudieron fijar los permisos de la carpeta de datos: {r.stderr or r.stdout!r}")
+            return False
+        # Lo que ya estaba adentro pasa a heredar de la carpeta (sin los permisos de Usuarios)
+        subprocess.run(["icacls", str(carpeta / "*"), "/reset", "/T", "/C", "/Q"],
+                       capture_output=True, creationflags=SIN_VENTANA, timeout=120)
+        return True
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"No se pudieron fijar los permisos de la carpeta de datos: {e}")
+        return False
+
+
 def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
     """Carpeta de datos y variables que lee la app. Devuelve la carpeta de datos."""
     if servidor:
@@ -68,6 +96,8 @@ def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
         datos = Path(os.environ.get("INVENTARIO_DATOS") or
                      Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "InventarioGVA" / "datos")
         datos.mkdir(parents=True, exist_ok=True)
+        # Antes de leer nada de la carpeta: que nadie más que el sistema y los administradores pueda escribir ahí
+        proteger_carpeta(datos.parent if datos.parent.name == "InventarioGVA" else datos)
         os.environ.setdefault("INVENTARIO_DB", str(datos / "inventario.db"))
         os.environ.setdefault("INVENTARIO_CORREO", str(datos / "correo.json"))
         # Otra carpeta para las copias (un disco de red, por ejemplo): se escribe en datos\respaldos.txt

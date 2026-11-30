@@ -46,6 +46,13 @@ class Actualizador:
                            creationflags=SIN_VENTANA)
         return f'"{pid}"'.encode() in (r.stdout or b"")
 
+    def es_python(self, pid: int) -> bool:
+        """El proceso existe y es Python (el inventario). Así un número cambiado en servidor.pid no cierra otro programa."""
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
+                           creationflags=SIN_VENTANA)
+        salida = (r.stdout or b"").lower()
+        return f'"{pid}"'.encode() in salida and b"python" in salida
+
     def esperar_que_termine(self, pid: int, segundos: int = 30) -> None:
         for _ in range(segundos * 2):
             if not self.vivo(pid):
@@ -61,9 +68,11 @@ class Actualizador:
             pid = int(archivo.read_text().strip())
         except (OSError, ValueError):
             return
-        if self.vivo(pid):
+        if self.es_python(pid):
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=SIN_VENTANA)
             time.sleep(2)
+        elif self.vivo(pid):
+            self.log(f"servidor.pid apunta al proceso {pid}, que no es el inventario: no se cierra")
         archivo.unlink(missing_ok=True)
 
     def abrir(self) -> None:

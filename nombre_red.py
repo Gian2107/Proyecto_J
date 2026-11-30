@@ -33,9 +33,13 @@ def ip_local() -> str | None:
         return None
 
 
+MAX_PREGUNTAS = 16    # una consulta real trae 1 o 2; más es un paquete armado para gastar CPU
+MAX_NOMBRE = 255      # largo máximo de un nombre DNS
+
+
 def _leer_nombre(datos: bytes, pos: int, saltos: int = 0) -> tuple[str, int]:
     """Lee un nombre DNS (con punteros comprimidos). Devuelve (nombre, posición siguiente)."""
-    partes = []
+    partes, largo_total = [], 0
     while True:
         if pos >= len(datos) or saltos > 20:
             raise ValueError("nombre roto")
@@ -44,10 +48,17 @@ def _leer_nombre(datos: bytes, pos: int, saltos: int = 0) -> tuple[str, int]:
             return ".".join(partes), pos + 1
         if largo & 0xC0 == 0xC0:
             destino = struct.unpack_from("!H", datos, pos)[0] & 0x3FFF
+            if destino >= pos:       # un puntero solo puede ir hacia atrás: evita vueltas y trabajo de más
+                raise ValueError("nombre roto")
             resto, _ = _leer_nombre(datos, destino, saltos + 1)
             if resto:
                 partes.append(resto)
+            if largo_total + len(resto) > MAX_NOMBRE:
+                raise ValueError("nombre demasiado largo")
             return ".".join(partes), pos + 2
+        largo_total += largo + 1
+        if largo_total > MAX_NOMBRE:
+            raise ValueError("nombre demasiado largo")
         partes.append(datos[pos + 1:pos + 1 + largo].decode("utf-8", "replace"))
         pos += 1 + largo
 
@@ -57,7 +68,7 @@ def preguntas(datos: bytes) -> tuple[int, list[tuple[str, int, int]]]:
     if len(datos) < 12:
         return 0, []
     ident, banderas, cantidad = struct.unpack_from("!HHH", datos)
-    if banderas & 0x8000:      # es una respuesta de otro equipo
+    if banderas & 0x8000 or cantidad > MAX_PREGUNTAS:      # una respuesta de otro equipo, o un paquete armado
         return ident, []
     pos, lista = 12, []
     try:
@@ -89,6 +100,19 @@ def respuesta(nombre: str, ip: str, ident: int = 0, con_pregunta: bool = False) 
     return cabecera + pregunta + registro
 
 
+def origen_valido(origen: tuple[str, int]) -> bool:
+    """Se responde directo solo a un equipo normal: no a difusión (255.255.255.255), multidifusión,
+    0.0.0.0 ni al puerto 0, que no existen como remitentes reales y hacen fallar el envío."""
+    direccion, puerto = origen[0], origen[1]
+    if not 0 < puerto < 65536:
+        return False
+    try:
+        primer = int(direccion.split(".")[0])
+    except (ValueError, IndexError):
+        return False
+    return direccion not in ("0.0.0.0", "255.255.255.255") and not 224 <= primer <= 239
+
+
 class Anunciador:
     def __init__(self, nombre: str):
         self.nombre = nombre
@@ -102,6 +126,9 @@ class Anunciador:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # Windows también escucha en 5353
         s.bind(("", PUERTO))
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        if hasattr(socket, "SIO_UDP_CONNRESET"):
+            # Windows: si se le responde a un puerto cerrado, el siguiente recvfrom fallaría (WinError 10054)
+            s.ioctl(socket.SIO_UDP_CONNRESET, False)
         s.settimeout(2)
         self.sock = s
 
@@ -130,14 +157,24 @@ class Anunciador:
             time.sleep(1)
 
     def atender(self, datos: bytes, origen: tuple[str, int], ip: str):
+        # Filtro barato antes de leer el paquete: una pregunta por nuestro nombre lo trae escrito
+        if self.nombre.encode() not in datos.lower():
+            return
         ident, lista = preguntas(datos)
         if not any(n == self.completo and t in (TIPO_A, TIPO_ANY) and c & 0x7FFF in (CLASE_IN, 255)
                    for n, t, c in lista):
             return
-        if origen[1] != PUERTO:      # pregunta «normal» desde otro puerto: se le responde directo
-            self.sock.sendto(respuesta(self.nombre, ip, ident, con_pregunta=True), origen)
-        else:
-            self.sock.sendto(respuesta(self.nombre, ip), (GRUPO, PUERTO))
+        try:
+            if origen[1] != PUERTO:      # pregunta «normal» desde otro puerto: se le responde directo
+                if not origen_valido(origen):
+                    return
+                self.sock.sendto(respuesta(self.nombre, ip, ident, con_pregunta=True), origen)
+            else:
+                self.sock.sendto(respuesta(self.nombre, ip), (GRUPO, PUERTO))
+        except OSError:
+            # No se pudo responder a ESTA pregunta (origen raro, equipo que ya no está): se sigue atendiendo.
+            # Antes cerraba todo y el nombre dejaba de responder 30 segundos.
+            pass
 
     def correr(self):
         ultimo_intento = 0.0
@@ -156,8 +193,8 @@ class Anunciador:
                 self.unirse(ip)
                 try:
                     datos, origen = self.sock.recvfrom(9000)
-                except socket.timeout:
-                    continue
+                except (socket.timeout, ConnectionResetError):
+                    continue      # un aviso de «puerto cerrado» de otro equipo no es una falla del socket
                 self.atender(datos, origen, ip)
             except OSError as e:
                 # Sin red, la tarjeta cambió o el puerto no se pudo abrir: se reintenta más tarde

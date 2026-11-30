@@ -136,6 +136,31 @@ class TestAnularSobreDesactivados(PruebaBase):
         self.assertIn("Bodega A", r.json()["detail"])
 
 
+class TestMismoOrigen(PruebaBase):
+    """Auditoría (segunda tanda): un formulario de otra página del mismo equipo no puede usar la sesión."""
+
+    def operario(self):
+        return next(u for u in self.admin.get("/usuarios").json() if u["rol"] != "admin")
+
+    def test_rechaza_formulario_de_otro_puerto(self):
+        uid = self.operario()["id"]
+        r = self.admin.post(f"/usuarios/{uid}/alternar", headers={"Origin": "http://testserver:9000",
+                                                                   "Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(r.status_code, 403)
+        self.assertTrue(self.operario()["activo"])
+        self.assertEqual(self.admin.post("/respaldos", headers={"Origin": "null"}).status_code, 403)
+        r = self.admin.post("/respaldos", headers={"Sec-Fetch-Site": "same-site"})
+        self.assertEqual(r.status_code, 403)
+
+    def test_la_propia_pagina_sigue_funcionando(self):
+        uid = self.operario()["id"]
+        r = self.admin.post(f"/usuarios/{uid}/alternar", headers={"Origin": "http://testserver",
+                                                                   "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertFalse(self.operario()["activo"])
+        self.assertEqual(self.admin.get("/usuarios", headers={"Origin": "http://otro:9000"}).status_code, 200)  # leer, sí
+
+
 class TestCostoDeReceta(PruebaBase):
     def test_produccion_diminuta_no_cambia_el_costo(self):
         nuevo = lambda **d: self.admin.post("/productos", json=d).json()["id"]
