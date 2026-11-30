@@ -317,8 +317,8 @@ def correo_reporte(datos: dict) -> tuple[str, str, str]:
     if datos["errores"]:
         partes.append('<div style="font-size:12px;color:#6B7280;text-transform:uppercase;letter-spacing:1px;margin:18px 0 4px">'
                       'Errores recientes</div>' + "".join(
-                          f'<div style="font-family:Consolas,monospace;font-size:12px;background:#F7F8FA;padding:6px 8px;'
-                          f'margin:4px 0;border-radius:4px;word-break:break-all">{escape(e)}</div>' for e in datos["errores"]))
+                          f'<div style="font-size:14px;background:#FFF7ED;border-left:3px solid #F59E0B;padding:8px 10px;'
+                          f'margin:6px 0;border-radius:4px">{escape(e)}</div>' for e in datos["errores"]))
         texto += ["ERRORES RECIENTES"] + [f"- {e}" for e in datos["errores"]] + [""]
     texto.append("Reporte automático. No incluye productos, cantidades ni precios.")
     pie = ("Reporte automático de estado. Solo incluye datos técnicos y de uso: no lleva productos, cantidades ni precios. "

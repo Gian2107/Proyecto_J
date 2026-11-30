@@ -1357,7 +1357,12 @@ async def probar_correo(db: Session = Depends(get_db), _: Usuario = Depends(solo
 
 # ---------- Reporte de estado al proveedor (solo datos técnicos y de uso) ----------
 DIAS_REPORTE = {"diaria": 1, "semanal": 7}
-PALABRAS_ERROR = ("error", "traceback", "no se pudo", "exception")
+PALABRAS_ERROR = ("error", "no se pudo", "exception")
+# Ruido que no es una falla de la app: alguien envió algo que no es una página web (por ejemplo, https:// al
+# puerto http). El servidor lo rechaza bien, pero en Windows uvicorn además escribe una traza larga.
+RUIDO_LOG = ("invalid http request", "localprotocolerror", "_proactorreadpipetransport", "traceback (most recent call")
+# Hora de cada línea: «[30/11/2026 00:51] …» (arrancar.py) o la cabecera «--- 30/11/2026 00:51:18 arranca …»
+HORA_LOG = re.compile(r"^(?:\[|--- )(\d{2}/\d{2}/\d{4} \d{2}:\d{2})")
 
 
 def version_app() -> str:
@@ -1365,16 +1370,82 @@ def version_app() -> str:
     return archivo.read_text(encoding="utf-8").strip() if archivo.exists() else "copia de desarrollo"
 
 
-def errores_recientes(maximo: int = 10) -> list[str]:
-    """Últimas líneas con errores del registro del servidor (servidor.log, junto a la base)."""
-    log = RUTA_BD.parent / "servidor.log"
+# Los errores del registro, dichos para el cliente: qué pasó (por el comienzo de la línea) y por qué (por el detalle)
+QUE_PASO = (
+    ("no se pudo hacer el respaldo", "No se pudo guardar la copia de seguridad diaria"),
+    ("no se pudo hacer la copia externa", "No se pudo guardar la copia fuera del equipo (USB, otro disco u otra PC)"),
+    ("no se pudo avisar de los problemas de las copias", "No se pudo enviar por correo el aviso de problemas con las copias"),
+    ("no se pudo enviar el reporte de estado", "No se pudo enviar el reporte de estado al proveedor"),
+    ("no se pudo enviar el aviso por correo", "No se pudo enviar el aviso de stock por correo"),
+    ("no se pudo aplicar la licencia", "No se pudo leer la licencia"),
+    ("no se pudo asignar el almacén principal", "No se pudo marcar el almacén principal"),
+    ("no se pudo abrir el nombre en la red en el firewall", "Windows no dejó abrir el nombre inventario.local en el firewall"),
+    ("nombre en la red", "El nombre inventario.local dejó de responder un momento"),
+    ("el inventario se detuvo por un error", "El inventario se detuvo por un error inesperado"),
+)
+POR_QUE = (
+    (("winerror 10022", "winerror 10049", "winerror 10050", "winerror 10051", "winerror 10065", "network is unreachable"),
+     "la PC estaba sin conexión a la red en ese momento; se recupera sola"),
+    (("no space left", "winerror 112", "errno 28"), "el disco está lleno"),
+    (("permission denied", "winerror 5]", "errno 13", "acceso denegado"), "Windows no dio permiso para usar la carpeta o el archivo"),
+    (("winerror 32", "being used by another process", "otro proceso"), "el archivo lo estaba usando otro programa"),
+    (("winerror 53", "winerror 67", "network path", "ruta de acceso de la red"), "no se pudo llegar a la otra PC de la red"),
+    (("winerror 2]", "winerror 3]", "errno 2]", "no such file", "cannot find the path", "no puede encontrar"),
+     "no se encontró la carpeta (puede ser un USB desconectado o una carpeta de red apagada)"),
+    (("database is locked",), "la base de datos estaba ocupada en ese momento"),
+    (("timed out", "timeout", "winerror 10060"), "la conexión tardó demasiado en responder"),
+    (("connection refused", "winerror 10061", "getaddrinfo", "11001"), "no hubo internet o el servidor no respondió"),
+    (("535", "authentication", "username and password not accepted"), "el correo o la contraseña de aplicación no son correctos"),
+)
+# Señales de un texto técnico (códigos, rutas, nombres de Python): eso no se le muestra al cliente
+TECNICO = re.compile(r"[\[\]\\/_<>{}()=]|errno|winerror|error|exception|traceback|\d{3,}|\b[a-z]+\.[a-z]+\b", re.I)
+
+
+def en_palabras(linea: str) -> str:
+    """Una línea de error del registro, sin códigos: «No se pudo … : por qué.»"""
+    baja = linea.lower()
+    que = next((texto for clave, texto in QUE_PASO if baja.startswith(clave)), None)
+    por_que = next((texto for claves, texto in POR_QUE if any(c in baja for c in claves)), None)
+    if que is None:
+        return "Ocurrió un error inesperado en la app" + (f": {por_que}" if por_que else "") + \
+               ". El detalle técnico quedó en servidor.log, para soporte."
+    if por_que is None:
+        # Si el detalle ya está en palabras (los avisos de correo lo están), se deja; si es técnico, se quita
+        detalle = linea.split(":", 1)[1].strip() if ":" in linea else ""
+        detalle = detalle if not TECNICO.search(detalle) else detalle.split(":", 1)[0].strip()
+        por_que = detalle[:1].lower() + detalle[1:].rstrip(".") if detalle and not TECNICO.search(detalle) else None
+    return f"{que}: {por_que}." if por_que else f"{que}."
+
+
+def errores_recientes(desde: datetime | None = None, maximo: int = 10, log: Path | None = None) -> list[str]:
+    """Errores del registro del servidor (servidor.log, junto a la base) desde una fecha, sin el ruido.
+
+    Una línea sin hora propia toma la de la última que la tenía (en registros viejos, la del arranque).
+    Un error repetido sale una vez, con cuántas veces pasó."""
+    log = log or RUTA_BD.parent / "servidor.log"
     if not log.exists():
         return []
     try:
-        lineas = log.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
+        lineas = log.read_text(encoding="utf-8", errors="replace").splitlines()[-3000:]
     except OSError:
         return []
-    return [l.strip()[:200] for l in lineas if any(p in l.lower() for p in PALABRAS_ERROR)][-maximo:]
+    hora, vistos = None, {}
+    for linea in lineas:
+        m = HORA_LOG.match(linea)
+        if m:
+            try:
+                hora = datetime.strptime(m.group(1), "%d/%m/%Y %H:%M")
+            except ValueError:
+                pass
+            linea = linea[m.end():].lstrip("] ")
+        if desde and (hora is None or hora < desde):
+            continue
+        baja = linea.lower()
+        if not any(p in baja for p in PALABRAS_ERROR) or any(r in baja for r in RUIDO_LOG):
+            continue
+        texto = en_palabras(linea.strip())
+        vistos[texto] = vistos.pop(texto, 0) + 1   # al final: el orden queda por la última vez que pasó
+    return [t if n == 1 else f"{t} Pasó {n} veces." for t, n in vistos.items()][-maximo:]
 
 
 def datos_reporte_estado(db: Session, dias: int) -> dict:
@@ -1442,12 +1513,12 @@ def datos_reporte_estado(db: Session, dias: int) -> dict:
     config = correo.leer()
     avisos = [("Avisos de stock por correo", "activos" if config["activo"] else "desactivados", False)]
     if config["ultimo_error"]:
-        avisos.append(("Último error de correo", config["ultimo_error"], True))
+        avisos.append(("Último error de correo", en_palabras("No se pudo enviar el aviso por correo: " + config["ultimo_error"]), True))
     periodo = "últimas 24 horas" if dias == 1 else f"últimos {dias} días"
     return {"empresa": marca["nombre"], "periodo": periodo,
             "secciones": [("La app", empresa), (f"Uso ({periodo})", uso), ("Copias de seguridad", seguridad),
                           ("Correo", avisos)],
-            "errores": errores_recientes()}
+            "errores": errores_recientes(desde)}
 
 
 def config_reporte() -> dict:

@@ -72,7 +72,8 @@
     .rp-vista td { padding: 5px 0; border-bottom: 1px solid var(--linea); vertical-align: top; }
     .rp-vista td + td { text-align: right; padding-left: 12px; }
     .rp-vista td.alerta { color: var(--alerta-texto); font-weight: 600; }
-    .rp-vista code { display: block; font-size: 12px; padding: 4px 6px; margin: 4px 0; border-radius: 4px; background: rgba(255,255,255,.06); word-break: break-all; }
+    .rp-vista .errores-rep { margin: 4px 0; padding: 0; list-style: none; }
+    .rp-vista .errores-rep li { font-size: 14px; padding: 8px 10px; margin: 6px 0; border-radius: 6px; border-left: 3px solid var(--alerta, #F59E0B); background: rgba(255,255,255,.06); }
     .direccion-red { margin: 6px 0 0; font-family: var(--fuente-cifra); font-size: 26px; font-weight: 700; letter-spacing: .02em; word-break: break-all; }
     .copias { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border-top: 1px solid var(--linea); }
     .copias li { border-bottom: 1px solid var(--linea); }
@@ -963,7 +964,7 @@
       rp("vista").innerHTML = `<p class="tenue" style="margin:8px 0">Período: ${esc(v.periodo)}</p>` +
         v.secciones.map(([titulo, filas]) => `<h3>${esc(titulo)}</h3><table>${filas.map(([etq, valor, alerta]) =>
           `<tr><td>${esc(etq)}</td><td class="${alerta ? "alerta" : ""}">${esc(String(valor))}${alerta ? " (revisar)" : ""}</td></tr>`).join("")}</table>`).join("") +
-        (v.errores.length ? `<h3>Errores recientes</h3>${v.errores.map(e => `<code>${esc(e)}</code>`).join("")}` : "");
+        (v.errores.length ? `<h3>Errores recientes</h3><ul class="errores-rep">${v.errores.map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : "");
     }
 
     async function cargarReporte() {

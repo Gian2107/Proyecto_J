@@ -36,6 +36,30 @@ def mensaje(texto: str, error: bool = False):
         print(texto)
 
 
+class ConHora:
+    """Escribe en servidor.log poniendo la fecha y hora al comienzo de cada línea: «[30/11/2026 00:51] …».
+    Así el reporte al proveedor sabe cuándo pasó cada error."""
+
+    def __init__(self, archivo):
+        self.archivo = archivo
+        self.al_inicio = True
+        self.candado = threading.Lock()
+
+    def write(self, texto: str) -> int:
+        with self.candado:
+            partes = []
+            for trozo in texto.splitlines(keepends=True):
+                if self.al_inicio and trozo.strip():
+                    partes.append(time.strftime("[%d/%m/%Y %H:%M] "))
+                partes.append(trozo)
+                self.al_inicio = trozo.endswith("\n")
+            self.archivo.write("".join(partes))
+        return len(texto)
+
+    def __getattr__(self, nombre):   # flush, fileno, isatty, encoding…
+        return getattr(self.archivo, nombre)
+
+
 def preparar_carpetas(instalado: bool, servidor: bool = False) -> Path:
     """Carpeta de datos y variables que lee la app. Devuelve la carpeta de datos."""
     if servidor:
@@ -197,7 +221,7 @@ def arrancar(datos: Path, puerto: int, navegador: bool):
     log = datos / "servidor.log"
     if log.exists() and log.stat().st_size > 5_000_000:
         log.replace(datos / "servidor.anterior.log")
-    salida = open(log, "a", encoding="utf-8", buffering=1)
+    salida = ConHora(open(log, "a", encoding="utf-8", buffering=1))
     sys.stdout = sys.stderr = salida
     print(f"\n--- {time.strftime('%d/%m/%Y %H:%M:%S')} arranca el inventario en el puerto {puerto} ---")
 
