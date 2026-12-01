@@ -4,6 +4,8 @@ from pathlib import Path
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
+import tipos
+
 # Ruta fija junto a este archivo, para no depender de la carpeta desde donde se arranca.
 # INVENTARIO_DB permite usar otra base (por ejemplo, una de prueba).
 RUTA_BD = Path(os.environ.get("INVENTARIO_DB", Path(__file__).parent / "inventario.db"))
@@ -56,6 +58,7 @@ COLUMNAS_NUEVAS = {
         "cantidad_presentacion": "FLOAT",
         "lote_id": "INTEGER",
         "almacen_id": "INTEGER",
+        "tipo": "VARCHAR(20) NOT NULL DEFAULT ''",
         "documento": "VARCHAR(60) NOT NULL DEFAULT ''",
         "cliente": "VARCHAR(120) NOT NULL DEFAULT ''",
         "registrado": "DATETIME",
@@ -121,10 +124,13 @@ INDICES = {
     # Con cantidad y fecha, recalcular stock_actual al arrancar lee solo el índice (1 s en vez de 14 s con un millón)
     "ix_movimientos_por_producto": "CREATE INDEX IF NOT EXISTS ix_movimientos_por_producto ON movimientos "
                                    "(producto_id, anulado, almacen_id, cantidad, fecha)",
-    "ix_movimientos_por_fecha": "CREATE INDEX IF NOT EXISTS ix_movimientos_por_fecha ON movimientos "
-                                "(fecha, anulado, motivo, producto_id, cantidad, costo_unitario, precio_unitario)",
+    # Los reportes filtran por fecha y tipo: se leen solo del índice
+    "ix_movimientos_por_fecha_tipo": "CREATE INDEX IF NOT EXISTS ix_movimientos_por_fecha_tipo ON movimientos "
+                                     "(fecha, anulado, tipo, producto_id, cantidad, costo_unitario, precio_unitario)",
+    # Solo los movimientos sin tipo (casi nunca hay): completarlos al arrancar no recorre toda la tabla
+    "ix_movimientos_sin_tipo": "CREATE INDEX IF NOT EXISTS ix_movimientos_sin_tipo ON movimientos (id) WHERE tipo = ''",
 }
-INDICES_VIEJOS = ["ix_movimientos_fecha", "ix_movimientos_producto"]
+INDICES_VIEJOS = ["ix_movimientos_fecha", "ix_movimientos_producto", "ix_movimientos_por_fecha"]
 
 
 def preparar_stock() -> None:
@@ -143,3 +149,10 @@ def preparar_stock() -> None:
             "INSERT INTO stock_actual (producto_id, almacen_id, stock, ultimo) "
             "SELECT producto_id, COALESCE(almacen_id, 0), SUM(cantidad), MAX(fecha) FROM movimientos "
             "WHERE anulado = 0 GROUP BY producto_id, almacen_id")
+        # Tipo de cada movimiento: se completa en los que no lo tienen (bases o copias de antes de este campo),
+        # y un trigger lo pone en los que se escriban sin él (importaciones, SQL directo)
+        con.exec_driver_sql(f"UPDATE movimientos SET tipo = {tipos.caso_sql()} WHERE tipo = ''")
+        con.exec_driver_sql("DROP TRIGGER IF EXISTS movimientos_tipo")
+        con.exec_driver_sql(
+            "CREATE TRIGGER movimientos_tipo AFTER INSERT ON movimientos WHEN NEW.tipo = '' "
+            f"BEGIN UPDATE movimientos SET tipo = {tipos.caso_sql('NEW.motivo')} WHERE id = NEW.id; END")

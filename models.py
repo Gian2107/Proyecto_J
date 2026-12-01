@@ -1,7 +1,8 @@
 from datetime import date, datetime
-from sqlalchemy import ForeignKey, LargeBinary, String, UniqueConstraint
+from sqlalchemy import ForeignKey, LargeBinary, String, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, mapped_column
 from database import Base
+import tipos
 
 
 class Empresa(Base):
@@ -120,11 +121,21 @@ class Movimiento(Base):
     cantidad_presentacion: Mapped[float | None] = mapped_column(default=None)
     lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes.id"), default=None, index=True)
     almacen_id: Mapped[int | None] = mapped_column(ForeignKey("almacenes.id"), default=None, index=True)
+    # Tipo fijo (compra, venta, produccion, consumo…) para reportes y cálculos; ver tipos.py.
+    # Se completa solo a partir del motivo al guardar.
+    tipo: Mapped[str] = mapped_column(String(20), default="")
     # N° de guía o factura, y a quién se vendió (o de quién volvió): para reclamos y para sustentar fiscalizados
     documento: Mapped[str] = mapped_column(String(60), default="")
     cliente: Mapped[str] = mapped_column(String(120), default="")
     # Cuándo se anotó de verdad. «fecha» puede ser un día anterior (se olvidaron de anotarlo ese día)
     registrado: Mapped[datetime | None] = mapped_column(default=datetime.now)
+
+
+@event.listens_for(Movimiento, "before_insert")
+def _poner_tipo(_mapper, _conexion, movimiento: Movimiento) -> None:
+    """Todo movimiento nuevo sale con su tipo, sin que cada lugar del código tenga que acordarse."""
+    if not movimiento.tipo:
+        movimiento.tipo = tipos.tipo_de_motivo(movimiento.motivo)
 
 
 class Registro(Base):

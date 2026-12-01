@@ -30,6 +30,7 @@ from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Prove
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
+import tipos
 import excel
 import licencia
 import actualizacion
@@ -603,7 +604,7 @@ def datos_para_registro(db: Session, producto: Producto) -> dict:
 
 
 # ---------- Almacenes ----------
-NO_TRASLADO = ~Movimiento.motivo.like("traslado %")   # un traslado no es entrada ni salida del negocio
+NO_TRASLADO = Movimiento.tipo != "traslado"   # un traslado no es entrada ni salida del negocio
 
 
 def almacen_principal(db: Session) -> Almacen:
@@ -2654,7 +2655,7 @@ def trazabilidad_lote(lote_id: int, db: Session = Depends(get_db), usuario: Usua
     movimientos = []
     for m in db.scalars(select(Movimiento).where(Movimiento.lote_id == lote_id).order_by(Movimiento.fecha, Movimiento.id)):
         dato = resumen(m)
-        if m.cantidad > 0 and m.motivo == MOTIVO_PRODUCCION:
+        if m.cantidad > 0 and m.tipo == "produccion":
             # Producción de este lote: qué insumos (y de qué lotes) llevó
             dato["insumos"] = [
                 {"producto": i.nombre, "codigo": i.codigo, "unidad": i.unidad, "cantidad": -c.cantidad,
@@ -2668,7 +2669,7 @@ def trazabilidad_lote(lote_id: int, db: Session = Depends(get_db), usuario: Usua
                     {"producto": i.nombre, "unidad": i.unidad, "cantidad": r.cantidad, "fiscalizado": i.fiscalizado,
                      "estimado": r.estimado} for r, i in reproc]
         origen = db.get(Movimiento, m.origen_id) if m.origen_id else None
-        if origen and origen.motivo == MOTIVO_PRODUCCION:
+        if origen and origen.tipo == "produccion":
             # Se usó en una producción: qué se produjo y en qué lote
             hecho = db.get(Producto, origen.producto_id)
             dato["produccion"] = {"producto": hecho.nombre, "codigo": hecho.codigo, "unidad": hecho.unidad,
@@ -2800,7 +2801,7 @@ async def registrar_movimiento(
 
     almacen = resolver_almacen(db, datos.almacen_id)
     # Merma («merma: vencido»…); «ajuste» era su nombre anterior
-    if almacen.reproceso and motivo.split(":")[0] not in ("merma", "ajuste"):
+    if almacen.reproceso and tipos.tipo_de_motivo(motivo) not in ("merma", "ajuste"):
         raise HTTPException(400, f"{almacen.nombre} solo guarda lo devuelto con fallas: úsalo en una producción "
                                  "(reproceso) o trasládalo a otro almacén.")
     defectuosas = round(datos.defectuosas or 0, 6) if motivo == MOTIVO_DEVOLUCION and datos.cantidad > 0 else 0
@@ -2942,7 +2943,7 @@ def contenido_por_unidad(db: Session, producto: Producto, lote_id: int | None) -
     if lote_id:
         producciones = db.scalars(select(Movimiento).where(
             Movimiento.producto_id == producto.id, Movimiento.lote_id == lote_id, VIGENTE,
-            Movimiento.motivo == MOTIVO_PRODUCCION, Movimiento.cantidad > 0)).all()
+            Movimiento.tipo == "produccion", Movimiento.cantidad > 0)).all()
         hecho = sum(m.cantidad for m in producciones)
         if hecho > 1e-9:
             total: dict[int, float] = {}
@@ -3191,10 +3192,10 @@ async def anular_movimiento(
         raise HTTPException(400, "Este movimiento ya fue anulado")
     if m.origen_id is not None:
         origen = db.get(Movimiento, m.origen_id)
-        if origen and origen.motivo.startswith("traslado"):
+        if origen and origen.tipo == "traslado":
             raise HTTPException(400, "Este movimiento es parte de un traslado: anula la salida del traslado "
                                      "(en el almacén de origen) y se deshace completo.")
-        if origen and origen.motivo == MOTIVO_DEVOLUCION:
+        if origen and origen.tipo == "devolucion":
             raise HTTPException(400, "Este movimiento es parte de una devolución: anula la devolución "
                                      "y se deshace completa.")
         raise HTTPException(400, "Este consumo es parte de una producción: anula la producción y se "
@@ -3653,7 +3654,7 @@ def reporte_fiscalizados(desde: date | None = None, hasta: date | None = None, d
     fin = datetime.combine(hasta + timedelta(days=1), datetime.min.time())
     insumos = db.scalars(select(Producto).where(Producto.fiscalizado).order_by(Producto.nombre)).all()
     ids = [p.id for p in insumos]
-    es_consumo = Movimiento.origen_id.is_not(None) & Movimiento.motivo.like("consumo en producción%")
+    es_consumo = Movimiento.origen_id.is_not(None) & (Movimiento.tipo == "consumo")
 
     def sumar(*condiciones):
         return dict(db.execute(select(Movimiento.producto_id, func.sum(Movimiento.cantidad))
@@ -3662,12 +3663,12 @@ def reporte_fiscalizados(desde: date | None = None, hasta: date | None = None, d
 
     en_periodo = (Movimiento.fecha >= ini, Movimiento.fecha < fin)
     # El «stock inicial» que se cargó al empezar a usar la app es stock inicial, aunque se haya cargado en este período
-    inicial = sumar(or_(Movimiento.fecha < ini, and_(*en_periodo, Movimiento.motivo == MOTIVO_STOCK_INICIAL)))
+    inicial = sumar(or_(Movimiento.fecha < ini, and_(*en_periodo, Movimiento.tipo == "inicial")))
     final = sumar(Movimiento.fecha < fin)
-    compras = sumar(*en_periodo, Movimiento.motivo == "compra", Movimiento.cantidad > 0)
+    compras = sumar(*en_periodo, Movimiento.tipo == "compra", Movimiento.cantidad > 0)
     consumo = sumar(*en_periodo, es_consumo)
     otras_entradas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad > 0,
-                           Movimiento.motivo.not_in(("compra", MOTIVO_STOCK_INICIAL)))
+                           Movimiento.tipo.not_in(("compra", "inicial")))
     otras_salidas = sumar(*en_periodo, NO_TRASLADO, Movimiento.cantidad < 0, ~es_consumo)
 
     produccion = aliased(Movimiento)
@@ -3797,8 +3798,8 @@ def resumen_dinero(db: Session, desde) -> dict:
     base = select().select_from(Movimiento).join(Producto, Producto.id == Movimiento.producto_id) \
         .where(VIGENTE, Movimiento.fecha >= inicio)
     compras = db.scalar(base.add_columns(func.coalesce(func.sum(Movimiento.cantidad * costo), 0))
-                        .where(Movimiento.motivo == "compra", Movimiento.cantidad > 0))
+                        .where(Movimiento.tipo == "compra", Movimiento.cantidad > 0))
     ventas = db.scalar(base.add_columns(func.coalesce(func.sum(-Movimiento.cantidad * precio), 0))
-                       .where(Movimiento.motivo == "venta", Movimiento.cantidad < 0))
+                       .where(Movimiento.tipo == "venta", Movimiento.cantidad < 0))
     return {"valor_inventario": round(valor, 2), "compras": round(compras, 2),
             "ventas": round(ventas, 2), "productos_sin_costo": sin_costo}
