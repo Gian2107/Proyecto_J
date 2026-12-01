@@ -82,6 +82,62 @@ def actualizar_esquema():
             con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
 
 
+# ---------- Migraciones numeradas ----------
+# Agregar una columna basta con COLUMNAS_NUEVAS. Todo lo demás (cambiar datos, renombrar, mover) va aquí:
+# cada migración tiene un número, se aplica UNA vez, en orden y dentro de una transacción (si falla,
+# la base queda como estaba). SQLite guarda el número de la última aplicada en PRAGMA user_version.
+# Una base recién creada ya nace con el esquema actual: se marca con el último número sin aplicar nada.
+def _m1_limpiar_decimales(con) -> None:
+    """Quita la «basura» binaria de los decimales guardados (0.30000000000000004 → 0.3). A 6 decimales,
+    lo mismo que usa la app para cantidades y costos por unidad: no cambia ningún valor real."""
+    con.exec_driver_sql("UPDATE productos SET costo = round(costo, 6), precio = round(precio, 6), "
+                        "stock_minimo = round(stock_minimo, 6)")
+    con.exec_driver_sql("UPDATE movimientos SET cantidad = round(cantidad, 6), "
+                        "costo_unitario = round(costo_unitario, 6), precio_unitario = round(precio_unitario, 6), "
+                        "cantidad_presentacion = round(cantidad_presentacion, 6)")
+
+
+MIGRACIONES = (
+    (1, "Decimales limpios en costos, precios y cantidades", _m1_limpiar_decimales),
+)
+ULTIMA_MIGRACION = MIGRACIONES[-1][0]
+
+
+def version_esquema() -> int:
+    with engine.connect() as con:
+        return con.exec_driver_sql("PRAGMA user_version").scalar() or 0
+
+
+def base_nueva() -> bool:
+    """Todavía no tiene tablas (se llama ANTES de create_all)."""
+    with engine.connect() as con:
+        return con.exec_driver_sql("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'movimientos'").first() is None
+
+
+def marcar_al_dia() -> None:
+    with engine.begin() as con:
+        con.exec_driver_sql(f"PRAGMA user_version = {ULTIMA_MIGRACION}")
+
+
+def migraciones_pendientes() -> list[tuple[int, str]]:
+    actual = version_esquema()
+    return [(n, descripcion) for n, descripcion, _f in MIGRACIONES if n > actual]
+
+
+def migrar() -> list[int]:
+    """Aplica las que falten, una por una. Devuelve los números aplicados."""
+    aplicadas = []
+    actual = version_esquema()
+    for numero, _descripcion, funcion in MIGRACIONES:
+        if numero <= actual:
+            continue
+        with engine.begin() as con:
+            funcion(con)
+            con.exec_driver_sql(f"PRAGMA user_version = {numero}")
+        aplicadas.append(numero)
+    return aplicadas
+
+
 # ---------- Stock ya calculado ----------
 # Sumar todos los movimientos en cada pantalla se vuelve lento con cientos de miles de movimientos.
 # La tabla stock_actual guarda la suma por producto y almacén (y la fecha del último movimiento).

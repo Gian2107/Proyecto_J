@@ -24,12 +24,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
-from database import Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD
+from database import (Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD,
+                      base_nueva, marcar_al_dia, migraciones_pendientes, migrar)
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
                     Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
+import numeros
 import tipos
 import excel
 import licencia
@@ -46,11 +48,16 @@ MAX_INTENTOS = 5            # fallos seguidos desde un mismo equipo
 MAX_INTENTOS_USUARIO = 30   # fallos para un usuario desde todos los equipos juntos
 BLOQUEO = timedelta(minutes=10)
 
+_nueva = base_nueva()
 Base.metadata.create_all(engine)
-if columnas_faltantes():
+if _nueva:
+    marcar_al_dia()   # nace con el esquema actual: no hay nada que migrar
+elif columnas_faltantes() or migraciones_pendientes():
     # Antes de modificar la base se guarda una copia, por si algo sale mal
     print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo("antes-de-actualizar"))
     actualizar_esquema()
+    for numero in migrar():
+        print(f"Migración {numero} aplicada")
 preparar_stock()
 
 
@@ -457,7 +464,7 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
         if valor is not None:
             if valor < 0:
                 raise HTTPException(400, f"{nombre} no puede ser negativo")
-            limpio[campo] = round(valor, 4)
+            limpio[campo] = numeros.costo(valor)
     if datos.usa_lotes is not None:
         limpio["usa_lotes"] = datos.usa_lotes
     if datos.vida_util_dias is not None:
@@ -699,7 +706,7 @@ def es_admin(usuario: Usuario) -> bool:
 def montos(producto: Producto, stock: float) -> dict:
     """Costo, precio y valor del stock de un producto (solo se muestran al administrador)."""
     return {"costo": producto.costo, "precio": producto.precio,
-            "valor": round(max(stock, 0) * producto.costo, 2)}
+            "valor": numeros.dinero(max(stock, 0) * producto.costo)}
 
 
 ALARMAS = ("bajo", "agotado")   # «nuevo» (recién creado, sin movimientos) no es una alarma
@@ -1867,6 +1874,7 @@ async def restaurar_respaldo(datos: Restauracion, request: Request, db: Session 
     Base.metadata.create_all(engine)
     if columnas_faltantes():
         actualizar_esquema()
+    migrar()   # la copia trae su propio número de migración (el de cuando se hizo)
     preparar_stock()
     asignar_almacen_principal()
     alertas_pendientes.clear()
@@ -2090,7 +2098,7 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
             elif valor > maximo:
                 errores.append(f"el {etiqueta} es demasiado grande")
             else:
-                valores[clave] = round(valor, 4)
+                valores[clave] = numeros.costo(valor)
         if celda("proveedor"):
             texto = celda("proveedor")
             existente = proveedores.get(normalizar(texto))
@@ -2857,7 +2865,7 @@ async def registrar_movimiento(
             # Lo reprocesado entra con el costo que ya tenía: el costo es el promedio de las dos partes
             costo_receta = (costo_receta * base + producto.costo * reproceso["cantidad"]) / datos.cantidad
         if costo_receta > 0:
-            costo = round(costo_receta, 4)
+            costo = numeros.costo(costo_receta)
             producto.costo = costo   # el costo del producto terminado es el de su última producción
 
     # Devolución con fallas: las buenas entran al almacén elegido y las con fallas al de reproceso,
@@ -3063,15 +3071,15 @@ def ver_receta(producto_id: int, almacen_id: int | None = None, db: Session = De
     insumos = [
         {"insumo_id": i.id, "codigo": i.codigo, "nombre": i.nombre, "unidad": i.unidad,
          "cantidad": l.cantidad, "stock": calcular_stock(db, i.id, almacen_id), "activo": i.activo,
-         **({"costo": i.costo, "subtotal": round(l.cantidad * i.costo, 2)} if es_admin(usuario) else {})}
+         **({"costo": i.costo, "subtotal": numeros.dinero(l.cantidad * i.costo)} if es_admin(usuario) else {})}
         for l, i in lineas
     ]
     respuesta = {"producto_id": producto.id, "nombre": producto.nombre, "unidad": producto.unidad,
                  "rinde": producto.rinde, "insumos": insumos}
     if es_admin(usuario):
         costo_tanda = sum(l.cantidad * i.costo for l, i in lineas)
-        respuesta |= {"costo_tanda": round(costo_tanda, 2),
-                      "costo_unidad": round(costo_tanda / (producto.rinde or 1), 4)}
+        respuesta |= {"costo_tanda": numeros.dinero(costo_tanda),
+                      "costo_unidad": numeros.costo(costo_tanda / (producto.rinde or 1))}
     return respuesta
 
 
@@ -3443,7 +3451,7 @@ def listar_movimientos(
             "anulado_fecha": m.anulado_fecha.strftime("%d/%m/%Y %H:%M") if m.anulado_fecha else None,
             "puede_anular": puede_anular(m, usuario),
             "origen_id": m.origen_id,
-            **({"valor": round(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
+            **({"valor": numeros.dinero(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo)),
                 "precio_unitario": m.precio_unitario} if es_admin(usuario) else {}),
         }
         for m, p, proveedor in filas
@@ -3501,7 +3509,7 @@ def listar_proveedores(
     return [
         {**datos_proveedor(p),
          "compras": totales.get(p.id, (0, 0, None))[0],
-         "total": round(totales.get(p.id, (0, 0, None))[1], 2),
+         "total": numeros.dinero(totales.get(p.id, (0, 0, None))[1]),
          "ultima_compra": totales[p.id][2].strftime("%d/%m/%Y") if p.id in totales else None,
          "productos": habituales.get(p.id, 0)}
         for p in proveedores
@@ -3573,14 +3581,14 @@ def compras_de_proveedor(
         {"fecha": m.fecha.strftime("%d/%m/%Y %H:%M"), "producto": p.nombre, "codigo": p.codigo,
          "cantidad": m.cantidad, "unidad": p.unidad,
          "costo_unitario": m.costo_unitario if m.costo_unitario is not None else p.costo,
-         "total": round(m.cantidad * (m.costo_unitario if m.costo_unitario is not None else p.costo), 2),
+         "total": numeros.dinero(m.cantidad * (m.costo_unitario if m.costo_unitario is not None else p.costo)),
          "usuario": m.usuario}
         for m, p in filas
     ]
     productos = db.scalars(select(Producto).where(Producto.proveedor_id == proveedor_id,
                                                   Producto.activo.is_(True)).order_by(Producto.nombre)).all()
     return {**datos_proveedor(proveedor), "compras": compras,
-            "total": round(sum(c["total"] for c in compras), 2),
+            "total": numeros.dinero(sum(c["total"] for c in compras)),
             "productos": [{"codigo": p.codigo, "nombre": p.nombre} for p in productos]}
 
 
@@ -3613,7 +3621,7 @@ def reporte_stock_bajo(
             "faltante": max(p.stock_minimo - stock_p, 0),
             "estado": estado_p,
             "ultimo_movimiento": ultimo.strftime("%d/%m/%Y %H:%M") if ultimo else None,
-            **({"costo": p.costo, "costo_reponer": round(max(p.stock_minimo - stock_p, 0) * p.costo, 2)}
+            **({"costo": p.costo, "costo_reponer": numeros.dinero(max(p.stock_minimo - stock_p, 0) * p.costo)}
                if es_admin(usuario) else {}),
         }
         for p, stock_p, ultimo, estado_p in filas
@@ -3624,7 +3632,7 @@ def reporte_stock_bajo(
         "productos": productos,
     }
     if es_admin(usuario):
-        respuesta["costo_reponer"] = round(sum(x["costo_reponer"] for x in productos), 2)
+        respuesta["costo_reponer"] = numeros.dinero(sum(x["costo_reponer"] for x in productos))
     return respuesta
 
 
@@ -3801,5 +3809,5 @@ def resumen_dinero(db: Session, desde) -> dict:
                         .where(Movimiento.tipo == "compra", Movimiento.cantidad > 0))
     ventas = db.scalar(base.add_columns(func.coalesce(func.sum(-Movimiento.cantidad * precio), 0))
                        .where(Movimiento.tipo == "venta", Movimiento.cantidad < 0))
-    return {"valor_inventario": round(valor, 2), "compras": round(compras, 2),
-            "ventas": round(ventas, 2), "productos_sin_costo": sin_costo}
+    return {"valor_inventario": numeros.dinero(valor), "compras": numeros.dinero(compras),
+            "ventas": numeros.dinero(ventas), "productos_sin_costo": sin_costo}
