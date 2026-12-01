@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from nucleo import *  # noqa: F401,F403  (ayudas, modelos, dependencias y librerías comunes)
+from registro import log
 
 router = APIRouter()
 
@@ -160,7 +161,7 @@ async def aplicar_actualizacion(datos: PaqueteActualizacion, db: Session = Depen
     despues = actualizacion.texto_version(manifiesto["version"], manifiesto.get("nombre", ""))
     registrar(db, admin, "actualizacion", f"Actualizó la app de la versión {antes} a la {despues}")
     db.commit()
-    print(f"Actualizando a la versión {manifiesto['version']}: el inventario se reinicia")
+    log.info(f"Actualizando a la versión {manifiesto['version']}: el inventario se reinicia")
     apagar_pronto()
     return {**resumen, "reiniciando": True}
 

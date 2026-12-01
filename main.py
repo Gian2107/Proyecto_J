@@ -1,6 +1,7 @@
 """Arranque de la app: crea la app web, sus filtros (licencia, mismo origen, errores en palabras) y conecta
 las rutas. Lo común está en nucleo.py y cada tema de rutas en su archivo rutas_*.py."""
 from nucleo import *  # noqa: F401,F403  (lo común: también queda a mano como main.xxx)
+from registro import log
 
 async def respaldos_periodicos():
     """Revisa cada hora si toca hacer la copia diaria de la base de datos y el reporte de estado."""
@@ -8,23 +9,23 @@ async def respaldos_periodicos():
         try:
             ruta = await asyncio.to_thread(respaldo.respaldar_si_toca)
             if ruta:
-                print(f"Respaldo guardado en {ruta}")
+                log.info(f"Respaldo guardado en {ruta}")
         except Exception as e:
-            print(f"No se pudo hacer el respaldo: {e}")
+            log.error(f"No se pudo hacer el respaldo: {e}")
         try:
             ruta = await asyncio.to_thread(respaldo.externa_si_toca)
             if ruta:
-                print(f"Copia externa guardada en {ruta}")
+                log.info(f"Copia externa guardada en {ruta}")
         except Exception as e:
-            print(f"No se pudo hacer la copia externa: {e}")
+            log.error(f"No se pudo hacer la copia externa: {e}")
         try:
             await asyncio.to_thread(avisar_problemas_copias)
         except Exception as e:
-            print(f"No se pudo avisar de los problemas de las copias: {e}")
+            log.error(f"No se pudo avisar de los problemas de las copias: {e}")
         try:
             await asyncio.to_thread(enviar_reporte_si_toca)
         except Exception as e:
-            print(f"No se pudo enviar el reporte de estado: {e}")
+            log.error(f"No se pudo enviar el reporte de estado: {e}")
         await asyncio.sleep(3600)
 
 
@@ -35,7 +36,7 @@ async def ciclo_de_vida(_app: FastAPI):
         with SessionLocal() as db:
             aplicar_licencia(db)
     except Exception as e:
-        print(f"No se pudo aplicar la licencia: {e}")
+        log.error(f"No se pudo aplicar la licencia: {e}")
     asignar_almacen_principal()
     nombre_red.iniciar()   # http://inventario.local en la red (solo la app instalada)
     tarea = asyncio.create_task(respaldos_periodicos())
@@ -106,6 +107,32 @@ async def mismo_origen(request: Request, call_next):
         elif request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
             return JSONResponse(status_code=403, content={"detail": "Pedido rechazado: no viene de una página del inventario"})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def cabeceras_de_seguridad(request: Request, call_next):
+    """Le dicen al navegador qué puede cargar cada página: solo lo de esta app (y las fuentes de Google).
+    Si alguien lograra meter código en una página, no podría traer scripts de otro sitio ni mandar datos
+    afuera, y la app no se puede mostrar dentro de otra página (para engañar con clics)."""
+    respuesta = await call_next(request)
+    host = request.headers.get("host", "")
+    politica = "; ".join([
+        "default-src 'self'",
+        # Las páginas traen su código y algunos onclick dentro del HTML
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com data:",
+        "img-src 'self' data: blob:",   # logos subidos y vistas previas
+        # Lo en vivo (WebSocket) va al mismo equipo: algunos navegadores no lo incluyen en 'self'
+        f"connect-src 'self' ws://{host} wss://{host}" if host else "connect-src 'self'",
+        "worker-src 'self'", "manifest-src 'self'", "object-src 'none'",
+        "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+    ])
+    respuesta.headers.setdefault("Content-Security-Policy", politica)
+    respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    respuesta.headers.setdefault("X-Frame-Options", "DENY")
+    respuesta.headers.setdefault("Referrer-Policy", "same-origin")
+    return respuesta
 
 
 app.mount("/recursos", StaticFiles(directory=BASE_DIR / "static" / "recursos"), name="recursos")

@@ -162,6 +162,22 @@ class TestMismoOrigen(PruebaBase):
         self.assertEqual(self.admin.get("/usuarios", headers={"Origin": "http://otro:9000"}).status_code, 200)  # leer, sí
 
 
+class TestCabecerasDeSeguridad(PruebaBase):
+    def test_paginas_y_api_las_llevan(self):
+        for ruta in ("/", "/historial", "/productos", "/recursos/app.css"):
+            with self.subTest(ruta=ruta):
+                h = self.admin.get(ruta).headers
+                self.assertIn("frame-ancestors 'none'", h["content-security-policy"])
+                self.assertIn("script-src 'self'", h["content-security-policy"])
+                self.assertNotIn("*", h["content-security-policy"])                  # nada de «cualquier sitio»
+                self.assertEqual(h["x-content-type-options"], "nosniff")
+                self.assertEqual(h["x-frame-options"], "DENY")
+
+    def test_lo_en_vivo_solo_al_mismo_equipo(self):
+        csp = self.admin.get("/", headers={"host": "inventario.local:8000"}).headers["content-security-policy"]
+        self.assertIn("ws://inventario.local:8000", csp)
+
+
 class TestCostoDeReceta(PruebaBase):
     def test_produccion_diminuta_no_cambia_el_costo(self):
         nuevo = lambda **d: self.admin.post("/productos", json=d).json()["id"]

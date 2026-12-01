@@ -9,6 +9,7 @@ import socket
 import struct
 import threading
 import time
+from registro import log
 
 GRUPO = "224.0.0.251"
 PUERTO = 5353
@@ -198,7 +199,7 @@ class Anunciador:
                 self.atender(datos, origen, ip)
             except OSError as e:
                 # Sin red, la tarjeta cambió o el puerto no se pudo abrir: se reintenta más tarde
-                print(f"Nombre en la red: {e}")
+                log.warning(f"Nombre en la red: {e}")
                 try:
                     if self.sock:
                         self.sock.close()

@@ -39,6 +39,7 @@ import excel
 import licencia
 import actualizacion
 import nombre_red
+from registro import log
 
 BASE_DIR = Path(__file__).parent
 COOKIE = "sesion"
@@ -56,10 +57,11 @@ if _nueva:
     marcar_al_dia()   # nace con el esquema actual: no hay nada que migrar
 elif columnas_faltantes() or migraciones_pendientes():
     # Antes de modificar la base se guarda una copia, por si algo sale mal
-    print("Actualizando la base de datos. Copia previa:", respaldo.hacer_respaldo("antes-de-actualizar"))
+    copia_previa = respaldo.hacer_respaldo("antes-de-actualizar")
+    log.info(f"Actualizando la base de datos. Copia previa: {copia_previa}")
     actualizar_esquema()
     for numero in migrar():
-        print(f"Migración {numero} aplicada")
+        log.info(f"Migración {numero} aplicada")
 preparar_stock()
 
 
@@ -511,7 +513,7 @@ def asignar_almacen_principal() -> None:
             db.execute(text("UPDATE movimientos SET almacen_id = :a WHERE almacen_id IS NULL"), {"a": principal.id})
             db.commit()
     except Exception as e:
-        print(f"No se pudo asignar el almacén principal: {e}")
+        log.error(f"No se pudo asignar el almacén principal: {e}")
 
 
 def resolver_almacen(db: Session, almacen_id: int | None) -> Almacen:
@@ -871,8 +873,12 @@ def errores_recientes(desde: datetime | None = None, maximo: int = 10, log: Path
             linea = linea[m.end():].lstrip("] ")
         if desde and (hora is None or hora < desde):
             continue
+        # Con el registro por niveles (registro.py) el error viene marcado: «ERROR: …» o «AVISO: …»
+        marcado = linea.startswith("ERROR: ")
+        if linea.startswith(("ERROR: ", "AVISO: ")):
+            linea = linea[len("ERROR: "):]
         baja = linea.lower()
-        if not any(p in baja for p in PALABRAS_ERROR) or any(r in baja for r in RUIDO_LOG):
+        if not (marcado or any(p in baja for p in PALABRAS_ERROR)) or any(r in baja for r in RUIDO_LOG):
             continue
         texto = en_palabras(linea.strip())
         vistos[texto] = vistos.pop(texto, 0) + 1   # al final: el orden queda por la última vez que pasó
@@ -990,7 +996,7 @@ def enviar_reporte_si_toca() -> None:
         try:
             enviar_reporte(db)
         except correo.ErrorCorreo as e:
-            print(f"No se pudo enviar el reporte de estado: {e}")
+            log.error(f"No se pudo enviar el reporte de estado: {e}")
 
 
 class ConfigReporte(BaseModel):
@@ -1711,7 +1717,7 @@ def enviar_alertas_pendientes():
         correo.enviar(*correo.correo_alertas(alertas, config["enlace"]), config=config)
         correo.anotar(None)
     except correo.ErrorCorreo as e:
-        print(f"No se pudo enviar el aviso por correo: {e}")
+        log.error(f"No se pudo enviar el aviso por correo: {e}")
         correo.anotar(str(e))
 
 

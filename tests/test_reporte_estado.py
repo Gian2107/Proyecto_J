@@ -119,6 +119,26 @@ class TestErroresDelRegistro(unittest.TestCase):
             "El nombre inventario.local dejó de responder un momento: la PC estaba sin conexión a la red en ese momento; "
             "se recupera sola."])
 
+    def test_reconoce_la_marca_del_registro_por_niveles(self):
+        texto = ("[29/11/2026 10:00] ERROR: No se pudo hacer el respaldo: [WinError 112] No hay espacio\n"
+                 "[29/11/2026 10:01] AVISO: Nombre en la red: [WinError 10022] argumento no válido\n"
+                 "[29/11/2026 10:02] Respaldo guardado en C:\\copias\\inventario.db\n")
+        self.assertEqual(self.errores(texto), [
+            "No se pudo guardar la copia de seguridad diaria: el disco está lleno.",
+            "El nombre inventario.local dejó de responder un momento: la PC estaba sin conexión a la red en ese momento; "
+            "se recupera sola."])
+
+    def test_el_registro_escribe_con_la_marca(self):
+        import contextlib
+        from registro import log
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            log.info("Respaldo guardado")
+            log.warning("Algo raro")
+            log.error("No se pudo hacer el respaldo: x")
+        self.assertEqual(salida.getvalue().splitlines(),
+                         ["Respaldo guardado", "AVISO: Algo raro", "ERROR: No se pudo hacer el respaldo: x"])
+
     def test_en_palabras_sin_codigos(self):
         casos = {
             "No se pudo hacer la copia externa: [WinError 3] El sistema no puede encontrar la ruta especificada: 'E:\\\\Copias'":
