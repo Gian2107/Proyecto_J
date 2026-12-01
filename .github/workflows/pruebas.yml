@@ -1,0 +1,31 @@
+# Corre todas las pruebas automáticas en cada envío a GitHub.
+# Si algo se rompió, GitHub lo marca en rojo (pestaña «Actions») antes de armar una versión.
+name: Pruebas
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pruebas:
+    # Windows, como las PC de los clientes (icacls, Winsock, rutas con letra de disco…)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+
+      - name: Correr las pruebas
+        env:
+          PYTHONIOENCODING: utf-8
+          INVENTARIO_SIN_AVISOS: "1"
+        run: python -m unittest discover -s tests -t tests -v

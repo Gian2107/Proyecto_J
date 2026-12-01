@@ -54,21 +54,26 @@ class TestPrecios(PruebaBase):
 
     def test_resumen_de_dinero(self):
         self.compra(self.harina, 10, costo=3)             # compra S/ 30
-        self.compra(self.pan, 50)                          # 50 panes a S/ 0.40 = S/ 20
+        self.mover(self.pan, 50, "producción terminada")   # 50 panes a S/ 0.40 (lo terminado no se compra)
         self.mover(self.pan, -20, "venta")                 # 20 panes a S/ 1 = S/ 20 en ventas
         self.mover(self.harina, -2, "consumo en producción")
         dinero = self.admin.get("/reportes/resumen?dias=7").json()["dinero"]
-        self.assertEqual(dinero["compras"], 50)
+        self.assertEqual(dinero["compras"], 30)
         self.assertEqual(dinero["ventas"], 20)
         self.assertEqual(dinero["valor_inventario"], 8 * 3 + 30 * 0.4)
         self.assertEqual(dinero["productos_sin_costo"], 0)
 
     def test_venta_conserva_el_precio_del_momento(self):
-        self.compra(self.pan, 10)
+        self.mover(self.pan, 10, "producción terminada")
         self.mover(self.pan, -5, "venta")
         self.admin.put(f"/productos/{self.pan}", json={"codigo": "PT", "nombre": "Pan", "tipo": "terminado",
                                                         "precio": 2})
         self.assertEqual(self.admin.get("/reportes/resumen").json()["dinero"]["ventas"], 5)
+
+    def test_un_producto_terminado_no_se_compra(self):
+        r = self.admin.post(f"/productos/{self.pan}/movimientos", json={"cantidad": 5, "motivo": "compra"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("producto terminado", r.json()["detail"])
 
     def test_movimientos_antiguos_sin_costo_usan_el_actual(self):
         db = SessionLocal()

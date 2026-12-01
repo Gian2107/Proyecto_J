@@ -892,7 +892,7 @@
     document.getElementById("mov-motivos").addEventListener("change", ayudaMotivo);
 
     // ---------- Documento, cliente, precio de la venta y fecha ----------
-    const DIAS_ATRAS = 90;   // igual que en el servidor
+    let DIAS_ATRAS = 90;   // lo manda el servidor (/me), que es el que valida
     const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     function clientesRecientes() {
       try { return JSON.parse(localStorage.getItem("clientes_recientes") || "[]"); } catch (_) { return []; }
@@ -2034,6 +2034,7 @@
 
     montarMarco("inventario").then(yo => {
       esAdmin = yo.rol === "admin";
+      if (yo.dias_atras) DIAS_ATRAS = yo.dias_atras;
       cargarProveedores();
       cargarAlm();
       if (esAdmin) {

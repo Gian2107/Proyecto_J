@@ -1224,7 +1224,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @app.get("/me")
 def quien_soy(usuario: Usuario = Depends(usuario_actual)):
     return {"username": usuario.username, "nombre": usuario.nombre, "rol": usuario.rol,
-            "inactividad_minutos": round(INACTIVIDAD.total_seconds() / 60, 2)}
+            "inactividad_minutos": round(INACTIVIDAD.total_seconds() / 60, 2),
+            "dias_atras": DIAS_ATRAS}   # la pantalla usa el mismo límite que valida el servidor
 
 
 @app.post("/me/clave")
@@ -2773,6 +2774,9 @@ async def registrar_movimiento(
         if ya is not None:
             raise HTTPException(400, f"{producto.nombre} ya tiene movimientos: el stock inicial solo se carga al empezar. "
                                      "Para corregir lo que hay, usa el conteo físico.")
+    if motivo == "compra" and producto.tipo == "terminado" and datos.cantidad > 0:
+        # Lo que la empresa fabrica no se compra: entra con su producción (la pantalla ni lo ofrece)
+        raise HTTPException(400, f"{producto.nombre} es un producto terminado: no se compra, se registra con su producción.")
     fecha_mov = fecha_del_movimiento(datos.fecha)
     documento = " ".join((datos.documento or "").split())[:60]
     cliente = " ".join((datos.cliente or "").split())[:120]

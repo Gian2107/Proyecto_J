@@ -48,7 +48,7 @@ class TestReportes(PruebaBase):
         b = self.crear_producto(codigo="B", nombre="Azucar", minimo=5)
         c = self.crear_producto(codigo="C", nombre="Sal", minimo=2, tipo="terminado")
         self.mover(a, 8)
-        self.mover(c, 50)
+        self.mover(c, 50, "producción terminada")
         self.mover(b, 3)
         self.mover(b, -3, "consumo en producción")          # se acabó (uno sin movimientos sería «nuevo», no agotado)
         r = self.admin.get("/reportes/stock-bajo").json()
