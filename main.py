@@ -495,10 +495,31 @@ class MovimientoNuevo(BaseModel):
     reproceso: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
     reproceso_lote_id: int | None = None
     base_receta: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
+    # N° de guía o factura, cliente (ventas y devoluciones) y precio de esta venta (solo administrador)
+    documento: str | None = Field(None, max_length=60)
+    cliente: str | None = Field(None, max_length=120)
+    precio_unitario: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_PRECIO)
+    # Si pasó otro día (se olvidaron de anotarlo): hasta DIAS_ATRAS días antes, nunca en el futuro
+    fecha: date | None = None
 
 
 MOTIVO_PRODUCCION = "producción terminada"
 MOTIVO_DEVOLUCION = "devolución"
+DIAS_ATRAS = 90   # hasta cuántos días antes se puede registrar algo que no se anotó ese día
+
+
+def fecha_del_movimiento(dia: date | None) -> datetime:
+    """Ahora, o el día indicado (si se olvidaron de anotarlo) a la misma hora. Nunca en el futuro."""
+    ahora = datetime.now()
+    if dia is None or dia == ahora.date():
+        return ahora
+    if dia > ahora.date():
+        raise HTTPException(400, "La fecha no puede ser posterior a hoy")
+    if dia < ahora.date() - timedelta(days=DIAS_ATRAS):
+        raise HTTPException(400, f"Solo se puede registrar hasta {DIAS_ATRAS} días atrás")
+    return datetime.combine(dia, ahora.time())
+
+
 MOTIVO_STOCK_INICIAL = "inventario inicial"   # lo que ya había al empezar (también al importar de Excel): no es una compra
 
 
@@ -2752,6 +2773,9 @@ async def registrar_movimiento(
         if ya is not None:
             raise HTTPException(400, f"{producto.nombre} ya tiene movimientos: el stock inicial solo se carga al empezar. "
                                      "Para corregir lo que hay, usa el conteo físico.")
+    fecha_mov = fecha_del_movimiento(datos.fecha)
+    documento = " ".join((datos.documento or "").split())[:60]
+    cliente = " ".join((datos.cliente or "").split())[:120]
 
     presentacion = None
     if datos.presentacion_id is not None:
@@ -2767,6 +2791,8 @@ async def registrar_movimiento(
             raise HTTPException(400, "La cantidad es demasiado grande")
         if datos.costo_unitario is not None:
             datos.costo_unitario = round(datos.costo_unitario / presentacion.factor, 6)
+        if datos.precio_unitario is not None:
+            datos.precio_unitario = round(datos.precio_unitario / presentacion.factor, 6)
 
     almacen = resolver_almacen(db, datos.almacen_id)
     # Merma («merma: vencido»…); «ajuste» era su nombre anterior
@@ -2839,11 +2865,15 @@ async def registrar_movimiento(
         alm_fallas = None
         varios = True
     proporcion = buenas / datos.cantidad if presentacion else 1
+    # Precio de esta venta: el que anote el administrador (descuento, otro precio) o el del producto
+    precio = None
+    if motivo == "venta":
+        precio = datos.precio_unitario if datos.precio_unitario is not None and es_admin(usuario) else producto.precio
     movimiento = Movimiento(
         producto_id=producto_id, cantidad=buenas,
         motivo=motivo, usuario=usuario.nombre, usuario_id=usuario.id,
-        costo_unitario=costo, precio_unitario=producto.precio if motivo == "venta" else None,
-        proveedor_id=proveedor_id,
+        costo_unitario=costo, precio_unitario=precio,
+        proveedor_id=proveedor_id, fecha=fecha_mov, documento=documento, cliente=cliente,
         presentacion=texto_presentacion(presentacion, producto) if presentacion else None,
         cantidad_presentacion=round(abs(cantidad_presentacion) * proporcion, 6) if presentacion else None,
         lote_id=lote.id if lote else None,
@@ -2855,6 +2885,7 @@ async def registrar_movimiento(
         db.add(Movimiento(
             producto_id=producto_id, cantidad=defectuosas, motivo=f"{MOTIVO_DEVOLUCION} con fallas (para reproceso)",
             usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=costo,
+            fecha=fecha_mov, documento=documento, cliente=cliente,
             presentacion=movimiento.presentacion,
             cantidad_presentacion=round(abs(cantidad_presentacion) - movimiento.cantidad_presentacion, 6) if presentacion else None,
             lote_id=lote.id if lote else None, almacen_id=alm_fallas.id, origen_id=movimiento.id))
@@ -2871,6 +2902,7 @@ async def registrar_movimiento(
                 motivo=f"consumo en producción: {datos.cantidad:g} {producto.nombre}"[:100],
                 usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=insumo.costo,
                 origen_id=movimiento.id, lote_id=lote_id, almacen_id=almacen_insumos.id,
+                fecha=fecha_mov, documento=documento,
             ))
     db.commit()
 
@@ -2963,7 +2995,7 @@ def registrar_reproceso(db: Session, producto: Producto, produccion: Movimiento,
             producto_id=producto.id, cantidad=-parte,
             motivo=f"reprocesado en producción: {produccion.cantidad:g} {producto.nombre}"[:100],
             usuario=usuario.nombre, usuario_id=usuario.id, costo_unitario=reproceso["costo"],
-            origen_id=produccion.id, lote_id=lote_id, almacen_id=reproceso["almacen"].id))
+            origen_id=produccion.id, lote_id=lote_id, almacen_id=reproceso["almacen"].id, fecha=produccion.fecha))
     for insumo, c in reproceso["contenido"].items():
         db.add(ReprocesoInsumo(produccion_id=produccion.id, insumo_id=insumo.id, cantidad=round(c, 6),
                                estimado=reproceso["estimado"]))
@@ -3393,6 +3425,11 @@ def listar_movimientos(
             "lote_id": m.lote_id,
             "almacen": nombres_almacen.get(m.almacen_id),
             "proveedor": proveedor,
+            "documento": m.documento or "",
+            "cliente": m.cliente or "",
+            # Si se anotó otro día (con fecha pasada): cuándo se anotó de verdad
+            "registrado": m.registrado.strftime("%d/%m/%Y %H:%M")
+                          if m.registrado and m.registrado.date() != m.fecha.date() else None,
             "usuario": m.usuario,
             "stock_producto": stocks.get(p.id, 0),
             "anulado": m.anulado,

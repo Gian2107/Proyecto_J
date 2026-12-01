@@ -81,6 +81,18 @@
     .casilla { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 8px; cursor: pointer; }
     .casilla input { width: 18px; height: 18px; min-height: 0; accent-color: var(--marca-osc); }
     .ed-lineas { display: flex; flex-direction: column; gap: 8px; }
+    /* Compra de varios productos: una tarjeta por línea */
+    .v-lineas { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+    .v-linea { border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 10px 12px; background: rgba(255, 255, 255, .03);
+      display: grid; grid-template-columns: minmax(0, 1fr) 130px 120px 36px; gap: 8px; align-items: end; }
+    .v-linea .campo { margin: 0; }
+    .v-linea .v-prod { grid-column: 1 / -2; }
+    .v-linea .v-quitar { grid-row: 1; grid-column: -2; align-self: center; }
+    .v-linea .v-lotes { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .v-linea .v-nota { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--tinta-suave); }
+    .v-linea.mal { border-color: var(--salida); }
+    .v-linea.mal .v-nota { color: var(--salida); }
+    @media (max-width: 560px) { .v-linea { grid-template-columns: 1fr 1fr 36px; } .v-linea .v-prod { grid-column: 1 / -2; } }
     .ed-linea { display: grid; grid-template-columns: minmax(0, 1fr) 110px 44px 36px; gap: 8px; align-items: center; }
     .ed-linea .unidad { margin: 0; }
     .ed-quitar { min-height: 36px; border: 1px solid var(--linea); border-radius: 10px; background: none; color: var(--tinta-suave); cursor: pointer; font-size: 18px; }
@@ -185,6 +197,7 @@
         <a class="btn btn-sec" href="/reporte?tipo=inventario">Imprimir / PDF</a>
         <a id="btn-conteo" class="btn btn-sec" href="/conteo" hidden>Conteo físico</a>
         <button id="btn-importar" class="btn btn-sec" hidden>Importar Excel</button>
+        <button id="btn-varios" class="btn btn-sec" type="button" title="Una factura o guía con varios productos">Compra de varios</button>
         <button id="btn-nuevo" class="btn" hidden>+ Nuevo producto</button>
       </div>
     </div>
@@ -269,6 +282,21 @@
         <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
       </label>
       <p class="total-compra" id="mov-total" hidden></p>
+      <!-- Para reclamos y para sustentar los fiscalizados: con qué guía o factura, y a quién -->
+      <div class="rejilla-2">
+        <label class="campo" id="mov-doc-caja"><span>N° de guía o factura <span class="tenue">(opcional)</span></span>
+          <input id="mov-doc" maxlength="60" autocomplete="off" placeholder="Ej.: T001-0004521"></label>
+        <label class="campo"><span>Fecha</span>
+          <input id="mov-fecha" type="date" required></label>
+      </div>
+      <p class="nota" id="mov-fecha-nota" hidden>Se registra con fecha pasada: en el historial quedará también cuándo se anotó.</p>
+      <div class="rejilla-2" id="mov-venta-caja" hidden>
+        <label class="campo" id="mov-cliente-caja"><span>Cliente <span class="tenue">(opcional)</span></span>
+          <input id="mov-cliente" maxlength="120" autocomplete="off" list="mov-clientes" placeholder="Nombre o razón social"></label>
+        <label class="campo" id="mov-precio-caja" hidden><span id="mov-precio-etq">Precio de venta (S/)</span>
+          <input id="mov-precio" type="number" inputmode="decimal" min="0" step="0.01"></label>
+      </div>
+      <datalist id="mov-clientes"></datalist>
       <label class="campo" id="mov-alm-ins-caja" hidden>
         <span>Insumos desde</span>
         <select id="mov-alm-ins"></select>
@@ -429,6 +457,31 @@
   </dialog>
 
   <!-- Importar productos desde Excel (solo administrador) -->
+  <!-- Compra de varios productos: una factura o guía con varias líneas, sin abrir «+ Entrada» por cada una -->
+  <dialog id="dlg-varios" class="hoja ancha">
+    <form id="form-varios">
+      <h2>Compra de varios productos</h2>
+      <p class="hoja-sub">Una factura o guía con varios productos. Cada línea entra como una compra con el mismo proveedor, documento y fecha.</p>
+      <div class="rejilla-2">
+        <label class="campo"><span>N° de guía o factura <span class="tenue">(opcional)</span></span>
+          <input id="v-doc" maxlength="60" autocomplete="off" placeholder="Ej.: F001-0002331"></label>
+        <label class="campo"><span>Fecha</span><input id="v-fecha" type="date" required></label>
+      </div>
+      <label class="campo" id="v-proveedor-caja"><span>Proveedor</span><select id="v-proveedor"></select></label>
+      <label class="campo" id="v-alm-caja" hidden><span>Entra al almacén</span><select id="v-alm"></select></label>
+      <h3 class="bloque-tit">Productos</h3>
+      <datalist id="v-productos"></datalist>
+      <div id="v-lineas" class="v-lineas"></div>
+      <button type="button" class="btn btn-sec" id="v-agregar">+ Agregar producto</button>
+      <p class="total-compra" id="v-total" hidden></p>
+      <p class="error-form" id="v-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-entrada" id="v-ok">Registrar compra</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-importar" class="hoja ancha">
     <div class="imp">
       <div class="ficha-cab">
@@ -673,10 +726,12 @@
       // El motivo que viene marcado es el más común para ESE producto: un terminado con receta se produce,
       // un terminado se vende; un insumo se compra y se consume. Así un descuido no deja mal el stock.
       const terminado = producto.tipo === "terminado";
-      const defecto = tipo === "entrada" ? (terminado && producto.tiene_receta ? "producción terminada" : "compra")
+      const defecto = tipo === "entrada" ? (terminado ? "producción terminada" : "compra")
                                          : (terminado ? "venta" : "consumo en producción");
-      // «Stock inicial» (lo que ya había al empezar) solo se ofrece mientras el producto no tenga movimientos
-      const motivos = tipo === "entrada" && producto.estado === "nuevo" ? [...MOTIVOS.entrada, "inventario inicial"] : MOTIVOS[tipo];
+      // «Stock inicial» (lo que ya había al empezar) solo se ofrece mientras el producto no tenga movimientos.
+      // Un producto terminado se fabrica: no se compra.
+      let motivos = tipo === "entrada" && producto.estado === "nuevo" ? [...MOTIVOS.entrada, "inventario inicial"] : MOTIVOS[tipo];
+      if (tipo === "entrada" && terminado) motivos = motivos.filter(m => m !== "compra");
       document.getElementById("mov-motivos").innerHTML = motivos.map(m => `
         <label class="chip"><input type="radio" name="motivo" value="${m}" ${m === defecto ? "checked" : ""}>${ETIQUETA_MOTIVO[m] || m[0].toUpperCase() + m.slice(1)}</label>`).join("");
       document.querySelector('input[name="causa"][value="roto"]').checked = true;
@@ -698,6 +753,14 @@
       llenarProveedores(document.getElementById("mov-proveedor"), producto.proveedor_id);
       document.getElementById("mov-receta").innerHTML = "";
       document.getElementById("mov-fallas").value = 0;
+      // Documento, cliente, precio y fecha: vacíos y hoy
+      document.getElementById("mov-doc").value = "";
+      document.getElementById("mov-cliente").value = "";
+      document.getElementById("mov-precio").value = "";
+      const fecha = document.getElementById("mov-fecha");
+      fecha.value = fecha.max = isoLocal(new Date());
+      fecha.min = isoLocal(new Date(Date.now() - DIAS_ATRAS * 86400000));
+      document.getElementById("mov-clientes").innerHTML = clientesRecientes().map(c => `<option value="${esc(c)}">`).join("");
       document.getElementById("mov-rep-usar").checked = false;
       document.getElementById("mov-rep-cant").value = "";
       document.getElementById("mov-base").value = "";
@@ -707,6 +770,7 @@
       prepararLotes(producto, tipo);
       cant.value = 1;
       prever();
+      verDocumento();
       dlgMov.showModal();
       cant.select();
     }
@@ -826,6 +890,38 @@
       document.getElementById("mov-causa-caja").hidden = !(mov?.tipo === "salida" && motivo === "merma");
     }
     document.getElementById("mov-motivos").addEventListener("change", ayudaMotivo);
+
+    // ---------- Documento, cliente, precio de la venta y fecha ----------
+    const DIAS_ATRAS = 90;   // igual que en el servidor
+    const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    function clientesRecientes() {
+      try { return JSON.parse(localStorage.getItem("clientes_recientes") || "[]"); } catch (_) { return []; }
+    }
+    function recordarCliente(nombre) {
+      if (!nombre) return;
+      const lista = [nombre, ...clientesRecientes().filter(c => c.toLowerCase() !== nombre.toLowerCase())].slice(0, 40);
+      try { localStorage.setItem("clientes_recientes", JSON.stringify(lista)); } catch (_) {}
+    }
+    function verDocumento() {
+      if (!mov) return;
+      const motivo = document.querySelector('input[name="motivo"]:checked')?.value || "";
+      // Consumos y mermas son internos: no llevan guía ni factura
+      document.getElementById("mov-doc-caja").hidden = /^(consumo|merma)/.test(motivo);
+      const conCliente = motivo === "venta" || motivo === "devolución";
+      document.getElementById("mov-venta-caja").hidden = !conCliente;
+      const conPrecio = esAdmin && mov.tipo === "salida" && motivo === "venta";
+      document.getElementById("mov-precio-caja").hidden = !conPrecio;
+      if (conPrecio) {
+        const pr = presMov();
+        document.getElementById("mov-precio-etq").textContent = `Precio por ${pr ? pr.nombre.toLowerCase() : mov.producto.unidad} (S/)`;
+        document.getElementById("mov-precio").placeholder = num((mov.producto.precio || 0) * (pr ? pr.factor : 1));
+      }
+      const f = document.getElementById("mov-fecha");
+      document.getElementById("mov-fecha-nota").hidden = !f.value || f.value === f.max;
+    }
+    document.getElementById("mov-motivos").addEventListener("change", verDocumento);
+    document.getElementById("mov-fecha").addEventListener("input", verDocumento);
+    document.getElementById("mov-pres").addEventListener("change", verDocumento);
 
     // ---------- Devolución con fallas y reproceso ----------
     const unidadMov = () => presMov()?.nombre || mov?.producto.unidad || "";
@@ -1062,6 +1158,15 @@
         datosMov.proveedor_id = pv ? Number(pv) : null;
       }
       if (esProduccion()) datosMov.usar_receta = document.getElementById("usar-receta")?.checked ?? true;
+      // Documento, cliente, precio de esta venta y fecha (si fue otro día)
+      const doc = document.getElementById("mov-doc").value.trim();
+      if (doc && !document.getElementById("mov-doc-caja").hidden) datosMov.documento = doc;
+      const cliente = document.getElementById("mov-cliente").value.trim();
+      if (cliente && !document.getElementById("mov-venta-caja").hidden) datosMov.cliente = cliente;
+      const precio = parseFloat(document.getElementById("mov-precio").value);
+      if (!isNaN(precio) && !document.getElementById("mov-precio-caja").hidden) datosMov.precio_unitario = precio;
+      const fechaMov = document.getElementById("mov-fecha");
+      if (fechaMov.value && fechaMov.value !== fechaMov.max) datosMov.fecha = fechaMov.value;
       if (esDevolucion()) datosMov.defectuosas = parseFloat(document.getElementById("mov-fallas").value) || 0;
       if (usaReproceso() && repCant() > 0) {
         datosMov.reproceso = repCant();
@@ -1077,6 +1182,7 @@
       ok.disabled = false;
       if (!r.ok) { document.getElementById("mov-error").textContent = r.datos.detail; return; }
       dlgMov.close();
+      recordarCliente(datosMov.cliente);
       const descontado = (r.datos.consumos || []).map(x => `${num(x.cantidad)} ${x.unidad} de ${x.nombre}`);
       aviso(tipo === "entrada" ? (motivo === "devolución" ? "Devolución registrada" : descontado.length || r.datos.reproceso ? "Producción registrada" : "Entrada registrada") : "Salida registrada",
         { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}${r.datos.almacen ? `, ${tipo === "entrada" ? "en" : "de"} ${r.datos.almacen}` : ""}. Ahora hay ${num(r.datos.stock_actual)}${r.datos.almacen ? " en total" : ""}.` +
@@ -1639,6 +1745,173 @@
       aviso(editando ? "Cambios guardados" : "Producto guardado",
         { texto: `${r.datos.codigo} ${r.datos.nombre}.${textoInicial}`, tipo: "exito" });
       editando = null;
+    });
+
+    // ---------- Compra de varios productos ----------
+    // Cada línea se registra como una compra normal (mismo proveedor, documento y fecha), una tras otra.
+    // Si una falla, las que ya entraron se quitan de la lista y la que falló queda marcada para corregirla.
+    const dlgVarios = document.getElementById("dlg-varios");
+    const vv = id => document.getElementById("v-" + id);
+    const etiquetaProd = p => `${p.codigo} · ${p.nombre}`;
+    // Por qué no sirve lo que se escribió: un producto terminado (se fabrica) o uno que no existe
+    function noEsInsumo(texto) {
+      const t = texto.trim().toLowerCase();
+      const terminado = productos.find(p => p.tipo === "terminado" &&
+        (etiquetaProd(p).toLowerCase() === t || p.codigo.toLowerCase() === t));
+      return terminado ? `${terminado.nombre} es un producto terminado: no se compra, se registra con su producción.`
+                       : "No encontré ese insumo: elígelo de la lista.";
+    }
+    function productoDe(texto) {
+      const t = texto.trim().toLowerCase();
+      if (!t) return null;
+      const activos = productos.filter(p => p.activo && p.tipo !== "terminado");   // solo insumos se compran
+      return activos.find(p => etiquetaProd(p).toLowerCase() === t) || activos.find(p => p.codigo.toLowerCase() === t) || null;
+    }
+    function lineaVarios() {
+      const div = document.createElement("div");
+      div.className = "v-linea";
+      div.innerHTML = `
+        <label class="campo v-prod"><span>Producto</span><input class="v-p" list="v-productos" autocomplete="off" placeholder="Escribe el código o el nombre"></label>
+        <button type="button" class="btn btn-sec v-quitar" title="Quitar esta línea" aria-label="Quitar esta línea">×</button>
+        <label class="campo"><span>En</span><select class="v-pres"><option value="">—</option></select></label>
+        <label class="campo"><span>Cantidad</span><input class="v-cant" type="number" inputmode="decimal" min="0" step="any"></label>
+        <label class="campo" ${esAdmin ? "" : "hidden"}><span>Costo c/u (S/)</span><input class="v-costo" type="number" inputmode="decimal" min="0" step="0.01"></label>
+        <div class="v-lotes" hidden>
+          <label class="campo"><span>Lote</span><input class="v-lote" maxlength="50" autocomplete="off" placeholder="El de la etiqueta"></label>
+          <label class="campo"><span>Vence <span class="tenue">(opcional)</span></span><input class="v-vence" type="date"></label>
+        </div>
+        <p class="v-nota"></p>`;
+      const q = s => div.querySelector(s);
+      const actualizar = () => {
+        const p = productoDe(q(".v-p").value);
+        div.classList.remove("mal");
+        div.producto = p;
+        const pres = q(".v-pres");
+        const elegida = pres.value;
+        pres.innerHTML = p ? `<option value="">${esc(p.unidad)}</option>` + (p.presentaciones || []).map(pr =>
+          `<option value="${pr.id}">${esc(pr.nombre)} (${num(pr.factor)} ${esc(p.unidad)})</option>`).join("") : '<option value="">—</option>';
+        if (p && (p.presentaciones || []).some(pr => String(pr.id) === elegida)) pres.value = elegida;
+        const pr = p && (p.presentaciones || []).find(x => String(x.id) === pres.value);
+        q(".v-costo").placeholder = p ? num((p.costo || 0) * (pr ? pr.factor : 1)) : "";
+        q(".v-lotes").hidden = !p?.usa_lotes;
+        q(".v-nota").textContent = !q(".v-p").value.trim() ? ""
+          : p ? `Hay ${num(p.stock)} ${unidadEn(p.stock, p.unidad)}.` + (p.usa_lotes ? " Controla lotes: indica el lote." : "")
+          : noEsInsumo(q(".v-p").value);
+        totalVarios();
+      };
+      q(".v-p").addEventListener("input", actualizar);
+      q(".v-pres").addEventListener("change", actualizar);
+      q(".v-cant").addEventListener("input", totalVarios);
+      q(".v-costo").addEventListener("input", totalVarios);
+      q(".v-quitar").onclick = () => {
+        div.remove();
+        if (!vv("lineas").children.length) vv("lineas").appendChild(lineaVarios());
+        totalVarios();
+      };
+      return div;
+    }
+    function totalVarios() {
+      if (!esAdmin) return;
+      let total = 0, n = 0;
+      for (const div of vv("lineas").children) {
+        const p = div.producto, c = parseFloat(div.querySelector(".v-cant").value);
+        if (!p || !(c > 0)) continue;
+        const pr = (p.presentaciones || []).find(x => String(x.id) === div.querySelector(".v-pres").value);
+        const costo = parseFloat(div.querySelector(".v-costo").value);
+        total += c * (isNaN(costo) ? (p.costo || 0) * (pr ? pr.factor : 1) : costo);
+        n++;
+      }
+      vv("total").hidden = !n;
+      vv("total").innerHTML = `${n} ${n === 1 ? "producto" : "productos"} · Total de la compra: <strong>${soles(total)}</strong>`;
+    }
+    function abrirVarios() {
+      vv("error").textContent = "";
+      vv("doc").value = "";
+      vv("fecha").value = vv("fecha").max = isoLocal(new Date());
+      vv("fecha").min = isoLocal(new Date(Date.now() - DIAS_ATRAS * 86400000));
+      llenarProveedores(vv("proveedor"), null);
+      vv("proveedor-caja").hidden = !proveedores.length;
+      vv("alm-caja").hidden = !varios();
+      if (varios()) {
+        const normales = almacenes.filter(a => !a.reproceso);
+        vv("alm").innerHTML = normales.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join("");
+        if (normales.some(a => String(a.id) === almSel)) vv("alm").value = almSel;
+      }
+      // Solo insumos: los productos terminados se fabrican, no se compran
+      vv("productos").innerHTML = productos.filter(p => p.activo && p.tipo !== "terminado")
+        .map(p => `<option value="${esc(etiquetaProd(p))}">`).join("");
+      vv("lineas").innerHTML = "";
+      for (let i = 0; i < 3; i++) vv("lineas").appendChild(lineaVarios());
+      vv("total").hidden = true;
+      dlgVarios.showModal();
+      vv("lineas").querySelector(".v-p").focus();
+    }
+    document.getElementById("btn-varios").onclick = abrirVarios;
+    vv("agregar").onclick = () => {
+      const div = lineaVarios();
+      vv("lineas").appendChild(div);
+      div.querySelector(".v-p").focus();
+    };
+
+    document.getElementById("form-varios").addEventListener("submit", async e => {
+      e.preventDefault();
+      vv("error").textContent = "";
+      // Las líneas vacías se ignoran; las demás se revisan antes de registrar nada
+      const lineas = [...vv("lineas").children].filter(d => d.querySelector(".v-p").value.trim() || d.querySelector(".v-cant").value);
+      if (!lineas.length) { vv("error").textContent = "Agrega al menos un producto."; return; }
+      let malas = 0;
+      const vistos = new Set();
+      for (const div of lineas) {
+        const p = productoDe(div.querySelector(".v-p").value), c = parseFloat(div.querySelector(".v-cant").value);
+        div.producto = p;
+        const nota = div.querySelector(".v-nota");
+        const error = !p ? noEsInsumo(div.querySelector(".v-p").value)
+          : !(c > 0) ? "Indica la cantidad."
+          : p.usa_lotes && !div.querySelector(".v-lote").value.trim() ? "Indica el lote."
+          : vistos.has(p.id + "|" + div.querySelector(".v-pres").value + "|" + div.querySelector(".v-lote").value.trim().toUpperCase())
+            ? "Este producto ya está en otra línea: súmalos en una." : "";
+        if (p) vistos.add(p.id + "|" + div.querySelector(".v-pres").value + "|" + div.querySelector(".v-lote").value.trim().toUpperCase());
+        div.classList.toggle("mal", !!error);
+        if (error) { nota.textContent = error; malas++; }
+      }
+      if (malas) { vv("error").textContent = malas === 1 ? "Revisa la línea marcada." : `Revisa las ${malas} líneas marcadas.`; return; }
+
+      const ok = vv("ok");
+      ok.disabled = true;
+      const comunes = { motivo: "compra" };
+      if (vv("doc").value.trim()) comunes.documento = vv("doc").value.trim();
+      if (vv("fecha").value && vv("fecha").value !== vv("fecha").max) comunes.fecha = vv("fecha").value;
+      if (!vv("proveedor-caja").hidden) comunes.proveedor_id = vv("proveedor").value ? Number(vv("proveedor").value) : null;
+      if (varios()) comunes.almacen_id = Number(vv("alm").value) || null;
+      let hechas = 0;
+      for (const div of lineas) {
+        const p = div.producto;
+        const datosMov = { ...comunes, cantidad: parseFloat(div.querySelector(".v-cant").value) };
+        const pres = div.querySelector(".v-pres").value;
+        if (pres) datosMov.presentacion_id = Number(pres);
+        const costo = parseFloat(div.querySelector(".v-costo").value);
+        if (esAdmin && !isNaN(costo)) datosMov.costo_unitario = costo;
+        if (p.usa_lotes) {
+          datosMov.lote = div.querySelector(".v-lote").value.trim();
+          if (div.querySelector(".v-vence").value) datosMov.vencimiento = div.querySelector(".v-vence").value;
+        }
+        const r = await enviar(`/productos/${p.id}/movimientos`, datosMov);
+        if (!r.ok) {
+          div.classList.add("mal");
+          div.querySelector(".v-nota").textContent = r.datos.detail;
+          vv("error").textContent = (hechas ? `Se registraron ${hechas} ${hechas === 1 ? "producto" : "productos"} (ya no están en la lista). ` : "") +
+            "Corrige la línea marcada y vuelve a registrar.";
+          ok.disabled = false;
+          totalVarios();
+          return;
+        }
+        hechas++;
+        div.remove();
+      }
+      ok.disabled = false;
+      dlgVarios.close();
+      aviso("Compra registrada", { texto: `${hechas} ${hechas === 1 ? "producto" : "productos"}` +
+        (comunes.documento ? `, documento ${comunes.documento}` : "") + ".", tipo: "exito" });
     });
 
     // ---------- Importar desde Excel ----------

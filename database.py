@@ -56,6 +56,9 @@ COLUMNAS_NUEVAS = {
         "cantidad_presentacion": "FLOAT",
         "lote_id": "INTEGER",
         "almacen_id": "INTEGER",
+        "documento": "VARCHAR(60) NOT NULL DEFAULT ''",
+        "cliente": "VARCHAR(120) NOT NULL DEFAULT ''",
+        "registrado": "DATETIME",
     },
 }
 

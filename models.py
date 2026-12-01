@@ -120,6 +120,11 @@ class Movimiento(Base):
     cantidad_presentacion: Mapped[float | None] = mapped_column(default=None)
     lote_id: Mapped[int | None] = mapped_column(ForeignKey("lotes.id"), default=None, index=True)
     almacen_id: Mapped[int | None] = mapped_column(ForeignKey("almacenes.id"), default=None, index=True)
+    # N° de guía o factura, y a quién se vendió (o de quién volvió): para reclamos y para sustentar fiscalizados
+    documento: Mapped[str] = mapped_column(String(60), default="")
+    cliente: Mapped[str] = mapped_column(String(120), default="")
+    # Cuándo se anotó de verdad. «fecha» puede ser un día anterior (se olvidaron de anotarlo ese día)
+    registrado: Mapped[datetime | None] = mapped_column(default=datetime.now)
 
 
 class Registro(Base):

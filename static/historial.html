@@ -16,6 +16,7 @@
   <style>
     .movs .lista-cab, .mov { grid-template-columns: 130px minmax(0, 1fr) 120px 170px 120px 92px; }
     .m-fecha { font-size: 14px; color: var(--tinta-suave); }
+    .m-anotado { display: block; font-size: 12px; color: var(--alerta-texto); }
     .m-nombre { font-weight: 600; }
     .m-cant { font-family: var(--fuente-cifra); font-weight: 700; font-size: 22px; }
     .m-cant.mas { color: var(--entrada); }
@@ -102,7 +103,7 @@
       <label class="buscador">
         <span hidden>Buscar</span>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <input id="buscar" type="search" placeholder="Buscar por producto, motivo o persona" autocomplete="off">
+        <input id="buscar" type="search" placeholder="Buscar por producto, motivo, persona, cliente o N° de documento" autocomplete="off">
       </label>
       <div class="chips" role="group" aria-label="Filtrar por tipo">
         <button class="chip" data-filtro="todos" aria-pressed="true">Todos</button>
@@ -228,7 +229,8 @@
         const pasa = filtro === "todos" ? true
           : filtro === "anulados" ? m.anulado
           : !m.anulado && (filtro === "entradas" ? m.cantidad > 0 : m.cantidad < 0);
-        return pasa && (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario + " " + (m.proveedor || "") + " " + (m.almacen || "")).toLowerCase().includes(f);
+        return pasa && (m.codigo + " " + m.producto + " " + m.motivo + " " + m.usuario + " " + (m.proveedor || "") + " " + (m.almacen || "") +
+                        " " + (m.documento || "") + " " + (m.cliente || "")).toLowerCase().includes(f);
       });
     }
 
@@ -249,13 +251,16 @@
       caja.innerHTML = lista.map(m => `
         <div class="fila mov ${m.anulado ? "anulada" : ""}">
           <div class="m-pie">
-            <span class="m-fecha">${esc(m.fecha)}</span>
+            <span class="m-fecha">${esc(m.fecha)}${m.registrado
+              ? `<small class="m-anotado" title="Se registró con fecha pasada">anotado el ${esc(m.registrado)}</small>` : ""}</span>
             <span class="m-usuario">${esc(m.usuario)}</span>
           </div>
           <div class="m-prod"><span class="m-nombre">${esc(m.producto)}</span> <span class="codigo">${esc(m.codigo)}</span></div>
-          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.unidad)}</span>${
+          <span class="m-cant ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}<span class="unidad">${esc(m.presentacion ? m.unidad : unidadEn(Math.abs(m.cantidad), m.unidad))}</span>${
             m.valor ? `<span class="m-valor">${soles(m.motivo === "venta" && m.precio_unitario ? Math.abs(m.cantidad) * m.precio_unitario : m.valor)}</span>` : ""}</span>
           <span class="m-motivo">${esc(m.motivo)}${m.proveedor ? ` a ${esc(m.proveedor)}` : ""}${
+            m.cliente ? ` · ${esc(m.cliente)}` : ""}${
+            m.documento ? `<span class="tenue"> · Doc. ${esc(m.documento)}</span>` : ""}${
             m.presentacion ? `<span class="tenue"> · ${esc(textoPresentacion(m))}</span>` : ""}${
             m.lote ? `<span class="tenue"> · Lote ${esc(m.lote)}</span>` : ""}${
             variosAlm && m.almacen && !m.motivo.startsWith("traslado") ? `<span class="tenue"> · ${esc(m.almacen)}</span>` : ""}</span>
@@ -342,9 +347,10 @@
 
     document.getElementById("btn-exportar").onclick = () => descargarCSV(
       `historial_${rangoDe(periodo).join("_a_")}.csv`,
-      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Almacén", "Proveedor", "Usuario", "Estado", "Anulado por", "Motivo de anulación"],
-      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.almacen, m.proveedor, m.usuario,
-                            m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
+      ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Almacén", "Proveedor", "Cliente", "Documento", "Usuario",
+       "Anotado el", "Estado", "Anulado por", "Motivo de anulación"],
+      filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.almacen, m.proveedor, m.cliente, m.documento,
+                            m.usuario, m.registrado, m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
 
     var variosAlm = false;   // con un solo almacén no se muestra el nombre
     montarMarco("historial").then(async () => {
