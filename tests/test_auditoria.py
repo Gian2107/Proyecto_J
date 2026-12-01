@@ -4,6 +4,7 @@ from unittest import mock
 from starlette.websockets import WebSocketDisconnect
 
 from base import CLAVE, PruebaBase, SessionLocal, TestClient, main
+import rutas_cuentas  # el inicio de sesión usa verificar_clave desde aquí
 from models import IntentoFallido, Sesion
 
 
@@ -48,7 +49,7 @@ class TestBloqueoDeLogin(PruebaBase):
             vistos.append(contar(IntentoFallido))
             return False
 
-        with mock.patch.object(main, "verificar_clave", verificar):
+        with mock.patch.object(rutas_cuentas, "verificar_clave", verificar):
             self.fallar(cliente_desde("10.0.0.66"), "op", 1)
         self.assertEqual(vistos, [1])
 

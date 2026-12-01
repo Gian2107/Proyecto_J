@@ -25,9 +25,9 @@ VERSION = datetime.now().strftime("%Y.%m.%d.%H%M")   # con la hora: dos versione
 NOMBRE = "Inventario GVA"
 EDITOR = "GVA · Technological Solution"
 
-ARCHIVOS_APP = ["arrancar.py", "main.py", "models.py", "database.py", "correo.py", "excel.py", "licencia.py", "respaldo.py",
-                "seguridad.py", "crear_admin.py", "resetear_clave.py", "actualizacion.py", "actualizador.py",
-                "nombre_red.py"]
+# Todo el código de la app son los .py de la raíz (las herramientas y las pruebas están en otras carpetas).
+# Antes era una lista escrita a mano: un archivo nuevo (como rutas_*.py) se podía quedar fuera del instalador.
+ARCHIVOS_APP = sorted(p.name for p in RAIZ.glob("*.py"))
 # Partes de Python que la app no usa (documentación, interfaz gráfica, pruebas…)
 SIN_PYTHON = {"Doc", "include", "libs", "Scripts", "tcl", "Tools", "test", "tests", "idlelib", "tkinter",
               "turtledemo", "ensurepip", "__pycache__", "site-packages", "lib2to3"}

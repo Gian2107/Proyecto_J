@@ -60,6 +60,25 @@ class TestAppInstalable(PruebaBase):
         import arrancar
         self.assertFalse(arrancar.es_python(999_999_9))
 
+    def test_el_instalador_lleva_todo_el_codigo(self):
+        """Cada módulo que importa la app va en el instalador y en la actualización (antes era una lista a mano)."""
+        import ast
+        import sys
+        from base import PROYECTO
+        sys.path.insert(0, str(PROYECTO / "herramientas"))
+        import construir_instalador
+        propios = {p.stem for p in PROYECTO.glob("*.py")}
+        incluidos = {n.removesuffix(".py") for n in construir_instalador.ARCHIVOS_APP}
+        for archivo in PROYECTO.glob("*.py"):
+            for nodo in ast.walk(ast.parse(archivo.read_text(encoding="utf-8"))):
+                nombres = ([a.name for a in nodo.names] if isinstance(nodo, ast.Import)
+                           else [nodo.module] if isinstance(nodo, ast.ImportFrom) and nodo.module else [])
+                for nombre in nombres:
+                    if nombre in propios:
+                        self.assertIn(nombre, incluidos, f"{archivo.name} importa {nombre}, que no va en el instalador")
+        self.assertIn("nucleo", incluidos)
+        self.assertIn("rutas_movimientos", incluidos)
+
     def test_carpeta_de_datos_solo_para_sistema_y_administradores(self):
         """Auditoría: sin heredar los permisos de ProgramData (Usuarios podía leer la base y crear archivos)."""
         import tempfile

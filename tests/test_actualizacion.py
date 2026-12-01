@@ -15,6 +15,7 @@ from base import PROYECTO, PruebaBase
 import actualizacion
 import licencia
 import main
+import rutas_empresa  # la ruta de actualizar usa apagar_pronto desde aquí
 import respaldo
 
 sys.path.insert(0, str(PROYECTO / "herramientas"))
@@ -121,7 +122,7 @@ class TestPaquete(PruebaBase):
         (raiz / "app").mkdir()
         with mock.patch.object(actualizacion, "raiz_instalada", return_value=raiz), \
              mock.patch.object(actualizacion, "lanzar_actualizador") as lanzar, \
-             mock.patch.object(main, "apagar_pronto") as apagar:
+             mock.patch.object(rutas_empresa, "apagar_pronto") as apagar:
             d = self.subir(self.contenido, confirmar=True)
         self.assertTrue(d["reiniciando"])
         self.assertEqual((raiz / "app.nueva" / "version.txt").read_text(), "2099.01.01.1200")
