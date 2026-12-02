@@ -129,6 +129,9 @@ class Movimiento(Base):
     cliente: Mapped[str] = mapped_column(String(120), default="")
     # Cuándo se anotó de verdad. «fecha» puede ser un día anterior (se olvidaron de anotarlo ese día)
     registrado: Mapped[datetime | None] = mapped_column(default=datetime.now)
+    # Última corrección (cantidad, guía, cliente o precio). Qué cambió queda en el registro de cambios
+    corregido_por: Mapped[str | None] = mapped_column(String(100), default=None)
+    corregido_fecha: Mapped[datetime | None] = mapped_column(default=None)
 
 
 @event.listens_for(Movimiento, "before_insert")

@@ -421,6 +421,15 @@ class Anulacion(BaseModel):
     motivo: str = Field(max_length=200)
 
 
+class Correccion(BaseModel):
+    """Lo que se puede corregir de un movimiento sin anularlo. None = no se cambia."""
+    cantidad: float | None = Field(None, gt=0, le=MAX_CANTIDAD, allow_inf_nan=False)  # sin signo: en su unidad
+    documento: str | None = Field(None, max_length=60)
+    cliente: str | None = Field(None, max_length=120)
+    precio_unitario: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)    # solo ventas, solo admin
+    motivo: str = Field(max_length=200)
+
+
 class EstadoActivo(BaseModel):
     activo: bool
 
@@ -449,6 +458,17 @@ def puede_anular(m: Movimiento, usuario: Usuario) -> bool:
     if usuario.rol == "admin":
         return True
     return m.usuario_id == usuario.id and datetime.now() - m.fecha <= VENTANA_ANULAR
+
+
+# Tipos cuya cantidad se puede corregir: los que son un solo movimiento suelto. Una producción, un traslado o
+# una devolución van unidos a otros movimientos, y un ajuste por conteo es una diferencia calculada:
+# esos se anulan y se registran de nuevo.
+CANTIDAD_CORREGIBLE = ("compra", "venta", "merma", "ajuste", "inicial", "otro")
+
+
+def puede_corregir(m: Movimiento, usuario: Usuario) -> bool:
+    """Las mismas reglas que para anular: el admin cualquiera; un operario los suyos de los últimos 30 minutos."""
+    return puede_anular(m, usuario)
 
 
 # ---------- Registro de cambios ----------

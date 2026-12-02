@@ -103,9 +103,9 @@
     <p>Hay dos tipos de usuario:</p>
     <table>
       <tr><th>Rol</th><th>Qué puede hacer</th></tr>
-      <tr><td>Operario</td><td>Ver el stock, registrar entradas y salidas, ver el historial y anular sus propios movimientos de los últimos 30 minutos.</td></tr>
+      <tr><td>Operario</td><td>Ver el stock, registrar entradas y salidas, ver el historial y corregir o anular sus propios movimientos de los últimos 30 minutos.</td></tr>
       <tr><td>Administrador</td><td>Todo lo anterior y además: crear y editar productos, recetas, proveedores y usuarios; ver costos y precios;
-        hacer conteos; anular cualquier movimiento; configurar la empresa, avisos y copias de seguridad.</td></tr>
+        hacer conteos; corregir o anular cualquier movimiento; configurar la empresa, avisos y copias de seguridad.</td></tr>
     </table>
     <p>Arriba (en el celular, abajo) están las secciones: <b>Resumen</b>, <b>Inventario</b>, <b>Historial</b>, <b>Reportes</b>,
       <b>Proveedores</b> y <b>Ajustes</b>. Tocando tu nombre puedes cambiar tu contraseña. El punto verde «En vivo» indica que la pantalla se
@@ -147,9 +147,13 @@
       <li><b>Compra de varios</b> (en Inventario): una factura con varios insumos en una sola ventana, con el mismo proveedor,
         documento y fecha. Solo se compran insumos: los productos terminados entran con su producción.</li>
     </ul>
-    <h3>Me equivoqué: anular un movimiento</h3>
-    <p>En <b>Historial</b>, toca <b class="btn">Anular</b> en el movimiento y escribe el motivo. El movimiento queda tachado (no se borra) y el
-      stock se corrige. Si se anula una producción, se devuelven también los insumos que consumió.</p>
+    <h3>Me equivoqué: corregir o anular un movimiento</h3>
+    <p>Si solo se anotó mal la cantidad, la guía o factura, el cliente o el precio, en <b>Historial</b> toca
+      <b class="btn">Corregir</b>, cambia el dato y elige por qué. El stock se recalcula solo y el movimiento muestra «Corregido por…»; en
+      el registro de cambios queda qué valor tenía antes. La cantidad de una producción, un traslado o una devolución no se corrige
+      (van unidos a otros movimientos): esos se anulan y se registran de nuevo.</p>
+    <p>Si el producto o el tipo de movimiento estaban mal, toca <b class="btn">Anular</b> y escribe el motivo. El movimiento queda tachado
+      (no se borra) y el stock se corrige. Si se anula una producción, se devuelven también los insumos que consumió.</p>
 
     <h2 id="presentaciones">5. Presentaciones (cilindros, bidones, cajas)</h2>
     <p>Si un producto llega o sale en envases, edítalo y agrega sus <b>presentaciones</b>: por ejemplo <i>1 Cilindro = 200 kg</i> o

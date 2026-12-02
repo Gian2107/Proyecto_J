@@ -97,6 +97,102 @@ async def anular_movimiento(
             "stock_anterior": stock_actual, "stock_actual": nuevo_stock}
 
 
+@router.put("/movimientos/{movimiento_id}")
+async def corregir_movimiento(
+    movimiento_id: int, datos: Correccion, db: Session = Depends(get_db),
+    usuario: Usuario = Depends(usuario_actual),
+):
+    """Corrige lo que suele salir mal al registrar (cantidad, guía o factura, cliente, precio) sin anular.
+    El producto y el tipo no se cambian: si eso está mal, se anula y se registra de nuevo."""
+    bloquear_escritura(db)
+    m = db.get(Movimiento, movimiento_id)
+    if not m:
+        raise HTTPException(404, "Movimiento no encontrado")
+    if m.anulado:
+        raise HTTPException(400, "Este movimiento está anulado: no se puede corregir")
+    if m.origen_id is not None:
+        raise HTTPException(400, "Este movimiento es parte de otro (una producción, un traslado o una devolución): "
+                                 "corrige o anula el movimiento principal.")
+    if not puede_corregir(m, usuario):
+        raise HTTPException(403, "Solo puedes corregir tus propios movimientos de los últimos 30 minutos. "
+                                 "Pide al administrador que lo corrija.")
+    motivo = datos.motivo.strip()
+    if len(motivo) < 3:
+        raise HTTPException(400, "Escribe por qué se corrige el movimiento")
+
+    producto = db.get(Producto, m.producto_id)
+    descripcion = (f"{'+' if m.cantidad > 0 else '−'}{abs(m.cantidad):g} {producto.unidad} de {producto.nombre} "
+                   f"({m.motivo}, del {m.fecha:%d/%m/%Y %H:%M}, registrado por {m.usuario})")
+    cambios = []
+    stock_antes = stock_despues = None
+
+    if datos.cantidad is not None:
+        nueva = round(datos.cantidad, 6) * (1 if m.cantidad > 0 else -1)
+        if abs(nueva - m.cantidad) > 1e-9:
+            unido = db.scalar(select(Movimiento.id).where(Movimiento.origen_id == m.id).limit(1)) is not None
+            if m.tipo not in CANTIDAD_CORREGIBLE or unido:
+                raise HTTPException(400, f"La cantidad de «{m.motivo}» no se corrige aquí porque va unida a otros "
+                                         "movimientos: anúlalo y regístralo de nuevo. Sí puedes corregir la guía o el cliente.")
+            if not producto.activo:
+                raise HTTPException(400, f"{producto.nombre} está desactivado. Reactívalo antes de corregir este movimiento.")
+            alm = db.get(Almacen, m.almacen_id) if m.almacen_id is not None else None
+            if alm and not alm.activo:
+                raise HTTPException(400, f"El almacén {alm.nombre} está desactivado. Reactívalo antes de corregir este movimiento.")
+            diferencia = nueva - m.cantidad
+            stock_antes = calcular_stock(db, producto.id)
+            if diferencia < 0:
+                # Menos entrada o más salida: lo que queda no puede ser negativo (en total, en el almacén ni en el lote)
+                if stock_antes + diferencia < -1e-9:
+                    raise HTTPException(400, f"No se puede: el stock de {producto.nombre} quedaría en "
+                                             f"{stock_antes + diferencia:g} {producto.unidad}.")
+                if m.almacen_id is not None:
+                    en_alm = calcular_stock(db, producto.id, m.almacen_id)
+                    if en_alm + diferencia < -1e-9:
+                        raise HTTPException(400, f"No se puede: en {alm.nombre} quedarían {en_alm + diferencia:g} "
+                                                 f"{producto.unidad} de {producto.nombre}.")
+                if m.lote_id:
+                    en_lote = stock_de_lote(db, producto.id, m.lote_id, m.almacen_id)
+                    if en_lote + diferencia < -1e-9:
+                        lote = db.get(Lote, m.lote_id)
+                        raise HTTPException(400, f"No se puede: del lote {lote.codigo} quedarían "
+                                                 f"{en_lote + diferencia:g} {producto.unidad}.")
+            if m.presentacion and m.cantidad_presentacion:
+                m.cantidad_presentacion = round(m.cantidad_presentacion * nueva / m.cantidad, 6)
+            cambios.append(f"cantidad {abs(m.cantidad):g} → {abs(nueva):g} {producto.unidad}")
+            m.cantidad = nueva
+            stock_despues = stock_antes + diferencia
+
+    for campo, nombre, largo in (("documento", "guía o factura", 60), ("cliente", "cliente", 120)):
+        valor = getattr(datos, campo)
+        if valor is None:
+            continue
+        valor = " ".join(valor.split())[:largo]
+        if valor != (getattr(m, campo) or ""):
+            cambios.append(f"{nombre} {mostrar_valor(getattr(m, campo))} → {mostrar_valor(valor)}")
+            setattr(m, campo, valor)
+
+    if datos.precio_unitario is not None:
+        if not es_admin(usuario):
+            raise HTTPException(403, "Solo el administrador corrige precios")
+        if m.tipo != "venta":
+            raise HTTPException(400, "El precio solo se corrige en las ventas")
+        precio = numeros.costo(datos.precio_unitario)
+        if m.precio_unitario is None or abs(precio - m.precio_unitario) > 1e-9:
+            cambios.append(f"precio {mostrar_valor(m.precio_unitario)} → {precio:g} por {producto.unidad}")
+            m.precio_unitario = precio
+
+    if not cambios:
+        raise HTTPException(400, "No cambiaste nada")
+    m.corregido_por = usuario.nombre
+    m.corregido_fecha = datetime.now()
+    registrar(db, usuario, "correccion", f"Corrigió {descripcion}: {'; '.join(cambios)}. Motivo: {motivo}")
+    db.commit()
+    if stock_antes is not None:
+        await avisar_cambio_stock(producto, stock_antes, stock_despues)
+    return {"producto": producto.nombre, "unidad": producto.unidad, "cambios": cambios,
+            "stock_actual": calcular_stock(db, producto.id)}
+
+
 @router.post("/conteo")
 async def aplicar_conteo(
     datos: Conteo, db: Session = Depends(get_db),
@@ -243,6 +339,8 @@ def listar_movimientos(
     ids_lote = {m.lote_id for m, *_ in filas if m.lote_id}
     nombres_almacen = dict(db.execute(select(Almacen.id, Almacen.nombre)).all())
     lotes = dict(db.execute(select(Lote.id, Lote.codigo).where(Lote.id.in_(ids_lote))).all()) if ids_lote else {}
+    ids = [m.id for m, *_ in filas]
+    con_unidos = set(db.scalars(select(Movimiento.origen_id).where(Movimiento.origen_id.in_(ids)))) if ids else set()
     return {"truncado": truncado, "limite": limite, "movimientos": [
         {
             "id": m.id,
@@ -270,6 +368,12 @@ def listar_movimientos(
             "anulado_motivo": m.anulado_motivo,
             "anulado_fecha": m.anulado_fecha.strftime("%d/%m/%Y %H:%M") if m.anulado_fecha else None,
             "puede_anular": puede_anular(m, usuario),
+            "puede_corregir": puede_corregir(m, usuario),
+            # La cantidad solo en los movimientos sueltos (sin otros unidos); el resto: guía, cliente, precio
+            "corregir_cantidad": m.tipo in CANTIDAD_CORREGIBLE and m.id not in con_unidos,
+            "tipo": m.tipo,
+            "corregido_por": m.corregido_por,
+            "corregido_fecha": m.corregido_fecha.strftime("%d/%m/%Y %H:%M") if m.corregido_fecha else None,
             "origen_id": m.origen_id,
             **({"valor": numeros.dinero(abs(m.cantidad) * (m.costo_unitario if m.costo_unitario is not None else p.costo)),
                 "precio_unitario": m.precio_unitario} if es_admin(usuario) else {}),

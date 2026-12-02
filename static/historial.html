@@ -33,6 +33,10 @@
     .periodo-texto strong { color: var(--tinta); font-weight: 600; }
     .periodo-texto .aviso-limite { color: var(--alerta-texto); }
     .btn-anular { min-height: 34px; padding: 0 12px; font-size: 14px; }
+    .m-acc { gap: 6px; }
+    .m-corregido { display: block; font-size: 12px; color: var(--tinta-suave); }
+    .fila-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 520px) { .fila-dos { grid-template-columns: 1fr; } }
 
     /* Movimiento anulado: se conserva, pero apagado y tachado */
     .mov.anulada > :not(.m-anulacion) { opacity: .5; }
@@ -143,6 +147,48 @@
       <div class="hoja-acciones">
         <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
         <button type="submit" class="btn btn-salida" id="anular-ok">Anular movimiento</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Corregir un movimiento (sin anularlo) -->
+  <dialog id="dlg-corregir" class="hoja">
+    <form id="form-corregir">
+      <h2>Corregir movimiento</h2>
+      <p class="hoja-sub">Corrige lo que se anotó mal. Queda registrado quién lo corrigió y qué valor tenía antes.</p>
+      <div class="anular-detalle" id="corregir-detalle"></div>
+      <label class="campo" id="corregir-cant-caja">
+        <span id="corregir-cant-txt">Cantidad</span>
+        <input id="corregir-cant" type="number" inputmode="decimal" min="0" step="any" required>
+      </label>
+      <p class="tenue" id="corregir-cant-no" hidden style="margin:0;font-size:14px">
+        La cantidad de este movimiento no se corrige aquí porque va unido a otros (producción, traslado o devolución):
+        anúlalo y regístralo de nuevo. Sí puedes corregir la guía o el cliente.</p>
+      <div class="fila-dos">
+        <label class="campo"><span>N° de guía o factura</span><input id="corregir-doc" maxlength="60" placeholder="Opcional"></label>
+        <label class="campo"><span>Cliente</span><input id="corregir-cliente" maxlength="120" placeholder="Opcional"></label>
+      </div>
+      <label class="campo" id="corregir-precio-caja" hidden>
+        <span id="corregir-precio-txt">Precio de venta</span>
+        <input id="corregir-precio" type="number" inputmode="decimal" min="0" step="any" placeholder="Opcional">
+      </label>
+      <fieldset>
+        <legend>¿Por qué se corrige?</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="motivo-corregir" value="Cantidad mal anotada" checked>Cantidad mal anotada</label>
+          <label class="chip"><input type="radio" name="motivo-corregir" value="Faltaba la guía o el cliente">Faltaba la guía o el cliente</label>
+          <label class="chip"><input type="radio" name="motivo-corregir" value="otro">Otro</label>
+        </div>
+      </fieldset>
+      <label class="campo" id="corregir-otro-caja" hidden>
+        <span>Explica el motivo</span>
+        <input id="corregir-otro" maxlength="200" placeholder="Ej.: el precio era con descuento">
+      </label>
+      <div class="prevista" id="corregir-prevista"></div>
+      <p class="error-form" id="corregir-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="corregir-ok">Guardar corrección</button>
       </div>
     </form>
   </dialog>
@@ -263,8 +309,10 @@
             m.documento ? `<span class="tenue"> · Doc. ${esc(m.documento)}</span>` : ""}${
             m.presentacion ? `<span class="tenue"> · ${esc(textoPresentacion(m))}</span>` : ""}${
             m.lote ? `<span class="tenue"> · Lote ${esc(m.lote)}</span>` : ""}${
-            variosAlm && m.almacen && !m.motivo.startsWith("traslado") ? `<span class="tenue"> · ${esc(m.almacen)}</span>` : ""}</span>
-          <span class="m-acc">${m.puede_anular
+            variosAlm && m.almacen && !m.motivo.startsWith("traslado") ? `<span class="tenue"> · ${esc(m.almacen)}</span>` : ""}${
+            m.corregido_por ? `<span class="m-corregido">Corregido por ${esc(m.corregido_por)} el ${esc(m.corregido_fecha)}</span>` : ""}</span>
+          <span class="m-acc">${m.puede_corregir
+            ? `<button class="btn btn-sec btn-anular" onclick="abrirCorregir(${m.id})">Corregir</button>` : ""}${m.puede_anular
             ? `<button class="btn btn-sec btn-anular" onclick="abrirAnular(${m.id})">Anular</button>` : ""}</span>
           ${m.anulado ? `<div class="m-anulacion"><span class="pastilla anulado">Anulado</span>
             <span>por ${esc(m.anulado_por)} el ${esc(m.anulado_fecha)}: ${esc(m.anulado_motivo)}</span></div>` : ""}
@@ -336,6 +384,103 @@
         texto: `Ahora hay ${num(r.datos.stock_actual)} ${r.datos.unidad} de ${r.datos.producto}.`, tipo: "exito" });
     });
 
+    // ---------- Corregir ----------
+    const dlgCorregir = $("dlg-corregir");
+    const formCorregir = $("form-corregir");
+    let corrigiendo = null;
+
+    function motivoCorreccion() {
+      const valor = document.querySelector('input[name="motivo-corregir"]:checked').value;
+      return valor === "otro" ? $("corregir-otro").value.trim() : valor;
+    }
+
+    // Lo que cambió respecto de lo guardado (solo eso se envía)
+    function cambiosCorreccion() {
+      const m = corrigiendo, c = {};
+      if (m.corregir_cantidad) {
+        const v = parseFloat($("corregir-cant").value);
+        if (v > 0 && Math.abs(v - Math.abs(m.cantidad)) > 1e-9) c.cantidad = v;
+      }
+      const doc = $("corregir-doc").value.trim(), cli = $("corregir-cliente").value.trim();
+      if (doc !== (m.documento || "")) c.documento = doc;
+      if (cli !== (m.cliente || "")) c.cliente = cli;
+      if (!$("corregir-precio-caja").hidden && $("corregir-precio").value !== "") {
+        const v = parseFloat($("corregir-precio").value);
+        if (v >= 0 && (m.precio_unitario == null || Math.abs(v - m.precio_unitario) > 1e-9)) c.precio_unitario = v;
+      }
+      return c;
+    }
+
+    function preverCorreccion() {
+      const m = corrigiendo, c = cambiosCorreccion(), caja = $("corregir-prevista");
+      const otro = document.querySelector('input[name="motivo-corregir"]:checked').value === "otro";
+      $("corregir-otro-caja").hidden = !otro;
+      let malo = false;
+      if (c.cantidad !== undefined) {
+        const nueva = m.cantidad > 0 ? c.cantidad : -c.cantidad;
+        const queda = m.stock_producto - m.cantidad + nueva;
+        malo = queda < -1e-9;
+        caja.hidden = false;
+        caja.className = "prevista " + (malo ? "error" : "");
+        caja.innerHTML = malo
+          ? `<span>No se puede: el stock de ${esc(m.producto)} quedaría en ${num(queda)} ${esc(m.unidad)}.</span>`
+          : `<span>El stock de ${esc(m.producto)} pasará de</span><span class="cifra">${num(m.stock_producto)}</span>
+             <span>a</span><span class="cifra">${num(queda)}</span><span>${esc(m.unidad)}</span>`;
+      } else {
+        caja.hidden = true;
+      }
+      $("corregir-ok").disabled = malo || !Object.keys(c).length || motivoCorreccion().length < 3;
+    }
+
+    function abrirCorregir(id) {
+      corrigiendo = movimientos.find(m => m.id === id);
+      const m = corrigiendo;
+      formCorregir.reset();
+      $("corregir-error").textContent = "";
+      $("corregir-detalle").innerHTML = `
+        <span class="cifra ${m.cantidad > 0 ? "mas" : "menos"}">${cantidadTexto(m)}</span>
+        <span>${esc(m.unidad)} de <strong>${esc(m.producto)}</strong><br>
+          <span class="tenue" style="font-size:14px">${esc(m.motivo[0].toUpperCase() + m.motivo.slice(1))}, ${esc(m.fecha)}, por ${esc(m.usuario)}</span></span>`;
+      $("corregir-cant-caja").hidden = !m.corregir_cantidad;
+      $("corregir-cant-no").hidden = m.corregir_cantidad;
+      $("corregir-cant").required = m.corregir_cantidad;
+      $("corregir-cant").value = Math.abs(m.cantidad);
+      $("corregir-cant-txt").textContent = `Cantidad (en ${m.unidad})` + (m.presentacion ? ` · se registró como ${textoPresentacion(m)}` : "");
+      $("corregir-doc").value = m.documento || "";
+      $("corregir-cliente").value = m.cliente || "";
+      // El precio de venta solo lo ve y lo corrige el administrador
+      const conPrecio = m.tipo === "venta" && "valor" in m;
+      $("corregir-precio-caja").hidden = !conPrecio;
+      $("corregir-precio-txt").textContent = `Precio de venta por ${m.unidad}`;
+      $("corregir-precio").value = conPrecio && m.precio_unitario != null ? m.precio_unitario : "";
+      // Si lo más probable es completar datos, se elige ese motivo
+      if (!m.corregir_cantidad) document.querySelector('input[name="motivo-corregir"][value="Faltaba la guía o el cliente"]').checked = true;
+      preverCorreccion();
+      dlgCorregir.showModal();
+    }
+
+    formCorregir.addEventListener("input", preverCorreccion);
+    formCorregir.addEventListener("change", e => {
+      preverCorreccion();
+      if (e.target.value === "otro") $("corregir-otro").focus();
+    });
+
+    formCorregir.addEventListener("submit", async e => {
+      e.preventDefault();
+      const m = corrigiendo;
+      $("corregir-ok").disabled = true;
+      const r = await enviarJSON(`/movimientos/${m.id}`, { ...cambiosCorreccion(), motivo: motivoCorreccion() }, "PUT");
+      if (!r.ok) {
+        $("corregir-error").textContent = r.datos.detail;
+        $("corregir-ok").disabled = false;
+        return;
+      }
+      dlgCorregir.close();
+      aviso("Movimiento corregido", {
+        texto: `Ahora hay ${num(r.datos.stock_actual)} ${r.datos.unidad} de ${r.datos.producto}.`, tipo: "exito" });
+      cargar();
+    });
+
     document.querySelectorAll("[data-cerrar]").forEach(b =>
       b.addEventListener("click", () => b.closest("dialog").close()));
 
@@ -348,9 +493,10 @@
     document.getElementById("btn-exportar").onclick = () => descargarCSV(
       `historial_${rangoDe(periodo).join("_a_")}.csv`,
       ["Fecha", "Código", "Producto", "Cantidad", "Unidad", "Motivo", "Almacén", "Proveedor", "Cliente", "Documento", "Usuario",
-       "Anotado el", "Estado", "Anulado por", "Motivo de anulación"],
+       "Anotado el", "Estado", "Anulado por", "Motivo de anulación", "Corregido por", "Corregido el"],
       filtrados().map(m => [m.fecha, m.codigo, m.producto, m.cantidad, m.unidad, m.motivo, m.almacen, m.proveedor, m.cliente, m.documento,
-                            m.usuario, m.registrado, m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo]));
+                            m.usuario, m.registrado, m.anulado ? "Anulado" : "Vigente", m.anulado_por, m.anulado_motivo,
+                            m.corregido_por, m.corregido_fecha]));
 
     var variosAlm = false;   // con un solo almacén no se muestra el nombre
     montarMarco("historial").then(async () => {

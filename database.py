@@ -62,6 +62,8 @@ COLUMNAS_NUEVAS = {
         "documento": "VARCHAR(60) NOT NULL DEFAULT ''",
         "cliente": "VARCHAR(120) NOT NULL DEFAULT ''",
         "registrado": "DATETIME",
+        "corregido_por": "VARCHAR(100)",
+        "corregido_fecha": "DATETIME",
     },
 }
 
