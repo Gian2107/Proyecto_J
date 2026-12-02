@@ -40,6 +40,29 @@ class Actualizador:
             "nombre": self.nombre, "nombre_anterior": self.nombre_anterior,
             "fecha": datetime.now().strftime("%d/%m/%Y %H:%M"), "detalle": detalle}, ensure_ascii=False), encoding="utf-8")
 
+    # ---------- Por qué no arrancó (para la pantalla de Actualizar) ----------
+    def marcar_registro(self) -> None:
+        """Recuerda hasta dónde llegaba servidor.log, para leer solo lo que escriba la versión nueva."""
+        try:
+            self.inicio_registro = (self.datos / "servidor.log").stat().st_size
+        except OSError:
+            self.inicio_registro = 0
+
+    def motivo(self) -> str:
+        """Por qué la versión nueva no respondió, en palabras, según lo que dejó en servidor.log."""
+        try:
+            with open(self.datos / "servidor.log", "rb") as f:
+                f.seek(getattr(self, "inicio_registro", 0))
+                nuevo = f.read().decode("utf-8", "replace")
+        except OSError:
+            nuevo = ""
+        if "arranca el inventario" not in nuevo:
+            return ("Windows no llegó a abrir el programa nuevo: el Programador de tareas no lo lanzó "
+                    "o algo lo bloqueó (por ejemplo, el antivirus).")
+        if "Traceback" in nuevo or "se detuvo por un error" in nuevo or "ERROR: " in nuevo:
+            return "El programa nuevo se abrió, pero se detuvo por un error."
+        return "El programa nuevo se abrió, pero no terminó de arrancar en 2 minutos."
+
     # ---------- Procesos ----------
     def vivo(self, pid: int) -> bool:
         r = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
@@ -75,13 +98,37 @@ class Actualizador:
             self.log(f"servidor.pid apunta al proceso {pid}, que no es el inventario: no se cierra")
         archivo.unlink(missing_ok=True)
 
+    def arrancando(self, segundos: int) -> bool:
+        """¿Se abrió el inventario? (anotó su proceso en servidor.pid o ya responde). Espera hasta `segundos`."""
+        limite = time.monotonic() + segundos
+        while True:
+            try:
+                pid = int((self.datos / "servidor.pid").read_text().strip())
+                if self.es_python(pid):
+                    return True
+            except (OSError, ValueError):
+                pass
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.puerto}/version", timeout=2):
+                    return True
+            except (OSError, ValueError):
+                pass
+            if time.monotonic() >= limite:
+                return False
+            time.sleep(1)
+
     def abrir(self) -> None:
         if "--servidor" in self.arranque:
             r = subprocess.run(["schtasks", "/Run", "/TN", TAREA], capture_output=True, creationflags=SIN_VENTANA)
             if r.returncode == 0:
                 self.log("Se pidió a Windows que arranque la tarea del modo servidor")
-                return
-            self.log("No se pudo arrancar la tarea; se abre directamente")
+                # Windows puede aceptar el pedido y no lanzar nada (pasó el 30/11/2026: la tarea quedó «en cola»).
+                # Si en 20 segundos el inventario no se abrió, se abre directamente desde acá.
+                if self.arrancando(20):
+                    return
+                self.log("La tarea de Windows no abrió el inventario: se abre directamente")
+            else:
+                self.log("No se pudo arrancar la tarea; se abre directamente")
         argumentos = [a for a in self.arranque if a != "--sin-navegador"] + ["--sin-navegador"]
         subprocess.Popen([str(self.raiz / "python" / "pythonw.exe"), "-E", "-s", str(self.raiz / "app" / "arrancar.py"),
                           *argumentos], cwd=str(self.raiz), creationflags=subprocess.DETACHED_PROCESS, close_fds=True)
@@ -133,6 +180,14 @@ class Actualizador:
     def ejecutar(self, pid: int) -> bool:
         self.log(f"Actualización {self.anterior} -> {self.version}: esperando que el inventario se apague")
         self.esperar_que_termine(pid)
+        # El inventario se apaga de golpe (os._exit) y deja su número en servidor.pid: se borra, así el
+        # programa nuevo no cree que ya hay otro funcionando ni se toma ese número por el suyo
+        try:
+            if int((self.datos / "servidor.pid").read_text().strip()) == pid:
+                (self.datos / "servidor.pid").unlink()
+        except (OSError, ValueError):
+            pass
+        self.marcar_registro()
         try:
             self.cambiar()
         except Exception as e:
@@ -146,7 +201,8 @@ class Actualizador:
             self.log("La versión nueva responde: actualización terminada")
             self.resultado("ok")
             return True
-        self.log("La versión nueva no respondió en 2 minutos: se vuelve a la anterior")
+        motivo = self.motivo()
+        self.log(f"La versión nueva no respondió en 2 minutos: se vuelve a la anterior. {motivo}")
         self.apagar_actual()
         try:
             self.deshacer()
@@ -157,8 +213,10 @@ class Actualizador:
         self.abrir()
         ok = self.responde_con(self.anterior, 90)
         self.log("Volvió la versión anterior" if ok else "La versión anterior tampoco responde todavía")
-        self.resultado("error", "La versión nueva no arrancó; se volvió automáticamente a la anterior. "
-                                "Los detalles quedaron en actualizacion.log y servidor.log.")
+        self.resultado("error", f"La versión nueva no arrancó; se volvió automáticamente a la anterior. {motivo}"
+                                + ("" if ok else " La versión anterior tampoco respondió todavía: si en unos minutos "
+                                   "el inventario no abre, reinicia el equipo.")
+                                + " Los detalles quedaron en actualizacion.log y servidor.log, para soporte.")
         return False
 
 

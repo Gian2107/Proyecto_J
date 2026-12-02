@@ -213,6 +213,46 @@ class TestActualizador(unittest.TestCase):
         self.assertEqual(self.abiertas, ["2", "1"])
         self.assertIn("no respondió", (self.datos / "actualizacion.log").read_text(encoding="utf-8"))
 
+    def test_si_la_tarea_no_abre_nada_lo_abre_directamente(self):
+        """30/11/2026: Windows aceptó «arrancar la tarea» pero no lanzó nada; el inventario quedó apagado."""
+        act = Actualizador(self.raiz, self.datos, 8000, "2", "1", ["--servidor"])
+        act.arrancando = lambda segundos: False
+        with mock.patch("actualizador.subprocess.run") as run, mock.patch("actualizador.subprocess.Popen") as popen:
+            run.return_value = mock.Mock(returncode=0, stdout=b"")
+            act.abrir()
+        self.assertTrue(popen.called)
+        self.assertIn("--servidor", popen.call_args.args[0])
+        self.assertIn("se abre directamente", (self.datos / "actualizacion.log").read_text(encoding="utf-8"))
+
+    def test_si_la_tarea_lo_abre_no_abre_otro(self):
+        act = Actualizador(self.raiz, self.datos, 8000, "2", "1", ["--servidor"])
+        act.arrancando = lambda segundos: True
+        with mock.patch("actualizador.subprocess.run") as run, mock.patch("actualizador.subprocess.Popen") as popen:
+            run.return_value = mock.Mock(returncode=0, stdout=b"")
+            act.abrir()
+        self.assertFalse(popen.called)
+
+    def test_borra_el_numero_de_proceso_del_inventario_apagado(self):
+        """El inventario se apaga con os._exit y deja servidor.pid: el programa nuevo no debe tomarlo por otro."""
+        (self.datos / "servidor.pid").write_text("123")
+        self.act.responde_con = lambda version, segundos=120: version == "2"
+        self.act.ejecutar(123)
+        self.assertFalse((self.datos / "servidor.pid").exists())
+
+    def test_dice_por_que_no_arranco(self):
+        log = self.datos / "servidor.log"
+        log.write_text("[30/11/2026 20:13] --- arranca el inventario en el puerto 8000 ---\n", encoding="utf-8")
+        self.act.responde_con = lambda version, segundos=120: False
+        self.act.ejecutar(123)                              # la versión nueva no escribió nada: Windows no la abrió
+        self.assertIn("Windows no llegó a abrir el programa nuevo", self.estado()["detalle"])
+        self.assertIn("reinicia el equipo", self.estado()["detalle"])   # la anterior tampoco respondió
+
+        self.act.marcar_registro()
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("[01/12/2026 10:00] --- arranca el inventario en el puerto 8000 ---\n"
+                    "[01/12/2026 10:00] El inventario se detuvo por un error: ImportError('x')\n")
+        self.assertEqual(self.act.motivo(), "El programa nuevo se abrió, pero se detuvo por un error.")
+
     def test_sin_carpeta_nueva_no_toca_nada(self):
         shutil.rmtree(self.raiz / "app.nueva")
         self.assertFalse(self.act.ejecutar(123))
