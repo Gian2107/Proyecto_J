@@ -85,6 +85,11 @@ dialog.hoja.ancha { width: min(680px, calc(100% - 32px)); }
 .ed-agregar { align-self: flex-start; }
 .ed-rinde { display: grid; grid-template-columns: 120px auto; gap: 8px; align-items: center; }
 .p-tipo { padding: 0 6px; border: 1px solid var(--linea); border-radius: 4px; font-size: 12px; }
+.p-cat { border-color: rgba(167, 139, 250, .45); color: #c4b5fd; }
+/* Filtro por categoría: un selector con forma de chip */
+.filtro-cat select {
+  width: auto; max-width: 100%; min-height: 40px; border-radius: 999px; padding: 0 36px 0 14px; font-size: 15px;
+}
 .p-titulo { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .btn-editar {
   flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0;

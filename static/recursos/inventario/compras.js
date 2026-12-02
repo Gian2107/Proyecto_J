@@ -30,7 +30,7 @@ function lineaVarios() {
     <button type="button" class="btn btn-sec v-quitar" title="Quitar esta línea" aria-label="Quitar esta línea">×</button>
     <label class="campo"><span>En</span><select class="v-pres"><option value="">—</option></select></label>
     <label class="campo"><span>Cantidad</span><input class="v-cant" type="number" inputmode="decimal" min="0" step="any"></label>
-    <label class="campo" ${esAdmin ? "" : "hidden"}><span>Costo c/u (S/)</span><input class="v-costo" type="number" inputmode="decimal" min="0" step="0.01"></label>
+    <label class="campo" ${esAdmin ? "" : "hidden"}><span>Costo c/u (S/)</span><input class="v-costo" type="number" inputmode="decimal" min="0" step="any"></label>
     <div class="v-lotes" hidden>
       <label class="campo"><span>Lote</span><input class="v-lote" maxlength="50" autocomplete="off" placeholder="El de la etiqueta"></label>
       <label class="campo"><span>Vence <span class="tenue">(opcional)</span></span><input class="v-vence" type="date"></label>

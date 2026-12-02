@@ -59,6 +59,8 @@ class Producto(Base):
     vida_util_dias: Mapped[int] = mapped_column(default=0)  # para proponer el vencimiento (0 = no se sabe)
     # Insumo químico fiscalizado (soda cáustica, carbonato…): sale en el reporte de fiscalizados
     fiscalizado: Mapped[bool] = mapped_column(default=False)
+    # Para agrupar y filtrar («Detergentes», «Envases»…). Texto libre; vacío = sin categoría
+    categoria: Mapped[str] = mapped_column(String(60), default="")
 
 
 class StockActual(Base):

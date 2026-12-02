@@ -105,7 +105,7 @@ class TestImportarProductos(PruebaBase):
         r = self.admin.get("/productos/plantilla")
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheetml", r.headers["content-type"])
-        self.assertEqual(excel.leer_xlsx(r.content, "Productos"), [TITULOS])
+        self.assertEqual(excel.leer_xlsx(r.content, "Productos"), [TITULOS + ["Categoría"]])
         self.assertIn("Cómo llenar", excel.leer_xlsx(r.content, "Instrucciones")[0][0])
 
         a = self.crear_producto(codigo="001", nombre="Lejía", minimo=5)

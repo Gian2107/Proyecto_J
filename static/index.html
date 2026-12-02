@@ -47,6 +47,10 @@
         <button class="chip" data-filtro="desactivados" aria-pressed="false" id="chip-desactivados" hidden>Desactivados <span class="cuenta" data-cuenta="desactivados"></span></button>
       </div>
       <div class="chips" id="chips-alm" role="group" aria-label="Almacén" hidden></div>
+      <label class="filtro-cat" id="filtro-cat-caja" hidden>
+        <span class="visualmente-oculto">Categoría</span>
+        <select id="filtro-cat" aria-label="Filtrar por categoría"></select>
+      </label>
     </div>
 
     <!-- Una tarjeta por sección: productos terminados e insumos -->
@@ -109,7 +113,7 @@
       </label>
       <label class="campo" id="mov-costo-caja" hidden>
         <span id="mov-costo-etq">Costo por unidad de esta compra (S/)</span>
-        <input id="mov-costo" type="number" inputmode="decimal" min="0" step="0.01">
+        <input id="mov-costo" type="number" inputmode="decimal" min="0" step="any">
       </label>
       <p class="total-compra" id="mov-total" hidden></p>
       <!-- Para reclamos y para sustentar los fiscalizados: con qué guía o factura, y a quién -->
@@ -124,7 +128,7 @@
         <label class="campo" id="mov-cliente-caja"><span>Cliente <span class="tenue">(opcional)</span></span>
           <input id="mov-cliente" maxlength="120" autocomplete="off" list="mov-clientes" placeholder="Nombre o razón social"></label>
         <label class="campo" id="mov-precio-caja" hidden><span id="mov-precio-etq">Precio de venta (S/)</span>
-          <input id="mov-precio" type="number" inputmode="decimal" min="0" step="0.01"></label>
+          <input id="mov-precio" type="number" inputmode="decimal" min="0" step="any"></label>
       </div>
       <datalist id="mov-clientes"></datalist>
       <label class="campo" id="mov-alm-ins-caja" hidden>
@@ -234,6 +238,9 @@
         </label>
       </div>
       <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Soda cáustica en escamas" maxlength="200" required></label>
+      <label class="campo"><span>Categoría <span class="tenue">(opcional: para agrupar y filtrar)</span></span>
+        <input id="n-categoria" placeholder="Detergentes, Envases, Químicos…" maxlength="60" list="categorias-lista" autocomplete="off"></label>
+      <datalist id="categorias-lista"></datalist>
       <div class="rejilla-2">
         <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, L, unidad" maxlength="20" list="unidades-comunes"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>
@@ -247,8 +254,8 @@
         <span class="nota">Se registra como «stock inicial», no como compra. Con lotes, cárgalo después con «+ Entrada» y su lote.</span></label>
       <h3 class="bloque-tit">Costo y proveedor</h3>
       <div class="rejilla-2">
-        <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
-        <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Si se vende"></label>
+        <label class="campo"><span>Costo por unidad (S/)</span><input id="n-costo" type="number" inputmode="decimal" min="0" step="any" placeholder="0.00"></label>
+        <label class="campo"><span>Precio de venta (S/)</span><input id="n-precio" type="number" inputmode="decimal" min="0" step="any" placeholder="Si se vende"></label>
       </div>
       <label class="campo"><span>Proveedor habitual</span><select id="n-proveedor"></select></label>
       <h3 class="bloque-tit">Presentaciones <span class="tenue">(opcional)</span></h3>

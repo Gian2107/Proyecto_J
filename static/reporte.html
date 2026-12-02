@@ -147,6 +147,10 @@
       const dinero = productos.some(p => p.valor !== undefined);
       const total = productos.reduce((s, p) => s + (p.valor || 0), 0);
       const grupos = [["insumo", "Insumos"], ["terminado", "Productos terminados"]];
+      // Con categorías: una columna más, ordenado por categoría y un resumen por categoría al final
+      const conCat = productos.some(p => p.categoria);
+      if (conCat) productos.sort((a, b) => (a.categoria || "￿").localeCompare(b.categoria || "￿", "es") ||
+                                           a.codigo.localeCompare(b.codigo));
       let html = `<div class="cifras">${cifra("Productos", productos.length)}${
         cifra("Con stock bajo o agotados", productos.filter(p => p.estado === "bajo" || p.estado === "agotado").length)}${
         dinero ? cifra("Valor del inventario", soles(total)) : ""}</div>`;
@@ -155,15 +159,22 @@
         if (!lista.length) continue;
         const subtotal = lista.reduce((s, p) => s + (p.valor || 0), 0);
         html += `<h2>${nombre}<small>${plural(lista.length, "producto", "productos")}${dinero ? ", " + soles(subtotal) : ""}</small></h2>
-          <table><thead><tr><th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th>
+          <table><thead><tr><th>Código</th><th>Producto</th>${conCat ? "<th>Categoría</th>" : ""}<th class="num">Stock</th><th class="num">Mínimo</th>
             ${dinero ? '<th class="num">Costo unit.</th><th class="num">Valor</th>' : ""}</tr></thead><tbody>
           ${lista.map(p => `<tr><td>${esc(p.codigo)}</td><td>${esc(p.nombre)} ${p.estado === "bajo" || p.estado === "agotado" ? `<span class="etq ${p.estado}">${NOMBRE_ESTADO[p.estado]}</span>` : ""}</td>
-            <td class="num">${num(p.stock)} ${esc(p.unidad)}</td><td class="num">${num(p.stock_minimo)}</td>
+            ${conCat ? `<td>${esc(p.categoria || "—")}</td>` : ""}<td class="num">${num(p.stock)} ${esc(p.unidad)}</td><td class="num">${num(p.stock_minimo)}</td>
             ${dinero ? `<td class="num">${soles(p.costo)}</td><td class="num">${soles(p.valor)}</td>` : ""}</tr>`).join("")}
-          ${dinero ? `<tr class="tot"><td colspan="5">Subtotal ${nombre.toLowerCase()}</td><td class="num">${soles(subtotal)}</td></tr>` : ""}
+          ${dinero ? `<tr class="tot"><td colspan="${conCat ? 6 : 5}">Subtotal ${nombre.toLowerCase()}</td><td class="num">${soles(subtotal)}</td></tr>` : ""}
           </tbody></table>`;
       }
       if (!productos.length) html += '<p class="vacio">No hay productos activos.</p>';
+      if (conCat) {
+        const porCat = {};
+        for (const p of productos) { const c = porCat[p.categoria || "Sin categoría"] ||= { n: 0, valor: 0 }; c.n++; c.valor += p.valor || 0; }
+        html += `<h2>Por categoría</h2><table><thead><tr><th>Categoría</th><th class="num">Productos</th>${
+          dinero ? '<th class="num">Valor</th>' : ""}</tr></thead><tbody>${Object.entries(porCat).map(([c, d]) =>
+          `<tr><td>${esc(c)}</td><td class="num">${d.n}</td>${dinero ? `<td class="num">${soles(d.valor)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+      }
       html += `<div class="firma"><div>Revisó</div><div>Aprobó</div></div>`;
       return { subtitulo: `Al ${fechaHoy}`, html: html + pie() };
     }

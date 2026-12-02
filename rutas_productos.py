@@ -19,6 +19,8 @@ async def crear_producto(
         raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {existe.nombre}{extra}")
     if "proveedor_id" in datos.model_fields_set:
         limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
+    if "categoria" in limpio:
+        limpio["categoria"] = unificar_categoria(db, limpio["categoria"])
     producto = Producto(**limpio)
     db.add(producto)
     registrar(db, admin, "producto", f"Creó el producto {producto.codigo} {producto.nombre}")
@@ -44,6 +46,8 @@ async def editar_producto(
         raise HTTPException(400, f"El código {limpio['codigo']} ya lo usa {otro.nombre}")
     if "proveedor_id" in datos.model_fields_set:
         limpio["proveedor_id"] = proveedor_valido(db, datos.proveedor_id)
+    if "categoria" in limpio:
+        limpio["categoria"] = unificar_categoria(db, limpio["categoria"])
     if producto.usa_lotes and limpio.get("usa_lotes") is False:
         con_stock = [l for l in lotes_con_stock(db, producto) if l["id"]]
         if con_stock:
@@ -109,7 +113,7 @@ def exportar_productos(db: Session = Depends(get_db), _: Usuario = Depends(solo_
     proveedores = {p.id: p.nombre for p in db.scalars(select(Proveedor))}
     consulta, _, _ = consulta_stock()
     filas = [[p.codigo, p.nombre, NOMBRE_TIPO.get(p.tipo, p.tipo), p.unidad, p.stock_minimo, stock,
-              p.costo, p.precio, proveedores.get(p.proveedor_id, "")]
+              p.costo, p.precio, proveedores.get(p.proveedor_id, ""), p.categoria]
              for p, stock, _, _ in db.execute(consulta.where(Producto.activo).order_by(Producto.codigo)).all()]
     return respuesta_excel(excel.escribir_xlsx(hojas_excel(filas)), f"productos-{date.today():%Y-%m-%d}.xlsx")
 
@@ -134,6 +138,14 @@ async def cambiar_activo(
     db.commit()
     await gestor.avisar({"evento": "producto_editado", "producto_id": producto.id})
     return {"id": producto.id, "activo": producto.activo}
+
+
+@router.get("/categorias")
+def listar_categorias(db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    """Las categorías en uso (de productos activos), con cuántos productos tiene cada una."""
+    filas = db.execute(select(Producto.categoria, func.count()).where(Producto.activo, Producto.categoria != "")
+                       .group_by(Producto.categoria).order_by(func.lower(Producto.categoria))).all()
+    return [{"nombre": c, "productos": n} for c, n in filas]
 
 
 @router.get("/productos")
@@ -161,6 +173,7 @@ def listar_productos(db: Session = Depends(get_db), usuario: Usuario = Depends(u
             "usa_lotes": p.usa_lotes,
             "vida_util_dias": p.vida_util_dias,
             "fiscalizado": p.fiscalizado,
+            "categoria": p.categoria,
             "vencimiento": vencimientos.get(p.id) if p.usa_lotes else None,
             "stock_almacenes": {str(a): st for a, st in por_almacen.get(p.id, {}).items()},
         }

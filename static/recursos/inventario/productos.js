@@ -25,6 +25,7 @@ function abrirProducto(producto) {
     campo("n-costo").value = producto.costo || "";
     campo("n-proveedor").value = producto.proveedor_id ?? "";
     campo("n-precio").value = producto.precio || "";
+    campo("n-categoria").value = producto.categoria || "";
   }
   dibujarPresentaciones(producto?.presentaciones || []);
   campo("n-lotes").checked = !!producto?.usa_lotes;
@@ -171,6 +172,7 @@ formNuevo.addEventListener("submit", async e => {
     usa_lotes: campo("n-lotes").checked,
     vida_util_dias: parseInt(campo("n-vida").value) || 0,
     fiscalizado: campo("n-tipo").value !== "terminado" && campo("n-fisc").checked,
+    categoria: campo("n-categoria").value.trim(),
   };
   if (datos.costo < 0 || datos.precio < 0) { campo("n-error").textContent = "El costo y el precio no pueden ser negativos"; return; }
   if (datos.stock_minimo < 0) { campo("n-error").textContent = "El stock mínimo no puede ser negativo"; return; }

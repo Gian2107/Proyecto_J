@@ -295,6 +295,7 @@ class ProductoNuevo(BaseModel):
     usa_lotes: bool | None = None
     vida_util_dias: int | None = Field(None, ge=0, le=36500)
     fiscalizado: bool | None = None
+    categoria: str | None = Field(None, max_length=60)   # None = no se envió: al editar se conserva
 
 
 class ProveedorNuevo(BaseModel):
@@ -349,7 +350,20 @@ def limpiar_producto(datos: ProductoNuevo) -> dict:
         limpio["fiscalizado"] = datos.fiscalizado
     if limpio["tipo"] == "terminado":
         limpio["fiscalizado"] = False   # solo los insumos son fiscalizados
+    if datos.categoria is not None:
+        limpio["categoria"] = " ".join(datos.categoria.split())[:60]
     return limpio
+
+
+def unificar_categoria(db: Session, texto: str) -> str:
+    """«detergentes» se guarda como «Detergentes» si esa ya existe: así no quedan dos categorías iguales."""
+    if not texto:
+        return ""
+    clave = normalizar(texto)
+    for existente in db.scalars(select(Producto.categoria).where(Producto.categoria != "").distinct()):
+        if normalizar(existente) == clave:
+            return existente
+    return texto[:1].upper() + texto[1:]
 
 
 class MovimientoNuevo(BaseModel):
@@ -497,7 +511,7 @@ def diferencias(antes: dict, despues: dict, nombres: dict[str, str]) -> list[str
 CAMPOS_PRODUCTO = {"codigo": "código", "nombre": "nombre", "tipo": "tipo", "unidad": "unidad",
                    "stock_minimo": "stock mínimo", "costo": "costo", "precio": "precio", "proveedor": "proveedor",
                    "usa_lotes": "controla lotes", "vida_util_dias": "vida útil (días)",
-                   "fiscalizado": "fiscalizado"}
+                   "fiscalizado": "fiscalizado", "categoria": "categoría"}
 
 
 def datos_para_registro(db: Session, producto: Producto) -> dict:
@@ -1141,7 +1155,7 @@ class Restauracion(BaseModel):
 COLUMNAS_EXCEL = [
     ("codigo", "Código", 14), ("nombre", "Nombre", 36), ("tipo", "Tipo", 20), ("unidad", "Unidad", 11),
     ("minimo", "Stock mínimo", 13), ("stock", "Stock actual", 13), ("costo", "Costo (S/)", 12),
-    ("precio", "Precio (S/)", 12), ("proveedor", "Proveedor", 28),
+    ("precio", "Precio (S/)", 12), ("proveedor", "Proveedor", 28), ("categoria", "Categoría", 20),
 ]
 NOMBRE_TIPO = {"insumo": "Insumo", "terminado": "Producto terminado"}
 # Otros nombres de columna que se aceptan (sin tildes ni mayúsculas)
@@ -1155,6 +1169,7 @@ ALIAS_COLUMNA = {
     "precio": "precio", "precio s": "precio", "precio de venta": "precio", "precio venta": "precio",
     "precio de venta s": "precio", "proveedor": "proveedor", "proveedor habitual": "proveedor",
     "almacen": "almacen", "bodega": "almacen", "ubicacion": "almacen",
+    "categoria": "categoria", "familia": "categoria", "linea": "categoria", "rubro": "categoria", "grupo": "categoria",
 }
 MAX_ARCHIVO = 5_000_000
 MAX_FILAS_IMPORTAR = 5000
@@ -1170,6 +1185,7 @@ INSTRUCCIONES_EXCEL = [
     "• Stock actual: lo que hay hoy en el almacén. Se registra como «inventario inicial».",
     "• Costo y Precio: en soles y por unidad. Solo los ve el administrador.",
     "• Proveedor: el nombre del proveedor habitual. Si todavía no está en la app, se crea.",
+    "• Categoría: para agrupar y filtrar (Detergentes, Envases, Químicos…). Opcional.",
     "",
     "Si un código ya existe en la app, se actualizan sus datos y las celdas vacías no cambian nada.",
     "El stock de los productos que ya existen no se cambia desde aquí: para corregirlo usa «Conteo físico».",
@@ -1236,6 +1252,7 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
     stock_de = dict(db.execute(select(Movimiento.producto_id, func.sum(Movimiento.cantidad))
                                .where(VIGENTE).group_by(Movimiento.producto_id)).all())
     vistos: dict[str, int] = {}
+    categorias = {normalizar(c): c for c in db.scalars(select(Producto.categoria).where(Producto.categoria != "").distinct())}
     proveedores_nuevos: dict[str, str] = {}
     resultado = []
 
@@ -1295,6 +1312,13 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
                 if not existente:
                     proveedores_nuevos.setdefault(normalizar(texto), texto)
 
+        if celda("categoria"):
+            if len(celda("categoria")) > 60:
+                errores.append("la categoría tiene más de 60 caracteres")
+            else:
+                texto = " ".join(celda("categoria").split())
+                valores["categoria"] = categorias.get(normalizar(texto)) or texto[:1].upper() + texto[1:]
+                categorias.setdefault(normalizar(texto), valores["categoria"])
         if celda("almacen"):
             alm = almacenes.get(normalizar(celda("almacen")))
             if alm:
@@ -1318,6 +1342,7 @@ def analizar_importacion(db: Session, filas: list[list[str]]) -> dict:
                 ("costo", "costo", p.costo, lambda v: f"S/ {v:,.2f}"),
                 ("precio", "precio", p.precio, lambda v: f"S/ {v:,.2f}"),
                 ("proveedor", "proveedor", nombre_proveedor.get(p.proveedor_id, ""), lambda v: v or "ninguno"),
+                ("categoria", "categoría", p.categoria, lambda v: v),
             ]
             for clave, etiqueta, actual, mostrar in comparar:
                 if clave in valores and valores[clave] != actual:
@@ -1353,7 +1378,8 @@ def aplicar_importacion(db: Session, analisis: dict, usuario: Usuario) -> None:
         if fila["accion"] == "nuevo":
             p = Producto(codigo=fila["codigo"], nombre=v["nombre"], tipo=v.get("tipo", "insumo"),
                          unidad=v.get("unidad", "unidad"), stock_minimo=v.get("minimo", 0),
-                         costo=v.get("costo", 0), precio=v.get("precio", 0), proveedor_id=proveedor_id)
+                         costo=v.get("costo", 0), precio=v.get("precio", 0), proveedor_id=proveedor_id,
+                         categoria=v.get("categoria", ""))
             db.add(p)
             db.flush()
             if v.get("stock"):
@@ -1364,7 +1390,8 @@ def aplicar_importacion(db: Session, analisis: dict, usuario: Usuario) -> None:
         elif fila["accion"] == "actualizar":
             p = productos[fila["codigo"]]
             for clave, campo in (("nombre", "nombre"), ("tipo", "tipo"), ("unidad", "unidad"),
-                                 ("minimo", "stock_minimo"), ("costo", "costo"), ("precio", "precio")):
+                                 ("minimo", "stock_minimo"), ("costo", "costo"), ("precio", "precio"),
+                                 ("categoria", "categoria")):
                 if clave in v:
                     setattr(p, campo, v[clave])
             if proveedor_id is not None:
@@ -1394,7 +1421,7 @@ def respuesta_excel(contenido: bytes, nombre: str) -> Response:
 
 # ---------- Registro de cambios: consulta (solo administrador) ----------
 TIPOS_REGISTRO = {"producto": "Productos", "anulacion": "Anulaciones", "conteo": "Conteos", "usuario": "Usuarios",
-                  "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
+                  "correccion": "Correcciones", "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
 
 
 # ---------- Almacenes: lista, crear, renombrar, desactivar ----------

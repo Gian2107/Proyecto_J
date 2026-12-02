@@ -10,6 +10,7 @@ const MOTIVOS = {
 const ETIQUETA_MOTIVO = { "merma": "Merma (roto, vencido, perdido)", "inventario inicial": "Stock inicial (lo que ya había)" };
 let productos = [];
 let filtro = "todos";
+let categoriaSel = "";   // "" = todas; "-" = sin categoría
 let mov = null; // { producto, tipo }
 let esAdmin = false;
 let proveedores = [];
@@ -91,11 +92,13 @@ function dibujar() {
     franja.hidden = true;
   }
 
+  actualizarCategorias(activos);
   const texto = document.getElementById("buscar").value.toLowerCase();
   const base = filtro === "desactivados" ? inactivos : activos;
   const visibles = base.filter(p =>
     (filtro === "todos" || filtro === "desactivados" || p.estado === filtro) &&
-    (p.codigo + " " + p.nombre).toLowerCase().includes(texto) &&
+    (p.codigo + " " + p.nombre + " " + (p.categoria || "")).toLowerCase().includes(texto) &&
+    (!categoriaSel || (categoriaSel === "-" ? !p.categoria : p.categoria === categoriaSel)) &&
     // Con un almacén elegido: solo lo que hay en él (los agotados no tienen stock en ninguno, se muestran igual)
     (!almSel || filtro === "desactivados" || filtro === "agotado" || stockEn(p, almSel) > 0));
 
@@ -107,7 +110,8 @@ function dibujar() {
       : filtro === "desactivados" && !texto
       ? `<div class="vacio"><strong>No hay productos desactivados</strong>Desactiva desde la ficha los productos que ya no uses.</div>`
       : productos.length
-      ? `<div class="vacio"><strong>Ningún producto coincide</strong>Prueba con otro nombre o quita el filtro.</div>`
+      ? `<div class="vacio"><strong>Ningún producto coincide</strong>${categoriaSel
+          ? "Prueba con otra categoría o elige «Todas las categorías»." : "Prueba con otro nombre o quita el filtro."}</div>`
       : `<div class="vacio"><strong>Todavía no hay productos</strong>${
           document.getElementById("btn-nuevo").hidden
             ? "Pide al administrador que agregue el primero."
@@ -133,7 +137,8 @@ function filaProducto(p) {
   return `
     <article class="fila producto ${p.activo ? "estado-" + p.estado : "inactivo"}">
       <div class="p-info">
-        <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span></span>
+        <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span>${
+          p.categoria ? `<span class="p-tipo p-cat">${esc(p.categoria)}</span>` : ""}</span>
         <span class="p-titulo">
           <button class="p-nombre p-nombre-btn" onclick="abrirFicha(${p.id})" title="Ver ficha del producto">${esc(p.nombre)}</button>
           ${esAdmin ? `<button class="btn-editar" onclick="abrirEditar(${p.id})" title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${LAPIZ}</button>` : ""}
@@ -160,6 +165,27 @@ function filaProducto(p) {
       </div>
     </article>`;
 }
+
+// ---------- Categorías ----------
+// El selector del filtro y las sugerencias del formulario salen de las categorías que ya usan los productos
+let categoriasDibujadas = "";
+function actualizarCategorias(activos) {
+  const nombres = [...new Set(activos.map(p => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  const sinCat = activos.filter(p => !p.categoria).length;
+  if (categoriaSel && categoriaSel !== "-" && !nombres.includes(categoriaSel)) categoriaSel = "";
+  const clave = JSON.stringify([nombres, sinCat, categoriaSel]);
+  if (clave === categoriasDibujadas) return;
+  categoriasDibujadas = clave;
+  document.getElementById("categorias-lista").innerHTML = nombres.map(n => `<option value="${esc(n)}">`).join("");
+  const cuenta = n => activos.filter(p => p.categoria === n).length;
+  const select = document.getElementById("filtro-cat");
+  select.innerHTML = '<option value="">Todas las categorías</option>' +
+    nombres.map(n => `<option value="${esc(n)}">${esc(n)} (${cuenta(n)})</option>`).join("") +
+    (sinCat ? `<option value="-">Sin categoría (${sinCat})</option>` : "");
+  select.value = categoriaSel;
+  document.getElementById("filtro-cat-caja").hidden = !nombres.length;
+}
+document.getElementById("filtro-cat").addEventListener("change", e => { categoriaSel = e.target.value; dibujar(); });
 
 document.getElementById("buscar").addEventListener("input", dibujar);
 document.querySelectorAll("[data-filtro]").forEach(b => b.addEventListener("click", () => {
