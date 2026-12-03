@@ -53,8 +53,7 @@
       </div>
       <div class="chips">
         <a class="btn btn-sec" href="/reporte?tipo=stock-bajo">Pedido sugerido / PDF</a>
-        <a class="btn" href="/ordenes?nueva" id="btn-orden" hidden>Crear orden de compra</a>
-        <a class="btn btn-sec" href="/ordenes" id="btn-ordenes" hidden>Órdenes de compra</a>
+        <a class="btn" href="/ordenes" id="btn-ordenes" hidden>Órdenes de compra</a>
         <a class="btn btn-sec" href="/fiscalizados">Insumos fiscalizados</a>
         <button class="btn btn-sec" id="btn-exportar">Exportar a Excel</button>
       </div>
@@ -132,7 +131,7 @@
       const conDinero = reporte.costo_reponer !== undefined;
       document.getElementById("caja-reponer").hidden = !conDinero;
       // Las órdenes de compra son del administrador (llevan costos)
-      document.getElementById("btn-orden").hidden = document.getElementById("btn-ordenes").hidden = !conDinero;
+      document.getElementById("btn-ordenes").hidden = !conDinero;
       document.querySelector(".resumen").classList.toggle("con-dinero", conDinero);
       if (conDinero) document.getElementById("n-reponer").textContent = soles(reporte.costo_reponer);
       dibujar();

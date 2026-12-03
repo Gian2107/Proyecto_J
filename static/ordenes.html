@@ -35,7 +35,13 @@
              font-size: 13px; font-weight: 600; color: var(--tinta-suave); margin-bottom: 4px; }
     .o-cab span:nth-child(4) { text-align: right; }
     .o-total-nueva { text-align: right; font-size: 17px; margin: 4px 0 0; }
-    .o-etq { display: none; }   /* en computadora lo dicen los títulos de arriba */
+    .o-etq { display: none; }
+    /* Sugerencias: agotados y con stock bajo, para marcar */
+    .o-sug { max-height: 240px; overflow-y: auto; border: 1px solid var(--linea); border-radius: var(--radio-chico); padding: 4px; }
+    .o-sug-fila { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+    .o-sug-fila:hover { background: rgba(255, 255, 255, .05); }
+    .o-sug-fila input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+    .o-sug-fila .pastilla { margin-left: 6px; }   /* en computadora lo dicen los títulos de arriba */
     @media (max-width: 760px) {
       .ord { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; }
       .ord .o-prov { grid-column: 1 / -1; }
@@ -81,8 +87,12 @@
   <dialog id="dlg-nueva" class="hoja ancha">
     <form id="form-nueva">
       <h2>Nueva orden de compra</h2>
-      <p class="hoja-sub">Al elegir el proveedor se traen sus insumos con stock bajo y lo que falta para llegar al mínimo. Ajusta las cantidades antes de emitirla.</p>
+      <p class="hoja-sub">Marca en las sugerencias lo que vas a pedir: entra con lo que falta para llegar al mínimo y su último costo.
+        Ajusta las cantidades antes de emitirla.</p>
       <label class="campo"><span>Proveedor</span><select id="o-proveedor"></select></label>
+      <h3 class="bloque-tit">Sugerencias: lo que falta reponer</h3>
+      <div class="o-sug" id="o-sug"></div>
+      <h3 class="bloque-tit">Insumos de la orden</h3>
       <div class="o-cab"><span>Insumo</span><span>Cantidad</span><span>Costo c/u (S/)</span><span>Subtotal</span><span></span></div>
       <div id="o-lineas"></div>
       <button type="button" class="btn btn-sec" id="o-agregar" style="margin-top:8px">+ Agregar insumo</button>
@@ -209,18 +219,51 @@
         total += sub;
       }
       $("o-total").innerHTML = `Total estimado: <strong>${soles(total)}</strong>`;
+      const enOrden = new Set(leerLineas().map(l => l.producto_id));
+      for (const c of $("o-sug").querySelectorAll("[data-sug]")) c.checked = enOrden.has(Number(c.dataset.sug));
     }
 
-    // Lo que falta reponer de los insumos de ese proveedor (hasta el mínimo)
-    function lineasSugeridas(proveedorId) {
-      const habitual = Object.fromEntries(insumos.map(p => [p.id, p.proveedor_id || null]));
-      return sugerido.filter(s => habitual[s.id] !== undefined && (habitual[s.id] || null) === proveedorId && s.faltante > 0)
-        .map(s => ({ producto_id: s.id, cantidad: Math.ceil(s.faltante * 100) / 100, costo_unitario: s.costo || 0 }));
+    // ---------- Sugerencias: todo lo agotado o con stock bajo, de cualquier proveedor ----------
+    const NOMBRE_FALTA = { agotado: "Agotado", bajo: "Stock bajo" };
+    const habitualDe = id => insumos.find(x => x.id === id)?.proveedor_id || null;
+    const faltantes = () => sugerido.filter(s => s.faltante > 0 && insumos.some(p => p.id === s.id));
+
+    function dibujarSugerencias() {
+      const lista = faltantes();   // primero los agotados (así viene del servidor)
+      $("o-sug").innerHTML = lista.length ? lista.map(s => {
+        const prov = proveedores.find(p => p.id === habitualDe(s.id));
+        return `<label class="o-sug-fila"><input type="checkbox" data-sug="${s.id}">
+          <span><strong>${esc(s.codigo)} · ${esc(s.nombre)}</strong><span class="pastilla ${s.estado}">${NOMBRE_FALTA[s.estado]}</span><br>
+          <span class="tenue">Falta ${num(s.faltante)} ${esc(s.unidad)} · ${prov ? esc(prov.nombre) : "sin proveedor habitual"}</span></span></label>`;
+      }).join("") : '<p class="tenue" style="margin:6px 8px">No hay insumos agotados ni con stock bajo. Agrega abajo lo que quieras pedir.</p>';
     }
 
-    function llenarLineas(lineas) {
-      $("o-lineas").innerHTML = "";
-      for (const l of (lineas.length ? lineas : [{}])) $("o-lineas").appendChild(lineaOrden(l));
+    function quitarVacias() {
+      for (const d of [...$("o-lineas").children])
+        if (!d.querySelector(".o-p").value && !d.querySelector(".o-cant").value) d.remove();
+    }
+    function asegurarUna() { if (!$("o-lineas").children.length) $("o-lineas").appendChild(lineaOrden()); }
+
+    // Marcar agrega la línea (con lo que falta y su último costo); desmarcar la quita
+    function marcarSugerencia(id, si) {
+      const existente = [...$("o-lineas").children].find(d => Number(d.querySelector(".o-p").value) === id);
+      if (si && !existente) {
+        const s = sugerido.find(x => x.id === id);
+        quitarVacias();
+        $("o-lineas").appendChild(lineaOrden({ producto_id: id, cantidad: Math.ceil(s.faltante * 100) / 100, costo_unitario: s.costo || 0 }));
+      }
+      if (!si && existente) { existente.remove(); asegurarUna(); }
+      totalOrden();
+    }
+    $("o-sug").addEventListener("change", e => {
+      const c = e.target.closest("[data-sug]");
+      if (c) marcarSugerencia(Number(c.dataset.sug), c.checked);
+    });
+
+    // Al elegir el proveedor vienen marcados sus insumos (los demás quedan para marcar si se quiere)
+    function marcarDelProveedor(proveedorId) {
+      for (const s of faltantes()) marcarSugerencia(s.id, habitualDe(s.id) === proveedorId);
+      asegurarUna();
       totalOrden();
     }
 
@@ -228,23 +271,19 @@
       await datosParaOrden();
       $("form-nueva").reset();
       $("o-error").textContent = "";
+      $("o-lineas").innerHTML = "";
       $("o-proveedor").innerHTML = '<option value="">Sin proveedor</option>' +
         proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join("");
-      // Si no se indicó, el primero que tiene algo por reponer
-      const conFalta = proveedores.find(p => lineasSugeridas(p.id).length);
-      const elegido = proveedorId ?? conFalta?.id ?? null;
+      dibujarSugerencias();
+      // Si no se indicó, el proveedor del primer insumo que falta (el más urgente)
+      const elegido = proveedorId ?? (faltantes().map(s => habitualDe(s.id)).find(Boolean) || null);
       $("o-proveedor").value = elegido ?? "";
-      llenarLineas(lineasSugeridas(elegido));
+      marcarDelProveedor(elegido);
       dlgNueva.showModal();
     }
 
-    $("o-proveedor").addEventListener("change", () => {
-      const id = $("o-proveedor").value ? Number($("o-proveedor").value) : null;
-      const escritas = leerLineas().some(l => l.producto_id);
-      const sugeridas = lineasSugeridas(id);
-      // No se pisa lo que ya se escribió a mano, salvo que haya sugerencias de ese proveedor
-      if (sugeridas.length || !escritas) llenarLineas(sugeridas);
-    });
+    $("o-proveedor").addEventListener("change", () =>
+      marcarDelProveedor($("o-proveedor").value ? Number($("o-proveedor").value) : null));
     $("o-agregar").onclick = () => { const d = lineaOrden(); $("o-lineas").appendChild(d); d.querySelector(".o-p").focus(); };
     $("btn-nueva").onclick = () => abrirNueva();
 
