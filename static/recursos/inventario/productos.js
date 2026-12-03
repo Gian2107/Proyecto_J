@@ -28,6 +28,7 @@ function abrirProducto(producto) {
     campo("n-categoria").value = producto.categoria || "";
   }
   dibujarPresentaciones(producto?.presentaciones || []);
+  cerrarCategorias();
   campo("n-lotes").checked = !!producto?.usa_lotes;
   campo("n-fisc").checked = !!producto?.fiscalizado;
   verFiscalizado();
@@ -38,6 +39,60 @@ function abrirProducto(producto) {
   dlgNuevo.showModal();
   (producto ? campo("n-nombre") : campo("n-codigo")).focus();
 }
+
+// ---------- Sugerencias de categoría: lista propia, justo debajo del campo y con scroll ----------
+const catInput = campo("n-categoria"), catSug = campo("n-cat-sug");
+let catActiva = -1;
+
+function sugerirCategorias(todas = false) {
+  const t = catInput.value.trim().toLowerCase();
+  let lista = categoriasEnUso.filter(c => !t || c.toLowerCase().includes(t));
+  if (todas && lista.length <= 1) lista = categoriasEnUso;          // con la flecha: todas
+  if (lista.length === 1 && lista[0].toLowerCase() === t) lista = []; // ya está escrita completa
+  catActiva = -1;
+  catSug.innerHTML = lista.map(c => `<li role="option" aria-selected="false">${esc(c)}</li>`).join("");
+  const abrir = lista.length > 0 && document.activeElement === catInput;
+  catSug.hidden = !abrir;
+  catInput.setAttribute("aria-expanded", abrir);
+  if (abrir) catSug.scrollIntoView({ block: "nearest" });            // que se vea entera dentro de la ventana
+}
+function cerrarCategorias() {
+  catSug.hidden = true;
+  catInput.setAttribute("aria-expanded", "false");
+}
+function marcarCategoria(i) {
+  const items = [...catSug.children];
+  if (!items.length) return;
+  catActiva = Math.max(0, Math.min(i, items.length - 1));
+  items.forEach((li, k) => li.setAttribute("aria-selected", k === catActiva));
+  items[catActiva].scrollIntoView({ block: "nearest" });
+}
+function elegirCategoria(texto) {
+  catInput.value = texto;
+  cerrarCategorias();
+}
+catInput.addEventListener("focus", () => sugerirCategorias());
+catInput.addEventListener("input", () => sugerirCategorias());
+catInput.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== catInput) cerrarCategorias(); }, 120));
+catInput.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (catSug.hidden) { sugerirCategorias(true); marcarCategoria(e.key === "ArrowDown" ? 0 : catSug.children.length - 1); }
+    else marcarCategoria(catActiva + (e.key === "ArrowDown" ? 1 : -1));
+  } else if (e.key === "Enter" && !catSug.hidden && catActiva >= 0) {
+    e.preventDefault();                                              // elige, no guarda el formulario
+    elegirCategoria(catSug.children[catActiva].textContent);
+  } else if (e.key === "Escape" && !catSug.hidden) {
+    e.preventDefault();                                              // cierra la lista, no la ventana
+    e.stopPropagation();
+    cerrarCategorias();
+  }
+});
+// mousedown (antes del blur del campo) para que el toque o clic alcance a elegir
+catSug.addEventListener("mousedown", e => {
+  const li = e.target.closest("li");
+  if (li) { e.preventDefault(); elegirCategoria(li.textContent); }
+});
 
 // Filas "Cilindro = 200 kg" del formulario de producto
 let presOriginal = "[]";

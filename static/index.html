@@ -239,8 +239,10 @@
       </div>
       <label class="campo"><span>Nombre</span><input id="n-nombre" placeholder="Soda cáustica en escamas" maxlength="200" required></label>
       <label class="campo"><span>Categoría <span class="tenue">(opcional: para agrupar y filtrar)</span></span>
-        <input id="n-categoria" placeholder="Detergentes, Envases, Químicos…" maxlength="60" list="categorias-lista" autocomplete="off"></label>
-      <datalist id="categorias-lista"></datalist>
+        <input id="n-categoria" placeholder="Detergentes, Envases, Químicos…" maxlength="60" autocomplete="off"
+               role="combobox" aria-autocomplete="list" aria-controls="n-cat-sug" aria-expanded="false"></label>
+      <!-- Sugerencias propias (no el datalist del navegador, que dentro de la ventana salía en otro lado) -->
+      <ul id="n-cat-sug" class="sugerencias" role="listbox" aria-label="Categorías existentes" hidden></ul>
       <div class="rejilla-2">
         <label class="campo"><span>Unidad</span><input id="n-unidad" value="unidad" placeholder="kg, L, unidad" maxlength="20" list="unidades-comunes"></label>
         <label class="campo"><span>Stock mínimo</span><input id="n-minimo" type="number" inputmode="decimal" min="0" step="any" value="0"></label>

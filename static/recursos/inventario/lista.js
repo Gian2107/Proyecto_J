@@ -11,6 +11,7 @@ const ETIQUETA_MOTIVO = { "merma": "Merma (roto, vencido, perdido)", "inventario
 let productos = [];
 let filtro = "todos";
 let categoriaSel = "";   // "" = todas; "-" = sin categoría
+let categoriasEnUso = [];  // para sugerirlas en el formulario del producto
 let mov = null; // { producto, tipo }
 let esAdmin = false;
 let proveedores = [];
@@ -172,11 +173,11 @@ let categoriasDibujadas = "";
 function actualizarCategorias(activos) {
   const nombres = [...new Set(activos.map(p => p.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
   const sinCat = activos.filter(p => !p.categoria).length;
+  categoriasEnUso = nombres;
   if (categoriaSel && categoriaSel !== "-" && !nombres.includes(categoriaSel)) categoriaSel = "";
   const clave = JSON.stringify([nombres, sinCat, categoriaSel]);
   if (clave === categoriasDibujadas) return;
   categoriasDibujadas = clave;
-  document.getElementById("categorias-lista").innerHTML = nombres.map(n => `<option value="${esc(n)}">`).join("");
   const cuenta = n => activos.filter(p => p.categoria === n).length;
   const select = document.getElementById("filtro-cat");
   select.innerHTML = '<option value="">Todas las categorías</option>' +
