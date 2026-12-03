@@ -524,3 +524,17 @@ function pastillaVence(dias) {
   return dias < 0 ? '<span class="pastilla agotado">Vencido</span>'
     : `<span class="pastilla bajo">${dias === 0 ? "Vence hoy" : `Vence en ${dias} d`}</span>`;
 }
+
+// ---------- Botones dibujados en el código ----------
+// En lugar de un atributo «onclick» con código (la política de seguridad no deja ejecutar código escrito dentro
+// del HTML), los botones llevan data-accion="abrirMov" data-args='[3,"entrada"]' y este único escucha llama a la función.
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-accion]");
+  if (!el || el.disabled) return;
+  const accion = window[el.dataset.accion];
+  if (typeof accion !== "function") return;
+  if (el.tagName === "A") e.preventDefault();
+  accion(...JSON.parse(el.dataset.args || "[]"));
+});
+function volver() { history.back(); }
+function cerrarDialogo(id) { document.getElementById(id)?.close(); }

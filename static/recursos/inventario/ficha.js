@@ -60,7 +60,7 @@ async function abrirFicha(id) {
     ${d.usa_lotes ? `<section class="panel" role="tabpanel" data-panel="lotes" hidden>
       <h3 style="margin-bottom:6px">Lotes con stock</h3>
       ${d.lotes.length ? `<ul class="ficha-lotes">${d.lotes.map(l => `
-        <li>${l.id ? `<button class="btn-lote" onclick="abrirLote(${l.id})">${esc(l.codigo)}</button>` : `<strong>${esc(l.codigo)}</strong>`}
+        <li>${l.id ? `<button class="btn-lote" data-accion="abrirLote" data-args='[${l.id}]'>${esc(l.codigo)}</button>` : `<strong>${esc(l.codigo)}</strong>`}
           <span class="tenue" style="font-size:14px">${l.vencimiento ? `Vence ${fechaISO(l.vencimiento)}` : "Sin vencimiento"}</span>
           ${pastillaVence(l.dias)}<span class="l-stock">${num(l.stock)} ${u}</span></li>`).join("")}</ul>`
         : '<p class="tenue">No hay stock en ningún lote.</p>'}

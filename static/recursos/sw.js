@@ -1,8 +1,8 @@
 // Service worker: permite instalar la app y muestra una pantalla amable si el servidor no responde.
 // No guarda datos del inventario: todo se pide siempre al servidor, para que nunca se vea información vieja.
-const CACHE = "inventario-v2";
+const CACHE = "inventario-v3";
 const SIN_CONEXION = "/recursos/sin-conexion.html";
-const ARCHIVOS = [SIN_CONEXION, "/recursos/app.css", "/recursos/marca.css", "/marca", "/marca/logo"];
+const ARCHIVOS = [SIN_CONEXION, "/recursos/sin-conexion.js", "/recursos/app.css", "/recursos/marca.css", "/marca", "/marca/logo"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting()));

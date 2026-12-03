@@ -80,3 +80,10 @@ class PruebaBase(unittest.TestCase):
 
     def movimientos(self, cliente=None, **filtros):
         return (cliente or self.admin).get("/movimientos", params=filtros).json()["movimientos"]
+
+
+def pagina_con_scripts(cliente, ruta: str) -> str:
+    """El HTML de una página junto con el de sus scripts propios (el código de cada página va en su .js)."""
+    import re
+    html = cliente.get(ruta).text
+    return html + "".join(cliente.get(src).text for src in re.findall(r'<script src="(/recursos/[^"]+)"', html))

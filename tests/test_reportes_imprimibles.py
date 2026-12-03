@@ -1,5 +1,5 @@
 """Reportes para imprimir o guardar en PDF."""
-from base import PruebaBase, TestClient, main
+from base import PruebaBase, pagina_con_scripts, TestClient, main
 
 
 class TestReportesImprimibles(PruebaBase):
@@ -20,4 +20,4 @@ class TestReportesImprimibles(PruebaBase):
                    "/historial": 'tipo: "movimientos"', "/compras": "/reporte?tipo=compras"}
         for pagina, enlace in botones.items():
             with self.subTest(pagina):
-                self.assertIn(enlace, self.admin.get(pagina).text)
+                self.assertIn(enlace, pagina_con_scripts(self.admin, pagina))

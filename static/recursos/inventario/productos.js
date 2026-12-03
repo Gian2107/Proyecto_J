@@ -144,12 +144,12 @@ async function abrirLote(id) {
   if (!r.ok) { aviso("No se encontró el lote", { tipo: "error" }); return; }
   const l = await r.json();
   const u = esc(l.unidad);
-  const enlace = (loteId, codigo) => loteId ? `<button class="btn-lote" onclick="abrirLote(${loteId})">${esc(codigo)}</button>` : esc(codigo);
+  const enlace = (loteId, codigo) => loteId ? `<button class="btn-lote" data-accion="abrirLote" data-args='[${loteId}]'>${esc(codigo)}</button>` : esc(codigo);
   document.getElementById("lote-ficha").innerHTML = `
     <div class="ficha-cab">
       <div><span class="codigo">${esc(l.codigo_producto)} · ${esc(l.producto)}</span>
         <h2 style="margin-top:4px">Lote ${esc(l.codigo)}</h2></div>
-      <button class="ficha-cerrar" aria-label="Cerrar" onclick="document.getElementById('dlg-lote').close()">×</button>
+      <button class="ficha-cerrar" aria-label="Cerrar" data-accion="cerrarDialogo" data-args='["dlg-lote"]'>×</button>
     </div>
     <div class="ficha-datos">
       <div><span class="etq">Stock del lote</span><span class="cifra">${num(l.stock)}</span><span class="unidad">${u}</span></div>

@@ -118,8 +118,9 @@ async def cabeceras_de_seguridad(request: Request, call_next):
     host = request.headers.get("host", "")
     politica = "; ".join([
         "default-src 'self'",
-        # Las páginas traen su código y algunos onclick dentro del HTML
-        "script-src 'self' 'unsafe-inline'",
+        # Solo código de archivos de la app (static/recursos): nada escrito dentro de las páginas ni onclick.
+        # Si alguien lograra meter HTML en una página, su <script> o su onerror="…" no se ejecutaría.
+        "script-src 'self'",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' https://fonts.gstatic.com data:",
         "img-src 'self' data: blob:",   # logos subidos y vistas previas

@@ -4,7 +4,7 @@ import struct
 import zlib
 from unittest import mock
 
-from base import PruebaBase, TestClient, engine, main
+from base import PruebaBase, TestClient, engine, main, pagina_con_scripts
 from database import Base
 import correo
 
@@ -107,7 +107,7 @@ class TestPrimerUso(PruebaBase):
         self.assertEqual((r.status_code, r.headers["location"]), (307, "/bienvenida"))
         r = self.nuevo.get("/bienvenida")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("configuracion-inicial", r.text)
+        self.assertIn("configuracion-inicial", pagina_con_scripts(self.nuevo, "/bienvenida"))
 
     def test_configura_empresa_y_administrador(self):
         r = self.nuevo.post("/configuracion-inicial", json=self.datos(

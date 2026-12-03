@@ -55,7 +55,7 @@
       <p id="empresa">Guía para administradores y operarios</p>
     </div>
     <div class="herramientas">
-      <button onclick="print()">Imprimir / PDF</button>
+      <button id="btn-imprimir">Imprimir / PDF</button>
       <a href="/">Abrir la app</a>
     </div>
   </header>
@@ -366,10 +366,6 @@
   </main>
   <footer>Sistema de inventario por <b>GVA · Technological Solution</b></footer>
 </div>
-<script>
-  fetch("/marca").then(r => r.json()).then(m => {
-    if (m.configurada) document.getElementById("empresa").textContent = `${m.nombre} · Guía para administradores y operarios`;
-  }).catch(() => {});
-</script>
+<script src="/recursos/paginas/manual.js"></script>
 </body>
 </html>

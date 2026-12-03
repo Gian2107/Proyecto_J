@@ -45,30 +45,6 @@
     <p class="hecho-por">Sistema de inventario por <b>GVA · Technological Solution</b> · <a href="/manual">Manual de uso</a></p>
   </main>
   <script src="/recursos/app.js"></script>
-  <script>
-    const $ = id => document.getElementById(id);
-    document.body.insertAdjacentHTML("beforeend", FILTRO_LOGO);
-    fetch("/licencia").then(r => r.json()).then(l => {
-      $("equipo").textContent = l.equipo;
-      if (l.valida && !l.requerida) { $("estado").hidden = false; $("estado").textContent = `Licencia activa: ${l.empresa}.`; }
-      else if (l.mensaje && l.mensaje !== "Falta activar la licencia") { $("estado").hidden = false; $("estado").textContent = l.mensaje + "."; }
-    });
-    $("copiar").onclick = async () => {
-      try { await navigator.clipboard.writeText($("equipo").textContent); aviso("Código copiado", { tipo: "exito" }); }
-      catch (_) { aviso("Cópialo a mano", { texto: $("equipo").textContent }); }
-    };
-    $("activar").onclick = async () => {
-      $("error").textContent = "";
-      const clave = $("clave").value.trim();
-      if (!clave) { $("error").textContent = "Pega la clave de licencia."; return; }
-      $("activar").disabled = true;
-      const r = await fetch("/licencia", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clave }) });
-      const d = await r.json().catch(() => ({}));
-      $("activar").disabled = false;
-      if (!r.ok) { $("error").textContent = d.detail || "No se pudo activar"; return; }
-      aviso("Licencia activada", { texto: d.empresa, tipo: "exito" });
-      setTimeout(() => { location.href = "/"; }, 900);
-    };
-  </script>
+  <script src="/recursos/paginas/activar.js"></script>
 </body>
 </html>

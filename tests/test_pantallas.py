@@ -1,7 +1,9 @@
-"""Pantallas: los scripts de Inventario cargan en orden sin errores (herramientas/revisar_carga.mjs, con Node).
+"""Pantallas: los scripts de cada página cargan en orden sin errores (herramientas/revisar_carga.mjs, con Node),
+y ninguna página trae código escrito dentro del HTML (la política de seguridad no lo dejaría ejecutar).
 
 La pantalla de Inventario está repartida en varios archivos que comparten variables y funciones. Si un
 archivo usa, al cargarse, algo que está en uno posterior, la pantalla se rompe: esta prueba lo detecta."""
+import re
 import shutil
 import subprocess
 import tempfile
@@ -38,3 +40,28 @@ class TestCargaDeInventario(unittest.TestCase):
             r = revisar(raiz)
         self.assertEqual(r.returncode, 1)
         self.assertIn("ReferenceError", r.stdout)
+
+    def test_todas_las_paginas_cargan_en_orden(self):
+        for pagina in sorted(p.name for p in (PROYECTO / "static").glob("*.html")):
+            with self.subTest(pagina=pagina):
+                r = revisar(PROYECTO, pagina)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class TestSinCodigoDentroDelHTML(unittest.TestCase):
+    """La política de seguridad solo deja ejecutar archivos .js de la app (script-src 'self'): un <script> con
+    código adentro, un onclick="…" o un enlace javascript: no funcionarían. Esta prueba avisa antes."""
+
+    def test_ni_scripts_ni_onclick(self):
+        static = PROYECTO / "static"
+        malos = []
+        for archivo in [*static.rglob("*.html"), *static.rglob("*.js")]:
+            texto = archivo.read_text(encoding="utf-8")
+            nombre = archivo.relative_to(static).as_posix()
+            if archivo.suffix == ".html" and re.search(r"<script(?![^>]*\ssrc=)[^>]*>", texto):
+                malos.append(f"{nombre}: <script> con código adentro")
+            for m in re.finditer(r"\son(click|change|input|submit|load|error|keydown|keyup|focus|blur)\s*=\s*[\"']", texto):
+                malos.append(f"{nombre}: on{m.group(1)}=")
+            if re.search(r"[\"']javascript:", texto):
+                malos.append(f"{nombre}: enlace javascript:")
+        self.assertEqual(malos, [])

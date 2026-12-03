@@ -117,7 +117,7 @@ function dibujar() {
           document.getElementById("btn-nuevo").hidden
             ? "Pide al administrador que agregue el primero."
             : `Agrégalos uno por uno con “Nuevo producto”, o todos de una vez desde Excel.
-               <div style="margin-top:14px"><button class="btn" onclick="abrirImportar()">Importar desde Excel</button></div>`}</div>`;
+               <div style="margin-top:14px"><button class="btn" data-accion="abrirImportar">Importar desde Excel</button></div>`}</div>`;
     lista.innerHTML = `<div class="lista">${lista.innerHTML}</div>`;   // el aviso va en su tarjeta
     return;
   }
@@ -141,8 +141,8 @@ function filaProducto(p) {
         <span class="p-linea codigo"><span>${esc(p.codigo)}</span><span class="p-tipo">${p.tipo === "terminado" ? "Producto terminado" : "Insumo"}</span>${
           p.categoria ? `<span class="p-tipo p-cat">${esc(p.categoria)}</span>` : ""}</span>
         <span class="p-titulo">
-          <button class="p-nombre p-nombre-btn" onclick="abrirFicha(${p.id})" title="Ver ficha del producto">${esc(p.nombre)}</button>
-          ${esAdmin ? `<button class="btn-editar" onclick="abrirEditar(${p.id})" title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${LAPIZ}</button>` : ""}
+          <button class="p-nombre p-nombre-btn" data-accion="abrirFicha" data-args='[${p.id}]' title="Ver ficha del producto">${esc(p.nombre)}</button>
+          ${esAdmin ? `<button class="btn-editar" data-accion="abrirEditar" data-args='[${p.id}]' title="Editar producto" aria-label="Editar ${esc(p.nombre)}">${LAPIZ}</button>` : ""}
         </span>
       </div>
       <div class="p-stock">
@@ -160,9 +160,9 @@ function filaProducto(p) {
           esAdmin && p.activo ? `<span class="p-valor" title="Valor del stock a ${soles(p.costo)} por ${esc(p.unidad)}">${soles(p.valor)}</span>` : ""}</span>
       </div>
       <div class="p-acciones">${p.activo ? `
-        <button class="btn btn-entrada" onclick="abrirMov(${p.id}, 'entrada')">+ Entrada</button>
-        <button class="btn btn-salida" onclick="abrirMov(${p.id}, 'salida')" ${stockEn(p, almSel) <= 0 ? "disabled" : ""}>− Salida</button>`
-        : `<button class="btn btn-sec" onclick="abrirActivo(${p.id})">Reactivar</button>`}
+        <button class="btn btn-entrada" data-accion="abrirMov" data-args='[${p.id}, "entrada"]'>+ Entrada</button>
+        <button class="btn btn-salida" data-accion="abrirMov" data-args='[${p.id}, "salida"]' ${stockEn(p, almSel) <= 0 ? "disabled" : ""}>− Salida</button>`
+        : `<button class="btn btn-sec" data-accion="abrirActivo" data-args='[${p.id}]'>Reactivar</button>`}
       </div>
     </article>`;
 }

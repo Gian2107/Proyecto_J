@@ -169,6 +169,8 @@ class TestCabecerasDeSeguridad(PruebaBase):
                 h = self.admin.get(ruta).headers
                 self.assertIn("frame-ancestors 'none'", h["content-security-policy"])
                 self.assertIn("script-src 'self'", h["content-security-policy"])
+                script_src = next(d for d in h["content-security-policy"].split("; ") if d.startswith("script-src"))
+                self.assertEqual(script_src, "script-src 'self'")                   # sin código dentro de las páginas
                 self.assertNotIn("*", h["content-security-policy"])                  # nada de «cualquier sitio»
                 self.assertEqual(h["x-content-type-options"], "nosniff")
                 self.assertEqual(h["x-frame-options"], "DENY")
