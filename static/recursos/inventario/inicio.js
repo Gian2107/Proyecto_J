@@ -24,4 +24,7 @@ montarMarco("inventario").then(yo => {
     document.getElementById("btn-importar").hidden = false;
   }
   conectarEnVivo(m => m.evento === "alerta_stock" ? alertaStock(m) : cargar(), cargar);
+  // Desde Órdenes de compra › Recibir
+  const orden = new URLSearchParams(location.search).get("orden");
+  if (orden && esAdmin) recibirOrden(orden);
 });

@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, aliased
 from database import (Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD,
                       base_nueva, marcar_al_dia, migraciones_pendientes, migrar)
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo)
+                    Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo, OrdenCompra, OrdenLinea)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -442,6 +442,22 @@ class Correccion(BaseModel):
     cliente: str | None = Field(None, max_length=120)
     precio_unitario: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)    # solo ventas, solo admin
     motivo: str = Field(max_length=200)
+
+
+class LineaOrden(BaseModel):
+    producto_id: int
+    cantidad: float = Field(gt=0, le=MAX_CANTIDAD, allow_inf_nan=False)
+    costo_unitario: float = Field(0, ge=0, le=MAX_PRECIO, allow_inf_nan=False)
+
+
+class OrdenNueva(BaseModel):
+    proveedor_id: int | None = None
+    nota: str = Field("", max_length=300)
+    lineas: list[LineaOrden] = Field(min_length=1, max_length=200)
+
+
+class CierreOrden(BaseModel):
+    detalle: str = Field("", max_length=200)   # N° de factura o guía al recibir; motivo al anular
 
 
 class EstadoActivo(BaseModel):
@@ -1421,7 +1437,7 @@ def respuesta_excel(contenido: bytes, nombre: str) -> Response:
 
 # ---------- Registro de cambios: consulta (solo administrador) ----------
 TIPOS_REGISTRO = {"producto": "Productos", "anulacion": "Anulaciones", "conteo": "Conteos", "usuario": "Usuarios",
-                  "correccion": "Correcciones", "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
+                  "correccion": "Correcciones", "orden": "Órdenes de compra", "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
 
 
 # ---------- Almacenes: lista, crear, renombrar, desactivar ----------

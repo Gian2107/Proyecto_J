@@ -79,7 +79,12 @@ function totalVarios() {
   vv("total").hidden = !n;
   vv("total").innerHTML = `${n} ${n === 1 ? "producto" : "productos"} · Total de la compra: <strong>${soles(total)}</strong>`;
 }
+let ordenRecibiendo = null;   // la orden de compra que se está recibiendo (si se abrió desde una)
+
 function abrirVarios() {
+  ordenRecibiendo = null;
+  vv("titulo").textContent = "Compra de varios productos";
+  vv("sub").textContent = "Una factura o guía con varios productos. Cada línea entra como una compra con el mismo proveedor, documento y fecha.";
   vv("error").textContent = "";
   vv("doc").value = "";
   vv("fecha").value = vv("fecha").max = isoLocal(new Date());
@@ -102,6 +107,33 @@ function abrirVarios() {
   vv("lineas").querySelector(".v-p").focus();
 }
 document.getElementById("btn-varios").onclick = abrirVarios;
+
+// Recibir una orden de compra (Órdenes de compra › Recibir abre /?orden=N): la misma compra de varios, ya llena
+async function recibirOrden(id) {
+  history.replaceState(null, "", location.pathname);
+  const r = await api(`/ordenes/${encodeURIComponent(id)}`);
+  const o = await r.json();
+  if (!r.ok) { aviso("No se pudo abrir la orden", { texto: o.detail, tipo: "agotado" }); return; }
+  if (o.estado !== "pendiente") { aviso(`La orden ${o.numero} ya está ${o.estado}`, { tipo: "alerta" }); return; }
+  for (let i = 0; i < 60 && !productos.length; i++) await new Promise(res => setTimeout(res, 100));   // espera la lista
+  await cargarProveedores();
+  abrirVarios();
+  ordenRecibiendo = o;
+  vv("titulo").textContent = `Recibir orden ${o.numero}`;
+  vv("sub").textContent = "Corrige las cantidades y costos a lo que llegó de verdad, quita lo que no llegó y anota la guía o factura.";
+  llenarProveedores(vv("proveedor"), o.proveedor_id);
+  vv("lineas").innerHTML = "";
+  for (const l of o.lineas) {
+    const div = lineaVarios();
+    vv("lineas").appendChild(div);
+    const p = productos.find(x => x.id === l.producto_id);
+    div.querySelector(".v-p").value = p ? etiquetaProd(p) : l.codigo;
+    div.querySelector(".v-cant").value = l.cantidad;
+    if (esAdmin && l.costo_unitario) div.querySelector(".v-costo").value = l.costo_unitario;
+    div.querySelector(".v-p").dispatchEvent(new Event("input"));
+  }
+  vv("doc").focus();
+}
 vv("agregar").onclick = () => {
   const div = lineaVarios();
   vv("lineas").appendChild(div);
@@ -163,8 +195,15 @@ document.getElementById("form-varios").addEventListener("submit", async e => {
     hechas++;
     div.remove();
   }
+  let extra = "";
+  if (ordenRecibiendo) {
+    // La compra ya entró: la orden pasa a «recibida» (si esto fallara, se marca a mano desde Órdenes)
+    const rr = await enviar(`/ordenes/${ordenRecibiendo.id}/recibida`, { detalle: comunes.documento || "" });
+    extra = rr.ok ? ` Orden ${ordenRecibiendo.numero} recibida.` : ` No se pudo marcar la orden como recibida: ${rr.datos.detail}`;
+    ordenRecibiendo = null;
+  }
   ok.disabled = false;
   dlgVarios.close();
   aviso("Compra registrada", { texto: `${hechas} ${hechas === 1 ? "producto" : "productos"}` +
-    (comunes.documento ? `, documento ${comunes.documento}` : "") + ".", tipo: "exito" });
+    (comunes.documento ? `, documento ${comunes.documento}` : "") + "." + extra, tipo: "exito" });
 });

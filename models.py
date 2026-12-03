@@ -222,3 +222,30 @@ class Sesion(Base):
     creada: Mapped[datetime] = mapped_column(default=datetime.now)
     # Último uso: la sesión se cierra tras INACTIVIDAD sin usar la app (main.py)
     ultima_actividad: Mapped[datetime | None] = mapped_column(default=datetime.now)
+
+
+class OrdenCompra(Base):
+    """Orden de compra a un proveedor (sale del pedido sugerido). No mueve stock: la mercadería entra
+    cuando llega, con la compra registrada desde la orden."""
+    __tablename__ = "ordenes_compra"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    numero: Mapped[int] = mapped_column(unique=True)            # OC-0001, OC-0002…
+    proveedor_id: Mapped[int | None] = mapped_column(ForeignKey("proveedores.id"), default=None)
+    fecha: Mapped[datetime] = mapped_column(default=datetime.now)
+    creada_por: Mapped[str] = mapped_column(String(100))
+    nota: Mapped[str] = mapped_column(String(300), default="")
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")   # pendiente, recibida, anulada
+    cerrada_por: Mapped[str | None] = mapped_column(String(100), default=None)
+    cerrada_fecha: Mapped[datetime | None] = mapped_column(default=None)
+    detalle_cierre: Mapped[str] = mapped_column(String(200), default="")    # documento al recibir o motivo al anular
+
+
+class OrdenLinea(Base):
+    __tablename__ = "ordenes_lineas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    orden_id: Mapped[int] = mapped_column(ForeignKey("ordenes_compra.id"), index=True)
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
+    cantidad: Mapped[float]                                       # en la unidad del producto
+    costo_unitario: Mapped[float] = mapped_column(default=0)      # estimado, por unidad

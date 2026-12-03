@@ -133,6 +133,7 @@
       "stock-bajo": { titulo: "Pedido sugerido", armar: stockBajo },
       "movimientos": { titulo: "Movimientos del período", armar: movimientos },
       "compras": { titulo: "Compras por proveedor", armar: compras },
+      "orden": { titulo: "Orden de compra", armar: orden },
     };
 
     function pie(extra = "") {
@@ -261,6 +262,31 @@
           </tbody></table>`;
       }
       return { subtitulo: `Compras de ${periodo}, al ${fechaHoy}`, html: html + pie() };
+    }
+
+    // ---------- Orden de compra (para el proveedor) ----------
+    async function orden() {
+      const r = await api(`/ordenes/${encodeURIComponent(params.get("id") || "")}`);
+      const o = await r.json();
+      if (!r.ok) return { subtitulo: "", html: `<p class="vacio">${esc(o.detail || "No se encontró la orden.")}</p>` };
+      $("titulo").textContent = $("h-titulo").textContent = `Orden de compra ${o.numero}`;
+      cargarMarca().then(m => { document.title = `Orden de compra ${o.numero} · ${m.nombre}`; });
+      const p = o.proveedor;
+      const estadoTxt = o.estado === "anulada" ? " · ANULADA" : o.estado === "recibida" ? " · Recibida" : "";
+      let html = `<div class="cifras">${cifra("N°", esc(o.numero))}${cifra("Fecha", esc(o.fecha.slice(0, 10)))}${cifra("Total estimado", soles(o.total))}</div>
+        <h2>Proveedor</h2>
+        <p>${p ? `<strong>${esc(p.nombre)}</strong><br>${[p.ruc && "RUC " + esc(p.ruc), p.contacto && "Atención: " + esc(p.contacto),
+          p.telefono && "Tel. " + esc(p.telefono)].filter(Boolean).join(" · ")}` : "Sin proveedor indicado"}</p>
+        <h2>Detalle<small>${plural(o.lineas.length, "insumo", "insumos")}</small></h2>
+        <table><thead><tr><th>N°</th><th>Código</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Precio unit.</th><th class="num">Subtotal</th></tr></thead><tbody>
+        ${o.lineas.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.codigo)}</td><td>${esc(l.nombre)}</td>
+          <td class="num">${num(l.cantidad)} ${esc(l.unidad)}</td><td class="num">${soles(l.costo_unitario)}</td><td class="num">${soles(l.total)}</td></tr>`).join("")}
+        <tr class="tot"><td colspan="5">Total estimado</td><td class="num">${soles(o.total)}</td></tr>
+        </tbody></table>
+        ${o.nota ? `<p><strong>Nota:</strong> ${esc(o.nota)}</p>` : ""}
+        <p class="grupo-datos">Precios referenciales según la última compra. Confirmar precio y fecha de entrega con el proveedor.</p>
+        <div class="firma"><div>Emitió: ${esc(o.creada_por)}</div><div>Conformidad del proveedor</div></div>`;
+      return { subtitulo: `Emitida el ${o.fecha}${estadoTxt}`, html: html + pie() };
     }
 
     async function armar() {

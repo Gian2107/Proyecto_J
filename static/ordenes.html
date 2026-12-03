@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Órdenes de compra</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#0B0D24">
+  <link rel="icon" type="image/png" href="/marca/icono/64">
+  <link rel="apple-touch-icon" href="/marca/icono/180">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Inventario GVA">
+  <link rel="stylesheet" href="/recursos/app.css">
+  <style>
+    .ords .lista-cab, .ord { grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr) 130px 120px 230px; }
+    .o-num { font-weight: 700; font-family: var(--fuente-cifra); }
+    .o-prods { font-size: 14px; color: var(--tinta-suave); }
+    .o-total { font-family: var(--fuente-cifra); font-weight: 700; text-align: right; }
+    .o-acc { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+    .o-acc .btn { min-height: 34px; padding: 0 12px; font-size: 14px; }
+    .o-cierre { grid-column: 1 / -1; margin-top: -6px; font-size: 13px; color: var(--tinta-suave); }
+    .pastilla.pendiente { background: var(--alerta-claro); color: var(--alerta-texto); }
+    .pastilla.recibida { background: var(--entrada-claro, rgba(52, 211, 153, .15)); color: var(--entrada); }
+    .pastilla.anulada { background: rgba(255, 255, 255, .1); color: var(--tinta); }
+    .ord.anulada > :not(.o-cierre) { opacity: .55; }
+
+    /* Líneas de la orden nueva */
+    .o-linea { display: grid; grid-template-columns: minmax(0, 1fr) 110px 120px 100px 40px; gap: 8px; align-items: end; }
+    .o-linea + .o-linea { margin-top: 8px; }
+    .o-linea .o-sub { text-align: right; font-family: var(--fuente-cifra); padding-bottom: 12px; }
+    .o-linea .o-quitar { min-height: 44px; padding: 0; }
+    .o-cab { display: grid; grid-template-columns: minmax(0, 1fr) 110px 120px 100px 40px; gap: 8px;
+             font-size: 13px; font-weight: 600; color: var(--tinta-suave); margin-bottom: 4px; }
+    .o-cab span:nth-child(4) { text-align: right; }
+    .o-total-nueva { text-align: right; font-size: 17px; margin: 4px 0 0; }
+    .o-etq { display: none; }   /* en computadora lo dicen los títulos de arriba */
+    @media (max-width: 760px) {
+      .ord { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 16px; }
+      .ord .o-prov { grid-column: 1 / -1; }
+      .ord .o-prods { grid-column: 1 / -1; }
+      .ord .o-acc { grid-column: 1 / -1; justify-content: flex-start; margin-top: 6px; }
+      .o-cab { display: none; }
+      .o-linea { grid-template-columns: 1fr 1fr 40px; padding: 10px; border: 1px solid var(--linea); border-radius: var(--radio-chico); }
+      .o-linea .o-prod { grid-column: 1 / -1; }
+      .o-linea .o-sub { grid-column: 1 / 3; text-align: left; padding: 0; }
+      .o-etq { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contenido">
+    <div class="encabezado-pag">
+      <div>
+        <h1>Órdenes de compra</h1>
+        <p>Pedidos a los proveedores. La orden no mueve el stock: cuando llega la mercadería, toca «Recibir» y registra la compra.</p>
+      </div>
+      <div class="chips">
+        <a class="btn btn-sec" href="/reportes">Volver a Reportes</a>
+        <button class="btn" id="btn-nueva">+ Nueva orden</button>
+      </div>
+    </div>
+
+    <div class="filtros">
+      <div class="chips" role="group" aria-label="Estado">
+        <button class="chip" data-estado="pendiente" aria-pressed="true">Pendientes</button>
+        <button class="chip" data-estado="recibida" aria-pressed="false">Recibidas</button>
+        <button class="chip" data-estado="anulada" aria-pressed="false">Anuladas</button>
+        <button class="chip" data-estado="" aria-pressed="false">Todas</button>
+      </div>
+    </div>
+
+    <div class="lista ords">
+      <div class="lista-cab"><span>N°</span><span>Proveedor</span><span>Productos</span><span>Estado</span><span>Total</span><span></span></div>
+      <div id="lista"><div class="vacio">Cargando…</div></div>
+    </div>
+  </main>
+
+  <!-- Nueva orden -->
+  <dialog id="dlg-nueva" class="hoja ancha">
+    <form id="form-nueva">
+      <h2>Nueva orden de compra</h2>
+      <p class="hoja-sub">Al elegir el proveedor se traen sus insumos con stock bajo y lo que falta para llegar al mínimo. Ajusta las cantidades antes de emitirla.</p>
+      <label class="campo"><span>Proveedor</span><select id="o-proveedor"></select></label>
+      <div class="o-cab"><span>Insumo</span><span>Cantidad</span><span>Costo c/u (S/)</span><span>Subtotal</span><span></span></div>
+      <div id="o-lineas"></div>
+      <button type="button" class="btn btn-sec" id="o-agregar" style="margin-top:8px">+ Agregar insumo</button>
+      <p class="o-total-nueva" id="o-total"></p>
+      <label class="campo"><span>Nota para el proveedor <span class="tenue">(opcional)</span></span>
+        <input id="o-nota" maxlength="300" placeholder="Ej.: entregar en planta, pago a 30 días"></label>
+      <p class="error-form" id="o-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn" id="o-ok">Emitir e imprimir</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Anular orden -->
+  <dialog id="dlg-anular" class="hoja">
+    <form id="form-anular">
+      <h2 id="a-titulo">Anular orden</h2>
+      <p class="hoja-sub">La orden queda en la lista como anulada. No cambia el stock.</p>
+      <label class="campo"><span>¿Por qué se anula?</span>
+        <input id="a-motivo" maxlength="200" required placeholder="Ej.: el proveedor no tenía stock"></label>
+      <p class="error-form" id="a-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-salida" id="a-ok">Anular orden</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/recursos/app.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    let ordenes = [], estado = "pendiente", proveedores = [], insumos = [], sugerido = [];
+
+    // ---------- Lista ----------
+    async function cargar() {
+      const r = await api("/ordenes" + (estado ? "?estado=" + estado : ""));
+      ordenes = r.ok ? await r.json() : [];
+      dibujar();
+    }
+
+    const NOMBRE_ESTADO_OC = { pendiente: "Pendiente", recibida: "Recibida", anulada: "Anulada" };
+
+    function dibujar() {
+      const caja = $("lista");
+      if (!ordenes.length) {
+        caja.innerHTML = `<div class="vacio"><strong>${estado === "pendiente" ? "No hay órdenes pendientes" : "No hay órdenes aquí"}</strong>${
+          estado === "pendiente" ? "Crea una con «+ Nueva orden»: se arma sola con lo que falta reponer." : "Elige otro estado."}</div>`;
+        return;
+      }
+      caja.innerHTML = ordenes.map(o => `
+        <div class="fila ord ${o.estado}">
+          <span><span class="o-num">${esc(o.numero)}</span><br><span class="tenue" style="font-size:13px">${esc(o.fecha.slice(0, 10))}</span></span>
+          <span class="o-prov">${o.proveedor ? esc(o.proveedor.nombre) : '<span class="tenue">Sin proveedor</span>'}</span>
+          <span class="o-prods">${o.lineas.length} ${o.lineas.length === 1 ? "insumo" : "insumos"}: ${
+            esc(o.lineas.slice(0, 3).map(l => l.nombre).join(", "))}${o.lineas.length > 3 ? "…" : ""}</span>
+          <span><span class="pastilla ${o.estado}">${NOMBRE_ESTADO_OC[o.estado]}</span></span>
+          <span class="o-total">${soles(o.total)}</span>
+          <span class="o-acc">
+            <a class="btn btn-sec" href="/reporte?tipo=orden&id=${o.id}">Imprimir</a>
+            ${o.estado === "pendiente" ? `<a class="btn btn-entrada" href="/?orden=${o.id}">Recibir</a>
+              <button class="btn btn-sec" onclick="abrirAnular(${o.id})">Anular</button>` : ""}
+          </span>
+          ${o.estado !== "pendiente" ? `<div class="o-cierre">${o.estado === "recibida" ? "Recibida" : "Anulada"} por ${esc(o.cerrada_por)} el ${
+            esc(o.cerrada_fecha)}${o.detalle_cierre ? (o.estado === "recibida" ? ` · Doc. ${esc(o.detalle_cierre)}` : `: ${esc(o.detalle_cierre)}`) : ""}</div>` : ""}
+        </div>`).join("");
+    }
+
+    document.querySelectorAll("[data-estado]").forEach(b => b.addEventListener("click", () => {
+      estado = b.dataset.estado;
+      document.querySelectorAll("[data-estado]").forEach(x => x.setAttribute("aria-pressed", x === b));
+      cargar();
+    }));
+
+    // ---------- Nueva orden ----------
+    const dlgNueva = $("dlg-nueva");
+
+    async function datosParaOrden() {
+      const [rp, rprod, rs] = await Promise.all(["/proveedores", "/productos", "/reportes/stock-bajo?tipo=insumo"].map(u => api(u)));
+      proveedores = (await rp.json()).filter(p => p.activo);
+      insumos = (await rprod.json()).filter(p => p.activo && p.tipo !== "terminado");
+      sugerido = (await rs.json()).productos;
+    }
+
+    function lineaOrden(l = {}) {
+      const div = document.createElement("div");
+      div.className = "o-linea";
+      div.innerHTML = `
+        <label class="campo o-prod"><span class="visualmente-oculto">Insumo</span>
+          <select class="o-p"><option value="">Elige el insumo…</option>${insumos.map(p =>
+            `<option value="${p.id}">${esc(p.codigo)} · ${esc(p.nombre)} (${esc(p.unidad)})</option>`).join("")}</select></label>
+        <label class="campo"><span class="o-etq">Cantidad</span><input class="o-cant" type="number" inputmode="decimal" min="0" step="any" placeholder="Cantidad"></label>
+        <label class="campo"><span class="o-etq">Costo c/u (S/)</span><input class="o-costo" type="number" inputmode="decimal" min="0" step="any" placeholder="Costo c/u"></label>
+        <span class="o-sub"></span>
+        <button type="button" class="btn btn-sec o-quitar" title="Quitar esta línea" aria-label="Quitar esta línea">×</button>`;
+      const q = s => div.querySelector(s);
+      if (l.producto_id) q(".o-p").value = l.producto_id;
+      if (l.cantidad) q(".o-cant").value = l.cantidad;
+      if (l.costo_unitario !== undefined) q(".o-costo").value = l.costo_unitario || "";
+      q(".o-p").addEventListener("change", () => {
+        // Al elegir el insumo se propone su último costo
+        const p = insumos.find(x => x.id === Number(q(".o-p").value));
+        if (p && !q(".o-costo").value) q(".o-costo").value = p.costo || "";
+        totalOrden();
+      });
+      q(".o-cant").addEventListener("input", totalOrden);
+      q(".o-costo").addEventListener("input", totalOrden);
+      q(".o-quitar").onclick = () => { div.remove(); if (!$("o-lineas").children.length) $("o-lineas").appendChild(lineaOrden()); totalOrden(); };
+      return div;
+    }
+
+    function leerLineas() {
+      return [...$("o-lineas").children].map(d => ({
+        div: d, producto_id: Number(d.querySelector(".o-p").value) || null,
+        cantidad: parseFloat(d.querySelector(".o-cant").value), costo_unitario: parseFloat(d.querySelector(".o-costo").value) || 0,
+      }));
+    }
+
+    function totalOrden() {
+      let total = 0;
+      for (const l of leerLineas()) {
+        const sub = l.producto_id && l.cantidad > 0 ? l.cantidad * l.costo_unitario : 0;
+        l.div.querySelector(".o-sub").textContent = sub ? soles(sub) : "";
+        total += sub;
+      }
+      $("o-total").innerHTML = `Total estimado: <strong>${soles(total)}</strong>`;
+    }
+
+    // Lo que falta reponer de los insumos de ese proveedor (hasta el mínimo)
+    function lineasSugeridas(proveedorId) {
+      const habitual = Object.fromEntries(insumos.map(p => [p.id, p.proveedor_id || null]));
+      return sugerido.filter(s => habitual[s.id] !== undefined && (habitual[s.id] || null) === proveedorId && s.faltante > 0)
+        .map(s => ({ producto_id: s.id, cantidad: Math.ceil(s.faltante * 100) / 100, costo_unitario: s.costo || 0 }));
+    }
+
+    function llenarLineas(lineas) {
+      $("o-lineas").innerHTML = "";
+      for (const l of (lineas.length ? lineas : [{}])) $("o-lineas").appendChild(lineaOrden(l));
+      totalOrden();
+    }
+
+    async function abrirNueva(proveedorId) {
+      await datosParaOrden();
+      $("form-nueva").reset();
+      $("o-error").textContent = "";
+      $("o-proveedor").innerHTML = '<option value="">Sin proveedor</option>' +
+        proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join("");
+      // Si no se indicó, el primero que tiene algo por reponer
+      const conFalta = proveedores.find(p => lineasSugeridas(p.id).length);
+      const elegido = proveedorId ?? conFalta?.id ?? null;
+      $("o-proveedor").value = elegido ?? "";
+      llenarLineas(lineasSugeridas(elegido));
+      dlgNueva.showModal();
+    }
+
+    $("o-proveedor").addEventListener("change", () => {
+      const id = $("o-proveedor").value ? Number($("o-proveedor").value) : null;
+      const escritas = leerLineas().some(l => l.producto_id);
+      const sugeridas = lineasSugeridas(id);
+      // No se pisa lo que ya se escribió a mano, salvo que haya sugerencias de ese proveedor
+      if (sugeridas.length || !escritas) llenarLineas(sugeridas);
+    });
+    $("o-agregar").onclick = () => { const d = lineaOrden(); $("o-lineas").appendChild(d); d.querySelector(".o-p").focus(); };
+    $("btn-nueva").onclick = () => abrirNueva();
+
+    $("form-nueva").addEventListener("submit", async e => {
+      e.preventDefault();
+      $("o-error").textContent = "";
+      const lineas = leerLineas().filter(l => l.producto_id || l.cantidad);
+      if (!lineas.length) { $("o-error").textContent = "Agrega al menos un insumo."; return; }
+      const mala = lineas.find(l => !l.producto_id || !(l.cantidad > 0));
+      if (mala) { $("o-error").textContent = mala.producto_id ? "Indica la cantidad de cada insumo." : "Elige el insumo de cada línea."; return; }
+      $("o-ok").disabled = true;
+      const r = await enviar("/ordenes", {
+        proveedor_id: $("o-proveedor").value ? Number($("o-proveedor").value) : null,
+        nota: $("o-nota").value.trim(),
+        lineas: lineas.map(({ producto_id, cantidad, costo_unitario }) => ({ producto_id, cantidad, costo_unitario })),
+      });
+      $("o-ok").disabled = false;
+      if (!r.ok) { $("o-error").textContent = r.datos.detail; return; }
+      dlgNueva.close();
+      location.href = `/reporte?tipo=orden&id=${r.datos.id}`;
+    });
+
+    // ---------- Anular ----------
+    let anulando = null;
+    function abrirAnular(id) {
+      anulando = ordenes.find(o => o.id === id);
+      $("form-anular").reset();
+      $("a-error").textContent = "";
+      $("a-titulo").textContent = `Anular orden ${anulando.numero}`;
+      $("dlg-anular").showModal();
+    }
+    $("form-anular").addEventListener("submit", async e => {
+      e.preventDefault();
+      $("a-ok").disabled = true;
+      const r = await enviar(`/ordenes/${anulando.id}/anular`, { detalle: $("a-motivo").value.trim() });
+      $("a-ok").disabled = false;
+      if (!r.ok) { $("a-error").textContent = r.datos.detail; return; }
+      $("dlg-anular").close();
+      aviso(`Orden ${r.datos.numero} anulada`, { tipo: "exito" });
+      cargar();
+    });
+
+    document.querySelectorAll("[data-cerrar]").forEach(b =>
+      b.addEventListener("click", () => b.closest("dialog").close()));
+
+    montarMarco("reportes").then(() => {
+      cargar();
+      // Desde Reportes: «Crear orden» de un proveedor
+      const q = new URLSearchParams(location.search);
+      if (q.has("nueva")) {
+        history.replaceState(null, "", location.pathname);
+        abrirNueva(q.get("nueva") ? Number(q.get("nueva")) : undefined);
+      }
+    });
+  </script>
+</body>
+</html>
