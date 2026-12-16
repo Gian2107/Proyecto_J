@@ -160,3 +160,17 @@ class TestHistorialPorFechas(PruebaBase):
         self.assertEqual(r.status_code, 400)
         r = self.admin.get("/movimientos", params={"limite": 3}).json()
         self.assertEqual((len(r["movimientos"]), r["truncado"]), (3, True))
+
+
+class TestTerminadoNoSeConsume(PruebaBase):
+    def test_un_terminado_no_sale_como_consumo_en_produccion(self):
+        pt = self.crear_producto(codigo="PT-1", nombre="Lavavajilla", tipo="terminado")
+        self.mover(pt, 10, "producción terminada")
+        r = self.mover(pt, -2, "consumo en producción", estado=400)
+        self.assertIn("no se consume en producción", r["detail"])
+        self.mover(pt, -2, "venta")                                  # vender o dar de baja, sí
+        self.mover(pt, -1, "merma: roto")
+        insumo = self.crear_producto(codigo="INS-1", nombre="Soda")
+        self.mover(insumo, 5)
+        self.mover(insumo, -1, "consumo en producción")              # un insumo, sí
+

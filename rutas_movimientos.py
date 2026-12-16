@@ -150,6 +150,10 @@ async def registrar_movimiento(
         if ya is not None:
             raise HTTPException(400, f"{producto.nombre} ya tiene movimientos: el stock inicial solo se carga al empezar. "
                                      "Para corregir lo que hay, usa el conteo físico.")
+    if producto.tipo == "terminado" and datos.cantidad < 0 and tipos.tipo_de_motivo(motivo) == "consumo":
+        # Lo que se consume en producción son los insumos (la receta los descuenta sola)
+        raise HTTPException(400, f"{producto.nombre} es un producto terminado: no se consume en producción. "
+                                 "Regístralo como venta o como merma.")
     if motivo == "compra" and producto.tipo == "terminado" and datos.cantidad > 0:
         # Lo que la empresa fabrica no se compra: entra con su producción (la pantalla ni lo ofrece)
         raise HTTPException(400, f"{producto.nombre} es un producto terminado: no se compra, se registra con su producción.")

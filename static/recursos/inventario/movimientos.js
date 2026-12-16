@@ -39,6 +39,8 @@ function abrirMov(id, tipo) {
   // Un producto terminado se fabrica: no se compra.
   let motivos = tipo === "entrada" && producto.estado === "nuevo" ? [...MOTIVOS.entrada, "inventario inicial"] : MOTIVOS[tipo];
   if (tipo === "entrada" && terminado) motivos = motivos.filter(m => m !== "compra");
+  // Un producto terminado sale vendido o como merma: lo que se consume en producción son los insumos
+  if (tipo === "salida" && terminado) motivos = motivos.filter(m => m !== "consumo en producción");
   document.getElementById("mov-motivos").innerHTML = motivos.map(m => `
     <label class="chip"><input type="radio" name="motivo" value="${m}" ${m === defecto ? "checked" : ""}>${ETIQUETA_MOTIVO[m] || m[0].toUpperCase() + m.slice(1)}</label>`).join("");
   document.querySelector('input[name="causa"][value="roto"]').checked = true;
@@ -181,7 +183,6 @@ const AYUDA_ENTRADA = {
 const AYUDA_SALIDA = {
   terminado: {
     "venta": "Sale para un cliente. Cuenta en las ventas del reporte, con el precio de venta del producto.",
-    "consumo en producción": "Se usa como parte de otro producto que se fabrica (por ejemplo, para armar un pack).",
     "merma": "Producto que se pierde: roto, vencido o extraviado. No es una venta. Si el stock no cuadra al contar, usa el conteo físico.",
   },
   insumo: {
