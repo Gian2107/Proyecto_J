@@ -17,6 +17,21 @@ def nuevo_codigo_mezcla(db: Session) -> str:
     return f"MZ-{n:04d}"
 
 
+@router.get("/mezclas")
+def todas_las_mezclas(todas: bool = False, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    """Las mezclas separadas de todos los productos (la sección del Inventario): por defecto las que tienen algo."""
+    lista = [mezcla_a_dict(db, m) for m in db.scalars(select(Mezcla).order_by(Mezcla.id.desc()).limit(300))]
+    return [m for m in lista if m["vigente"] and (todas or m["restante"] > 1e-9)]
+
+
+@router.get("/mezclas/{mezcla_id}")
+def ver_mezcla(mezcla_id: int, db: Session = Depends(get_db), _: Usuario = Depends(usuario_actual)):
+    mezcla = db.get(Mezcla, mezcla_id)
+    if not mezcla:
+        raise HTTPException(404, "Mezcla no encontrada")
+    return mezcla_a_dict(db, mezcla)
+
+
 @router.get("/productos/{producto_id}/mezclas")
 def listar_mezclas(producto_id: int, todas: bool = False, db: Session = Depends(get_db),
                    _: Usuario = Depends(usuario_actual)):

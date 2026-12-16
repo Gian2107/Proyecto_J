@@ -1,5 +1,5 @@
 /* Pantalla de Inventario (static/index.html). Lo común a todas las pantallas está en app.css. */
-.productos .lista-cab, .producto { grid-template-columns: minmax(0, 1fr) 240px 236px; }
+.productos .lista-cab, .producto, .fila.mezcla { grid-template-columns: minmax(0, 1fr) 240px 236px; }
 .p-nombre { font-size: 17px; font-weight: 600; }
 .p-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .p-linea { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -178,10 +178,20 @@ dialog.hoja.ancha { width: min(680px, calc(100% - 32px)); }
 .imp-archivo { font-size: 14px; color: var(--tinta-suave); }
 
 @media (max-width: 760px) {
-  .producto { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
+  .producto, .fila.mezcla { grid-template-columns: 1fr; gap: 12px; padding: 16px; }
   .producto + .producto { border-top-color: rgba(255, 255, 255, .1); }
   .p-acciones .btn { min-height: 48px; }
   .btn-editar { width: 40px; height: 40px; margin: -6px 0; }
   dialog.hoja.ancha { width: 100%; }
   .ficha { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
 }
+
+/* Mezclas separadas: al final del inventario, en kg */
+.grupo-sub { margin: -4px 0 10px; color: var(--tinta-suave); font-size: 14.5px; }
+.fila.mezcla .mz-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mz-meta { font-size: 13.5px; color: var(--tinta-suave); }
+.mz-chips, .mz-usos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13.5px; }
+.mz-etq { color: var(--tinta-suave); font-weight: 600; }
+.mz-chip { padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid var(--linea); }
+.mz-usos span:not(.mz-etq) { color: var(--tinta-suave); }
+.mz-usos span:not(.mz-etq) + span:not(.mz-etq)::before { content: "· "; }

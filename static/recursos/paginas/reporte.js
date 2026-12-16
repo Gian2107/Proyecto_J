@@ -17,6 +17,7 @@ const REPORTES = {
   "movimientos": { titulo: "Movimientos del período", armar: movimientos },
   "compras": { titulo: "Compras por proveedor", armar: compras },
   "orden": { titulo: "Orden de compra", armar: orden },
+  "mezcla": { titulo: "Mezcla separada", armar: mezcla },
 };
 
 function pie(extra = "") {
@@ -170,6 +171,35 @@ async function orden() {
     <p class="grupo-datos">Precios referenciales según la última compra. Confirmar precio y fecha de entrega con el proveedor.</p>
     <div class="firma"><div>Emitió: ${esc(o.creada_por)}</div><div>Conformidad del proveedor</div></div>`;
   return { subtitulo: `Emitida el ${o.fecha}${estadoTxt}`, html: html + pie() };
+}
+
+// ---------- Mezcla separada: qué lleva, a qué lotes fue y qué se dio de baja ----------
+async function mezcla() {
+  const r = await api(`/mezclas/${encodeURIComponent(params.get("id") || "")}`);
+  const m = await r.json();
+  if (!r.ok) return { subtitulo: "", html: `<p class="vacio">${esc(m.detail || "No se encontró la mezcla.")}</p>` };
+  $("titulo").textContent = $("h-titulo").textContent = `Mezcla separada ${m.codigo}`;
+  cargarMarca().then(mc => { document.title = `Mezcla separada ${m.codigo} · ${mc.nombre}`; });
+  const usado = m.en_lotes.reduce((s, u) => s + u.peso, 0), baja = m.bajas.reduce((s, b) => s + b.peso, 0);
+  const fisc = c => c.fiscalizado ? ' <span class="etq bajo">Fiscalizado</span>' : "";
+  let html = `<div class="cifras">${cifra("Separada", num(m.peso) + " kg")}${cifra("Usada en lotes", num(usado) + " kg")}${
+    cifra("Dada de baja", num(baja) + " kg")}${cifra("Queda", num(m.restante) + " kg")}</div>
+    <p>Tanda de <strong>${esc(m.producto)}</strong> que no se terminó. Registró ${esc(m.usuario)} el ${esc(m.fecha)}${m.nota ? `. Nota: ${esc(m.nota)}` : ""}.</p>
+    <h2>Lo que se le echó<small>se descontó del inventario ese día, una sola vez</small></h2>
+    <table><thead><tr><th>Insumo</th><th class="num">Cantidad</th><th class="num">Por kg de mezcla</th></tr></thead><tbody>
+    ${m.contenido.map(c => `<tr><td>${esc(c.nombre)}${fisc(c)}</td><td class="num">${num(c.cantidad)} ${esc(c.unidad)}</td>
+      <td class="num">${num(c.por_kg)} ${esc(c.unidad)}</td></tr>`).join("")}</tbody></table>
+    <h2>A qué lotes fue<small>${plural(m.en_lotes.length, "porción", "porciones")}</small></h2>`;
+  const insumos = m.contenido.map(c => c.nombre);
+  html += m.en_lotes.length ? `<table><thead><tr><th>Fecha</th><th>Lote</th><th class="num">Kg de mezcla</th>
+      ${insumos.map(n => `<th class="num">${esc(n)}</th>`).join("")}</tr></thead><tbody>
+    ${m.en_lotes.map(u => `<tr><td>${esc(u.fecha.slice(0, 10))}</td><td>${u.lote ? esc(u.lote) : "Sin lote"}</td><td class="num">${num(u.peso)}</td>
+      ${u.insumos.map(i => `<td class="num">${num(i.cantidad)} ${esc(i.unidad)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+    : '<p class="vacio">Todavía no se agregó a ningún lote.</p>';
+  if (m.bajas.length) html += `<h2>Dada de baja</h2><table><thead><tr><th>Fecha</th><th class="num">Kg</th><th>Motivo</th><th>Registró</th></tr></thead><tbody>
+    ${m.bajas.map(b => `<tr><td>${esc(b.fecha.slice(0, 10))}</td><td class="num">${num(b.peso)}</td><td>${esc(b.motivo)}</td><td>${esc(b.usuario)}</td></tr>`).join("")}</tbody></table>`;
+  html += `<div class="firma"><div>Responsable de producción</div><div>Revisó</div></div>`;
+  return { subtitulo: `Registrada el ${m.fecha}`, html: html + pie() };
 }
 
 async function armar() {

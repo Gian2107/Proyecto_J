@@ -27,6 +27,11 @@ async function cargarMezclas(producto) {
   if (!dlgMov.open) return;
   document.getElementById("mov-mz").innerHTML = mov.mezclas.map(m =>
     `<option value="${m.id}">${esc(m.codigo)} · quedan ${num(m.restante)} kg · ${esc(m.fecha.slice(0, 10))}</option>`).join("");
+  // Desde la sección «Mezclas separadas» del inventario: esa mezcla ya elegida
+  if (mov.mezclaPreferida && mov.mezclas.some(m => m.id === mov.mezclaPreferida)) {
+    document.getElementById("mov-mz").value = mov.mezclaPreferida;
+    document.getElementById("mov-mz-usar").checked = true;
+  }
   prever();
 }
 
@@ -181,6 +186,7 @@ mz("guardadas").addEventListener("click", async e => {
     mezclaDe.mezclas = (await (await api(`/productos/${mezclaDe.producto.id}/mezclas`)).json());
     dibujarGuardadas();
     if (mov?.producto.id === mezclaDe.producto.id) cargarMezclas(mov.producto);
+    cargar();
   }
 });
 
@@ -204,6 +210,13 @@ document.getElementById("form-mezcla").addEventListener("submit", async e => {
       r.datos.consumos.map(c => `${num(c.cantidad)} ${c.unidad} de ${c.nombre}`).join(", ") + ".",
     tipo: "exito", ms: 9000 });
   if (mov?.producto.id === mezclaDe.producto.id && dlgMov.open) cargarMezclas(mov.producto);
+  cargar();
 });
 
 document.getElementById("mov-mz-nueva").addEventListener("click", () => abrirMezclas(mov.producto));
+
+// Botón «Usar en producción» de la sección del inventario: abre la producción con esa mezcla marcada
+function usarMezcla(productoId, mezclaId) {
+  abrirMov(productoId, "entrada");
+  mov.mezclaPreferida = mezclaId;
+}

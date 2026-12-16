@@ -1712,7 +1712,21 @@ def mezcla_a_dict(db: Session, mezcla: Mezcla) -> dict:
         contenido.append({"insumo_id": i.id, "nombre": i.nombre, "unidad": i.unidad, "fiscalizado": i.fiscalizado,
                           "cantidad": round(c, 6), "por_kg": round(c / mezcla.peso, 6) if mezcla.peso else 0})
     usos = db.scalars(select(MezclaUso).where(MezclaUso.mezcla_id == mezcla.id).order_by(MezclaUso.id)).all()
+    producto = db.get(Producto, mezcla.producto_id)
+    # A qué lotes fue cada porción, y cuánto de cada insumo le llevó (por peso)
+    en_lotes = []
+    for u in usos:
+        if u.produccion_id is None:
+            continue
+        p = db.get(Movimiento, u.produccion_id)
+        if not p or p.anulado:
+            continue
+        en_lotes.append({"peso": u.peso, "fecha": p.fecha.strftime("%d/%m/%Y %H:%M"), "cantidad": p.cantidad,
+                         "lote": db.get(Lote, p.lote_id).codigo if p.lote_id else None, "usuario": u.usuario,
+                         "insumos": [{"nombre": c["nombre"], "unidad": c["unidad"], "fiscalizado": c["fiscalizado"],
+                                      "cantidad": round(c["cantidad"] * u.peso / mezcla.peso, 6)} for c in contenido]})
     return {"id": mezcla.id, "codigo": mezcla.codigo, "producto_id": mezcla.producto_id,
+            "producto": producto.nombre, "unidad": producto.unidad, "en_lotes": en_lotes,
             "fecha": mezcla.fecha.strftime("%d/%m/%Y %H:%M"), "usuario": mezcla.usuario, "nota": mezcla.nota,
             "peso": mezcla.peso, "usado": usado, "restante": round(max(mezcla.peso - usado, 0), 6),
             "vigente": mezcla_vigente(db, mezcla), "contenido": contenido,

@@ -121,3 +121,19 @@ class TestMezclas(PruebaBase):
         r = self.op.post(f"/productos/{self.pt}/movimientos", json={"cantidad": -1, "motivo": "venta",
                                                                      "mezcla_id": m["id"], "mezcla_peso": 5})
         self.assertEqual(r.status_code, 400)
+
+    def test_seccion_del_inventario_y_detalle(self):
+        m = self.separar()
+        self.producir(mezcla_id=m["id"], mezcla_peso=30)
+        lista = self.op.get("/mezclas").json()
+        self.assertEqual([(x["codigo"], x["producto"], x["restante"]) for x in lista], [("MZ-0001", "Lavavajilla", 30)])
+        d = self.op.get(f"/mezclas/{m['id']}").json()
+        self.assertEqual(len(d["en_lotes"]), 1)
+        self.assertEqual((d["en_lotes"][0]["lote"], d["en_lotes"][0]["peso"]), ("L2", 30))
+        self.assertEqual({i["nombre"]: i["cantidad"] for i in d["en_lotes"][0]["insumos"]},
+                         {"Soda cáustica": 25, "Carbonato de calcio": 20})
+        self.producir(mezcla_id=m["id"], mezcla_peso=30, lote="L3")
+        self.assertEqual(self.op.get("/mezclas").json(), [])                     # ya no queda: sale de la sección
+        self.assertEqual([x["codigo"] for x in self.op.get("/mezclas", params={"todas": True}).json()], ["MZ-0001"])
+        self.assertEqual(self.op.get("/mezclas/999").status_code, 404)
+

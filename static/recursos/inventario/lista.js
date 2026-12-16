@@ -12,6 +12,7 @@ let productos = [];
 let filtro = "todos";
 let categoriaSel = "";   // "" = todas; "-" = sin categoría
 let categoriasEnUso = [];  // para sugerirlas en el formulario del producto
+let mezclasInv = [];       // mezclas separadas con algo por usar (sección al final del inventario)
 let mov = null; // { producto, tipo }
 let esAdmin = false;
 let proveedores = [];
@@ -55,7 +56,9 @@ const LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
 
 // ---------- Lista ----------
 async function cargar() {
-  productos = await (await api("/productos")).json();
+  const [rp, rm] = await Promise.all([api("/productos"), api("/mezclas")]);
+  productos = await rp.json();
+  mezclasInv = rm.ok ? await rm.json() : [];
   dibujar();
 }
 
@@ -104,6 +107,8 @@ function dibujar() {
     (!almSel || filtro === "desactivados" || filtro === "agotado" || stockEn(p, almSel) > 0));
 
   const lista = document.getElementById("lista");
+  // Si solo coinciden mezclas separadas (buscar «MZ»), se muestran ellas en vez de «Ningún producto coincide»
+  if (!visibles.length && texto && seccionMezclas(texto)) { lista.innerHTML = seccionMezclas(texto); return; }
   if (!visibles.length) {
     lista.innerHTML = almSel && filtro !== "desactivados" && productos.length
       ? `<div class="vacio"><strong>${texto ? "Ningún producto coincide" : `No hay stock en ${esc(nombreAlm(almSel))}`}</strong>${
@@ -131,7 +136,46 @@ function dibujar() {
         <div class="lista-cab"><span>Producto</span><span>Stock</span><span>Registrar</span></div>
         ${l.map(filaProducto).join("")}
       </div>
-    </section>`).join("");
+    </section>`).join("") + seccionMezclas(texto);
+}
+
+// ---------- Mezclas separadas: tandas sin terminar, en kg, con lo que llevan y a qué lotes fueron ----------
+function seccionMezclas(texto) {
+  if (filtro !== "todos" || categoriaSel || almSel) return "";
+  const lista = mezclasInv.filter(m => (m.codigo + " " + m.producto).toLowerCase().includes(texto));
+  if (!lista.length) return "";
+  return `
+    <section class="grupo" id="mezclas">
+      <h2 class="grupo-tit">Mezclas separadas</h2>
+      <p class="grupo-sub">Tandas que se secaron antes de terminarlas. Sus insumos ya se descontaron; se agregan por porciones a otros lotes.</p>
+      <div class="lista">${lista.map(filaMezcla).join("")}</div>
+    </section>`;
+}
+
+function filaMezcla(m) {
+  const chip = c => `<span class="mz-chip">${num(c.cantidad)} ${esc(c.unidad)} ${esc(c.nombre)}${c.fiscalizado ? ' <span class="pastilla bajo">Fiscalizado</span>' : ""}</span>`;
+  return `
+    <article class="fila mezcla">
+      <div class="mz-info">
+        <span class="p-linea codigo"><span>${esc(m.codigo)}</span><span class="p-tipo">Mezcla separada</span></span>
+        <span class="p-nombre">${esc(m.producto)}</span>
+        <span class="mz-meta">${esc(m.fecha.slice(0, 10))} · ${esc(m.usuario)}${m.nota ? ` · ${esc(m.nota)}` : ""}</span>
+        <div class="mz-chips"><span class="mz-etq">Lleva:</span>${m.contenido.map(chip).join("")}</div>
+        ${m.en_lotes.length ? `<div class="mz-usos"><span class="mz-etq">Usada en:</span>${m.en_lotes.map(u =>
+          `<span>${u.lote ? "Lote " + esc(u.lote) : "Sin lote"} · ${num(u.peso)} kg · ${esc(u.fecha.slice(0, 10))}</span>`).join("")}</div>` : ""}
+        ${m.bajas.length ? `<div class="mz-usos"><span class="mz-etq">De baja:</span>${m.bajas.map(b =>
+          `<span>${num(b.peso)} kg · ${esc(b.motivo)}</span>`).join("")}</div>` : ""}
+      </div>
+      <div class="p-stock">
+        <div class="p-linea"><span><span class="cifra">${num(m.restante)}</span><span class="unidad">kg</span></span></div>
+        <span class="p-pres">quedan de ${num(m.peso)} kg</span>
+        <div class="nivel" role="img" aria-label="Lo que queda de la mezcla"><i style="width:${Math.round(m.restante / m.peso * 100)}%"></i></div>
+      </div>
+      <div class="p-acciones">
+        <button class="btn btn-entrada" data-accion="usarMezcla" data-args='[${m.producto_id}, ${m.id}]'>Usar en producción</button>
+        <a class="btn btn-sec" href="/reporte?tipo=mezcla&id=${m.id}">Detalle</a>
+      </div>
+    </article>`;
 }
 
 function filaProducto(p) {
