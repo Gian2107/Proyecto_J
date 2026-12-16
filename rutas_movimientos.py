@@ -189,6 +189,14 @@ async def registrar_movimiento(
     reproceso = None
     if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and (datos.reproceso or 0) > 1e-9:
         reproceso = preparar_reproceso(db, producto, datos)
+    # Porción de una mezcla separada que se agrega: lo que trae ya se descontó al separarla
+    mezcla_uso = None
+    if datos.mezcla_id is not None:
+        if motivo != MOTIVO_PRODUCCION or datos.cantidad <= 0:
+            raise HTTPException(400, "Una mezcla separada solo se agrega en una producción")
+        mezcla_uso = preparar_mezcla(db, producto, datos.mezcla_id, datos.mezcla_peso)
+    if datos.consumos_reales is not None and (motivo != MOTIVO_PRODUCCION or datos.cantidad <= 0):
+        raise HTTPException(400, "Las cantidades reales de insumos solo se indican en una producción")
     varios = len(almacenes_activos(db)) > 1
     stock_actual = calcular_stock(db, producto_id)
     if stock_actual + datos.cantidad < -1e-9:
@@ -217,10 +225,19 @@ async def registrar_movimiento(
     base = datos.cantidad
     if reproceso:
         base = datos.base_receta if datos.base_receta is not None else max(datos.cantidad - reproceso["cantidad"], 0)
-    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and datos.usar_receta and base > 1e-9:
+    reales = datos.consumos_reales is not None
+    if motivo == MOTIVO_PRODUCCION and datos.cantidad > 0 and (reales or (datos.usar_receta and base > 1e-9)):
         if datos.almacen_insumos_id is not None:
             almacen_insumos = resolver_almacen(db, datos.almacen_insumos_id)
-        consumos = consumos_de_produccion(db, producto, base, almacen_insumos.id)
+        if reales:
+            # Lo que de verdad se echó en esta tanda (a veces cambian las cantidades de la receta)
+            consumos = consumos_indicados(db, producto, datos.consumos_reales, almacen_insumos.id)
+        else:
+            consumos = consumos_de_produccion(db, producto, base, almacen_insumos.id)
+            if mezcla_uso:
+                # Lo que ya trae la mezcla no se vuelve a echar ni a descontar
+                consumos = [(i, round(max(c - mezcla_uso["contenido"].get(i.id, 0), 0), 4), s) for i, c, s in consumos]
+                consumos = [x for x in consumos if x[1] > 0]
         faltan = [f"{i.nombre} (necesitas {c:g} {i.unidad}, hay {s:g})" for i, c, s in consumos if s < c - 1e-9]
         if faltan:
             raise HTTPException(400, "No alcanzan los insumos" + (f" en {almacen_insumos.nombre}" if varios else "") +
@@ -231,6 +248,14 @@ async def registrar_movimiento(
         if reproceso and costo_receta > 0:
             # Lo reprocesado entra con el costo que ya tenía: el costo es el promedio de las dos partes
             costo_receta = (costo_receta * base + producto.costo * reproceso["cantidad"]) / datos.cantidad
+        if reales or mezcla_uso:
+            # Con lo que de verdad lleva: insumos nuevos + lo que trae la mezcla + lo reprocesado
+            total = sum(c * i.costo for i, c, _s in consumos)
+            if mezcla_uso:
+                total += sum(c * db.get(Producto, i).costo for i, c in mezcla_uso["contenido"].items())
+            if reproceso:
+                total += producto.costo * reproceso["cantidad"]
+            costo_receta = total / datos.cantidad
         if costo_receta > 0:
             costo = numeros.costo(costo_receta)
             producto.costo = costo   # el costo del producto terminado es el de su última producción
@@ -271,6 +296,13 @@ async def registrar_movimiento(
             lote_id=lote.id if lote else None, almacen_id=alm_fallas.id, origen_id=movimiento.id))
     if reproceso:
         registrar_reproceso(db, producto, movimiento, reproceso, usuario)
+    if mezcla_uso:
+        db.add(MezclaUso(mezcla_id=mezcla_uso["mezcla"].id, peso=mezcla_uso["peso"], produccion_id=movimiento.id,
+                         usuario=usuario.nombre, fecha=fecha_mov))
+        # Lo que traía la porción, como lo reprocesado: ya se descontó, no es un consumo nuevo
+        for insumo_id, c in mezcla_uso["contenido"].items():
+            if c > 1e-9:
+                db.add(ReprocesoInsumo(produccion_id=movimiento.id, insumo_id=insumo_id, cantidad=round(c, 6)))
     totales_insumos = {i.id: calcular_stock(db, i.id) for i, _c, _s in consumos}
     for insumo, cantidad, _stock in consumos:
         # Insumos con lotes: se descuenta primero de lo que vence antes (puede tocar varios lotes)
@@ -300,6 +332,8 @@ async def registrar_movimiento(
     }
     if alm_fallas:
         respuesta["con_fallas"] = {"cantidad": defectuosas, "almacen": alm_fallas.nombre}
+    if mezcla_uso:
+        respuesta["mezcla"] = {"codigo": mezcla_uso["mezcla"].codigo, "peso": mezcla_uso["peso"], "queda": mezcla_uso["queda"]}
     if reproceso:
         respuesta["reproceso"] = {
             "cantidad": reproceso["cantidad"], "almacen": reproceso["almacen"].nombre,
@@ -352,6 +386,7 @@ def ver_receta(producto_id: int, almacen_id: int | None = None, db: Session = De
     insumos = [
         {"insumo_id": i.id, "codigo": i.codigo, "nombre": i.nombre, "unidad": i.unidad,
          "cantidad": l.cantidad, "stock": calcular_stock(db, i.id, almacen_id), "activo": i.activo,
+         "fiscalizado": i.fiscalizado,
          **({"costo": i.costo, "subtotal": numeros.dinero(l.cantidad * i.costo)} if es_admin(usuario) else {})}
         for l, i in lineas
     ]

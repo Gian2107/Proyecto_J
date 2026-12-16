@@ -10,6 +10,7 @@ estaban en la base (SQL), así nunca dan resultados distintos.
 
 # (tipo, «igual» o «empieza», texto del motivo). Se revisan en orden: la primera que coincide gana.
 REGLAS = (
+    ("mezcla", "empieza", "mezcla separada"),
     ("fallas", "empieza", "devolución con fallas"),
     ("devolucion", "igual", "devolución"),
     ("compra", "igual", "compra"),

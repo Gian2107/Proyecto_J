@@ -120,6 +120,8 @@ def reporte_fiscalizados(desde: date | None = None, hasta: date | None = None, d
             "producto": hecho.nombre, "unidad": hecho.unidad, "cantidad": m.cantidad, "reprocesado": reproc,
             "presentacion": m.presentacion, "cantidad_presentacion": m.cantidad_presentacion,
             "lote": db.get(Lote, m.lote_id).codigo if m.lote_id else None, "lote_id": m.lote_id,
+            # Una mezcla separada: tanda sin terminar; sus insumos se usan aquí y llegan por porciones a otros lotes
+            "mezcla": m.motivo.removeprefix("mezcla separada ") if m.tipo == "mezcla" else None,
             "insumos": {str(i): {"nuevo": round(v[0], 6), "reprocesado": round(v[1], 6)} for i, v in por_insumo.items()}})
     producciones.sort(key=lambda x: x["orden"])
     r6 = lambda d, i, signo=1: round(signo * (d.get(i) or 0), 6)

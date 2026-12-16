@@ -72,8 +72,11 @@ function abrirMov(id, tipo) {
   document.getElementById("mov-rep-cant").value = "";
   document.getElementById("mov-base").value = "";
   delete mov.baseEditada;
+  mov.reales = null;   // cantidades reales de insumos (null = las de la receta)
+  document.getElementById("mov-receta").dataset.modo = "";
   cargarRecetaMov(producto);
   cargarReproceso(producto);
+  cargarMezclas(producto);
   prepararLotes(producto, tipo);
   cant.value = 1;
   prever();
@@ -378,7 +381,7 @@ const esProduccion = () => mov?.tipo === "entrada" &&
 
 // Qué insumos se descontarán y si alcanzan
 function preverReceta() {
-  let errorRep = mov ? preverReproceso() : "";
+  let errorRep = mov ? (preverReproceso() || preverMezcla()) : "";
   if (esDevolucion() && (parseFloat(document.getElementById("mov-fallas").value) || 0) > (parseFloat(cant.value) || 0) + 1e-9)
     errorRep = "Las que vienen con fallas no pueden ser más que las devueltas.";
   document.getElementById("mov-error").textContent = errorRep;
@@ -391,7 +394,11 @@ function preverReceta() {
   const usar = document.getElementById("usar-receta")?.checked ?? true;
   const c = baseMov() * factorMov();   // con reproceso, la materia prima nueva es solo para una parte
   const tandas = c / (recetaMov.rinde || 1);
-  const lineas = recetaMov.insumos.map(i => ({ ...i, necesita: i.cantidad * tandas }));
+  // Lo que ya trae la porción de mezcla separada no se vuelve a echar
+  const trae = contenidoMezcla();
+  const lineas = recetaMov.insumos.map(i => ({ ...i, necesita: Math.max(i.cantidad * tandas - (trae[i.insumo_id] || 0), 0) }));
+  if (mov.reales) { dibujarReales(caja, errorRep); return; }
+  caja.dataset.modo = "receta";
   const falta = usar && lineas.some(l => l.necesita > l.stock + 1e-9);
   const costo = recetaMov.costo_unidad !== undefined ? recetaMov.costo_unidad * c : null;
   caja.className = "mov-receta" + (falta ? " falta" : "");
@@ -405,7 +412,9 @@ function preverReceta() {
         : "No alcanza: registra primero la compra de lo que falta."}</p>` : ""}
       ${costo !== null && costo > 0 ? `<p class="receta-pie">Costo de esta producción: <strong>${soles(costo)}</strong></p>` : ""}`
       : "<h3>No se descontarán insumos</h3>"}
-    <label class="casilla"><input type="checkbox" id="usar-receta" ${usar ? "checked" : ""}> Descontar los insumos de la receta</label>`;
+    <label class="casilla"><input type="checkbox" id="usar-receta" ${usar ? "checked" : ""}> Descontar los insumos de la receta</label>
+    ${usar ? `<button type="button" class="enlace" id="ajustar-reales">Se echó otra cantidad: ajustar a lo real</button>` : ""}`;
+  mov.lineasReceta = lineas;
   document.getElementById("mov-ok").disabled = falta || cantidadBase() <= 0 || !!errorRep;
 }
 
@@ -465,6 +474,9 @@ document.getElementById("form-mov").addEventListener("submit", async e => {
     datosMov.proveedor_id = pv ? Number(pv) : null;
   }
   if (esProduccion()) datosMov.usar_receta = document.getElementById("usar-receta")?.checked ?? true;
+  if (esProduccion() && mov.reales)
+    datosMov.consumos_reales = recetaMov.insumos.map(i => ({ insumo_id: i.insumo_id, cantidad: mov.reales[i.insumo_id] || 0 }));
+  if (usaMezcla()) { datosMov.mezcla_id = Number(document.getElementById("mov-mz").value); datosMov.mezcla_peso = pesoMezcla(); }
   // Documento, cliente, precio de esta venta y fecha (si fue otro día)
   const doc = document.getElementById("mov-doc").value.trim();
   if (doc && !document.getElementById("mov-doc-caja").hidden) datosMov.documento = doc;
@@ -495,8 +507,9 @@ document.getElementById("form-mov").addEventListener("submit", async e => {
     { texto: `${pr ? `${num(c)} × ${pr.nombre} (${num(base)} ${producto.unidad})` : `${num(c)} ${producto.unidad}`} de ${producto.nombre}${r.datos.lote ? ` (lote ${r.datos.lote})` : ""}${r.datos.almacen ? `, ${tipo === "entrada" ? "en" : "de"} ${r.datos.almacen}` : ""}. Ahora hay ${num(r.datos.stock_actual)}${r.datos.almacen ? " en total" : ""}.` +
         (descontado.length ? ` Se descontó ${descontado.join(", ")}.` : "") +
         (r.datos.con_fallas ? ` ${num(r.datos.con_fallas.cantidad / (pr?.factor || 1))} ${pr ? pr.nombre.toLowerCase() : producto.unidad} con fallas pasaron a ${r.datos.con_fallas.almacen}.` : "") +
-        (r.datos.reproceso ? ` Se reprocesaron ${num(r.datos.reproceso.cantidad / (pr?.factor || 1))} ${pr ? pr.nombre.toLowerCase() : producto.unidad} con fallas.` : ""),
-      tipo: "exito", ms: descontado.length || r.datos.con_fallas || r.datos.reproceso ? 8000 : 4000 });
+        (r.datos.reproceso ? ` Se reprocesaron ${num(r.datos.reproceso.cantidad / (pr?.factor || 1))} ${pr ? pr.nombre.toLowerCase() : producto.unidad} con fallas.` : "") +
+        (r.datos.mezcla ? ` Se agregaron ${num(r.datos.mezcla.peso)} kg de la mezcla ${r.datos.mezcla.codigo} (quedan ${num(r.datos.mezcla.queda)} kg).` : ""),
+      tipo: "exito", ms: descontado.length || r.datos.con_fallas || r.datos.reproceso || r.datos.mezcla ? 8000 : 4000 });
 });
 
 document.querySelectorAll("[data-cerrar]").forEach(b =>

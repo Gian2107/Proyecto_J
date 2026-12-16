@@ -29,7 +29,8 @@ from sqlalchemy.orm import Session, aliased
 from database import (Base, engine, SessionLocal, columnas_faltantes, actualizar_esquema, preparar_stock, RUTA_BD,
                       base_nueva, marcar_al_dia, migraciones_pendientes, migrar)
 from models import (Producto, Movimiento, Usuario, Sesion, IntentoFallido, Proveedor, RecetaInsumo, Empresa,
-                    Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo, OrdenCompra, OrdenLinea)
+                    Presentacion, Lote, Registro, Almacen, StockActual, ReprocesoInsumo, OrdenCompra, OrdenLinea,
+                    Mezcla, MezclaUso)
 from seguridad import hashear_clave, verificar_clave, nuevo_token
 import respaldo
 import correo
@@ -399,6 +400,32 @@ class MovimientoNuevo(BaseModel):
     precio_unitario: float | None = Field(None, allow_inf_nan=False, ge=0, le=MAX_PRECIO)
     # Si pasó otro día (se olvidaron de anotarlo): hasta DIAS_ATRAS días antes, nunca en el futuro
     fecha: date | None = None
+    # Producción: lo que de verdad se echó (reemplaza a la receta). None = lo que dice la receta
+    consumos_reales: list["ConsumoReal"] | None = Field(None, max_length=60)
+    # Producción: porción de una mezcla separada que se agrega (kg). Lo que trae no se vuelve a descontar
+    mezcla_id: int | None = None
+    mezcla_peso: float | None = Field(None, allow_inf_nan=False, gt=0, le=MAX_CANTIDAD)
+
+
+class ConsumoReal(BaseModel):
+    insumo_id: int
+    cantidad: float = Field(allow_inf_nan=False, ge=0, le=MAX_CANTIDAD)
+
+
+class MezclaNueva(BaseModel):
+    peso: float = Field(allow_inf_nan=False, gt=0, le=MAX_CANTIDAD)             # kg que se separaron
+    insumos: list[ConsumoReal] = Field(min_length=1, max_length=60)          # lo que alcanzaron a echar
+    almacen_insumos_id: int | None = None
+    nota: str = Field("", max_length=200)
+    fecha: date | None = None
+
+
+class BajaMezcla(BaseModel):
+    peso: float = Field(allow_inf_nan=False, gt=0, le=MAX_CANTIDAD)
+    motivo: str = Field(max_length=200)
+
+
+MovimientoNuevo.model_rebuild()
 
 
 MOTIVO_PRODUCCION = "producción terminada"
@@ -1437,7 +1464,7 @@ def respuesta_excel(contenido: bytes, nombre: str) -> Response:
 
 # ---------- Registro de cambios: consulta (solo administrador) ----------
 TIPOS_REGISTRO = {"producto": "Productos", "anulacion": "Anulaciones", "conteo": "Conteos", "usuario": "Usuarios",
-                  "correccion": "Correcciones", "orden": "Órdenes de compra", "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
+                  "correccion": "Correcciones", "orden": "Órdenes de compra", "mezcla": "Mezclas", "proveedor": "Proveedores", "empresa": "Empresa", "ajustes": "Ajustes", "copias": "Copias", "actualizacion": "Actualizaciones"}
 
 
 # ---------- Almacenes: lista, crear, renombrar, desactivar ----------
@@ -1633,6 +1660,80 @@ class PresentacionDatos(BaseModel):
 
 class ListaPresentaciones(BaseModel):
     presentaciones: list[PresentacionDatos] = Field(max_length=MAX_PRESENTACIONES)
+
+
+# ---------- Mezclas separadas: tandas sin terminar que se agregan por porciones a otras producciones ----------
+def consumos_indicados(db: Session, producto: Producto, lineas: list[ConsumoReal], almacen_id: int | None) -> list:
+    """Insumos que se echaron de verdad: [(insumo, cantidad, stock en el almacén)]. Las líneas en cero se ignoran."""
+    resultado, vistos = [], set()
+    for l in lineas:
+        if l.cantidad <= 0:
+            continue
+        insumo = db.get(Producto, l.insumo_id)
+        if not insumo or insumo.id == producto.id:
+            raise HTTPException(400, "Uno de los insumos no es válido. Recarga la página.")
+        if not insumo.activo:
+            raise HTTPException(400, f"{insumo.nombre} está desactivado")
+        if insumo.id in vistos:
+            raise HTTPException(400, f"{insumo.nombre} está dos veces: súmalo en una línea")
+        vistos.add(insumo.id)
+        resultado.append((insumo, round(l.cantidad, 4), calcular_stock(db, insumo.id, almacen_id)))
+    return resultado
+
+
+def mezcla_vigente(db: Session, mezcla: Mezcla) -> bool:
+    origen = db.get(Movimiento, mezcla.origen_id)
+    return bool(origen) and not origen.anulado
+
+
+def usado_de_mezcla(db: Session, mezcla_id: int) -> float:
+    """Kg ya usados (en producciones no anuladas) o dados de baja."""
+    produccion = aliased(Movimiento)
+    total = db.scalar(select(func.coalesce(func.sum(MezclaUso.peso), 0.0))
+                      .outerjoin(produccion, produccion.id == MezclaUso.produccion_id)
+                      .where(MezclaUso.mezcla_id == mezcla_id,
+                             or_(MezclaUso.produccion_id.is_(None), produccion.anulado.is_(False))))
+    return round(total or 0, 6)
+
+
+def contenido_de_mezcla(db: Session, mezcla: Mezcla) -> dict[int, float]:
+    """Lo que lleva la mezcla entera: {insumo_id: cantidad}, de los consumos que se registraron al separarla."""
+    total: dict[int, float] = {}
+    for c in db.scalars(select(Movimiento).where(Movimiento.origen_id == mezcla.origen_id, VIGENTE)):
+        total[c.producto_id] = total.get(c.producto_id, 0) - c.cantidad
+    return total
+
+
+def mezcla_a_dict(db: Session, mezcla: Mezcla) -> dict:
+    usado = usado_de_mezcla(db, mezcla.id)
+    contenido = []
+    for insumo_id, c in sorted(contenido_de_mezcla(db, mezcla).items()):
+        i = db.get(Producto, insumo_id)
+        contenido.append({"insumo_id": i.id, "nombre": i.nombre, "unidad": i.unidad, "fiscalizado": i.fiscalizado,
+                          "cantidad": round(c, 6), "por_kg": round(c / mezcla.peso, 6) if mezcla.peso else 0})
+    usos = db.scalars(select(MezclaUso).where(MezclaUso.mezcla_id == mezcla.id).order_by(MezclaUso.id)).all()
+    return {"id": mezcla.id, "codigo": mezcla.codigo, "producto_id": mezcla.producto_id,
+            "fecha": mezcla.fecha.strftime("%d/%m/%Y %H:%M"), "usuario": mezcla.usuario, "nota": mezcla.nota,
+            "peso": mezcla.peso, "usado": usado, "restante": round(max(mezcla.peso - usado, 0), 6),
+            "vigente": mezcla_vigente(db, mezcla), "contenido": contenido,
+            "bajas": [{"peso": u.peso, "motivo": u.motivo, "usuario": u.usuario, "fecha": u.fecha.strftime("%d/%m/%Y %H:%M")}
+                      for u in usos if u.produccion_id is None]}
+
+
+def preparar_mezcla(db: Session, producto: Producto, mezcla_id: int, peso: float | None) -> dict:
+    """Revisa la porción de mezcla que se agrega a una producción y calcula qué insumos trae."""
+    mezcla = db.get(Mezcla, mezcla_id)
+    if not mezcla or mezcla.producto_id != producto.id or not mezcla_vigente(db, mezcla):
+        raise HTTPException(400, "Esa mezcla separada no es de este producto o ya no existe. Recarga la página.")
+    if not peso or peso <= 0:
+        raise HTTPException(400, f"Indica cuántos kg de la mezcla {mezcla.codigo} se agregan")
+    peso = round(peso, 6)
+    queda = round(mezcla.peso - usado_de_mezcla(db, mezcla.id), 6)
+    if peso > queda + 1e-9:
+        raise HTTPException(400, f"De la mezcla {mezcla.codigo} solo quedan {queda:g} kg")
+    parte = peso / mezcla.peso
+    return {"mezcla": mezcla, "peso": peso, "queda": round(queda - peso, 6),
+            "contenido": {i: c * parte for i, c in contenido_de_mezcla(db, mezcla).items()}}
 
 
 # ---------- Reproceso: unidades con fallas que vuelven a una producción ----------

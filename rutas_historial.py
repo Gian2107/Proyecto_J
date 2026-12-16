@@ -31,6 +31,10 @@ async def anular_movimiento(
     if not puede_anular(m, usuario):
         raise HTTPException(403, "Solo puedes anular tus propios movimientos de los últimos "
                                  "30 minutos. Pide al administrador que lo anule.")
+    mezcla = db.scalar(select(Mezcla).where(Mezcla.origen_id == m.id))
+    if mezcla and usado_de_mezcla(db, mezcla.id) > 1e-9:
+        raise HTTPException(400, f"La mezcla {mezcla.codigo} ya se usó o se dio de baja en parte: anula primero "
+                                 "esas producciones.")
     motivo = datos.motivo.strip()
     if len(motivo) < 3:
         raise HTTPException(400, "Escribe por qué se anula el movimiento")

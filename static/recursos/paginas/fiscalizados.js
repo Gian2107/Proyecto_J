@@ -65,8 +65,8 @@ function dibujar() {
         <thead><tr><th>Producción</th><th>Fecha</th><th>Cantidad</th><th>Reprocesado</th>
           ${datos.insumos.map(i => `<th>${esc(i.nombre)}<br><span class="u">nuevo · reprocesado</span></th>`).join("")}</tr></thead>
         <tbody>${datos.producciones.map(p => `
-          <tr><td><span class="nom">${esc(p.producto)}</span><span class="cod">${p.lote ? "Lote " + esc(p.lote) : "Sin lote"}</span></td>
-            <td>${esc(p.fecha)}</td><td>${enUnidad(p, p.cantidad)}</td>
+          <tr><td><span class="nom">${esc(p.producto)}</span><span class="cod">${p.mezcla ? "Mezcla separada " + esc(p.mezcla) : p.lote ? "Lote " + esc(p.lote) : "Sin lote"}</span></td>
+            <td>${esc(p.fecha)}</td><td>${p.mezcla ? "Sin terminar" : enUnidad(p, p.cantidad)}</td>
             <td>${p.reprocesado ? enUnidad(p, p.reprocesado) : "—"}</td>
             ${datos.insumos.map(i => { const x = p.insumos[String(i.id)];
               return `<td>${x ? `${cant(x.nuevo)}${x.reprocesado ? ` · <span class="rep">${cant(x.reprocesado)}</span>` : ""}` : "—"}</td>`; }).join("")}</tr>`).join("")}

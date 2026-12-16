@@ -86,7 +86,8 @@ function filtrados() {
   });
 }
 
-const cantidadTexto = m => `${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}`;
+// Una mezcla separada no cambia el stock del producto (cantidad 0): sus insumos van como consumos aparte
+const cantidadTexto = m => m.cantidad === 0 ? "—" : `${m.cantidad > 0 ? "+" : "−"}${num(Math.abs(m.cantidad))}`;
 
 function dibujar() {
   const lista = filtrados();

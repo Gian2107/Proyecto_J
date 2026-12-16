@@ -150,7 +150,22 @@
           <div id="mov-rep-contenido"></div>
         </div>
       </div>
+      <!-- Mezcla separada: tanda sin terminar que se agrega por porciones (mezclas.js) -->
+      <div class="mov-receta mov-rep" id="mov-mz-caja" hidden>
+        <label class="casilla" style="margin:0"><input type="checkbox" id="mov-mz-usar"> <strong>Agregar mezcla separada</strong></label>
+        <p class="receta-pie" id="mov-mz-hay"></p>
+        <div id="mov-mz-campos" hidden>
+          <div class="rejilla-2">
+            <label class="campo"><span>Mezcla</span><select id="mov-mz"></select></label>
+            <label class="campo"><span>Cuánto se agrega (kg)</span>
+              <input id="mov-mz-peso" type="number" inputmode="decimal" min="0" step="any"></label>
+          </div>
+          <div id="mov-mz-contenido"></div>
+        </div>
+      </div>
       <div class="mov-receta" id="mov-receta" hidden></div>
+      <p class="receta-pie" id="mov-mz-enlace-caja" hidden style="margin:0">¿La mezcla se secó y no se terminó?
+        <button type="button" class="enlace" id="mov-mz-nueva">Regístrala como mezcla separada</button></p>
       <div class="prevista" id="mov-prevista"></div>
       <p class="error-form" id="mov-error"></p>
       <div class="hoja-acciones">
@@ -291,6 +306,31 @@
   </dialog>
 
   <!-- Trazabilidad de un lote -->
+  <!-- Mezcla separada: lo que se alcanzó a echar en una tanda que no se terminó -->
+  <dialog id="dlg-mezcla" class="hoja ancha">
+    <form id="form-mezcla">
+      <h2 id="mz-titulo">Mezcla separada</h2>
+      <p class="hoja-sub">Cuando una tanda se seca antes de terminarla, se guarda con un código (MZ-0001) para agregarla
+        por porciones a otros lotes. Sus insumos se descuentan hoy, una sola vez.</p>
+      <div id="mz-guardadas"></div>
+      <h3 class="bloque-tit">Registrar una mezcla nueva</h3>
+      <div class="rejilla-2">
+        <label class="campo"><span>Peso de la mezcla separada (kg)</span>
+          <input id="mz-peso" type="number" inputmode="decimal" min="0" step="any" required></label>
+        <label class="campo" id="mz-alm-caja" hidden><span>Insumos desde</span><select id="mz-alm"></select></label>
+      </div>
+      <p class="nota" style="margin:0">Lo que se alcanzó a echar de cada insumo. Pon 0 en lo que no se echó.</p>
+      <div id="mz-insumos"></div>
+      <label class="campo"><span>Nota <span class="tenue">(opcional)</span></span>
+        <input id="mz-nota" maxlength="200" placeholder="Ej.: se secó antes de echar el agua"></label>
+      <p class="error-form" id="mz-error"></p>
+      <div class="hoja-acciones">
+        <button type="button" class="btn btn-sec" data-cerrar>Cerrar</button>
+        <button type="submit" class="btn" id="mz-ok">Registrar mezcla separada</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-lote" class="hoja ancha">
     <div class="ficha" id="lote-ficha"></div>
   </dialog>
@@ -369,6 +409,7 @@
   <script src="/recursos/graficos.js"></script>
   <script src="/recursos/inventario/lista.js"></script>
   <script src="/recursos/inventario/movimientos.js"></script>
+  <script src="/recursos/inventario/mezclas.js"></script>
   <script src="/recursos/inventario/ficha.js"></script>
   <script src="/recursos/inventario/productos.js"></script>
   <script src="/recursos/inventario/compras.js"></script>

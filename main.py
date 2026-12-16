@@ -150,6 +150,7 @@ import rutas_movimientos  # noqa: E402
 import rutas_historial  # noqa: E402
 import rutas_proveedores  # noqa: E402
 import rutas_ordenes  # noqa: E402
+import rutas_mezclas  # noqa: E402
 import rutas_reportes  # noqa: E402
 
 app.include_router(rutas_cuentas.router)
@@ -162,4 +163,5 @@ app.include_router(rutas_movimientos.router)
 app.include_router(rutas_historial.router)
 app.include_router(rutas_proveedores.router)
 app.include_router(rutas_ordenes.router)
+app.include_router(rutas_mezclas.router)
 app.include_router(rutas_reportes.router)

@@ -48,6 +48,10 @@ dialog.hoja.ancha { width: min(680px, calc(100% - 32px)); }
 .mov-receta h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; color: var(--tinta-suave); }
 .mov-receta .receta-lista { border-top: none; }
 .mov-receta .receta-lista li { padding: 4px 0; border-bottom: none; font-size: 14px; }
+.receta-lista input[type="number"] { width: 96px; min-height: 36px; padding: 0 8px; text-align: right; }
+.enlace { background: none; border: none; padding: 0; font: inherit; color: #c4b5fd; text-decoration: underline;
+  text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.mov-receta .enlace { margin-top: 6px; font-size: 14px; }
 
 /* Secciones: título de cada bloque y su contenido, siempre a la vista; pestañas de la ficha */
 .grupo + .grupo { margin-top: 28px; }

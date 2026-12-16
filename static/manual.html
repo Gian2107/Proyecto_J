@@ -183,6 +183,17 @@
     <p>Cuando el cliente devuelve producto: <b>Entrada → Devolución</b>. Escribe cuántas vuelven (por ejemplo 30 cajas), el <b>lote</b> de
       donde salieron y, en «¿cuántas vienen con fallas?», las defectuosas (por ejemplo 5). Las buenas vuelven al almacén para venderse; las
       que tienen fallas pasan al almacén <b>Reproceso</b>, que la app crea sola. Desde Reproceso no se puede vender: solo se usa para reprocesar.</p>
+    <h3 id="mezclas">Mezcla separada: una tanda que no se terminó</h3>
+    <p>Si la pasta se seca o se espesa antes de echar todos los insumos, no se pierde: en <b>+ Entrada → Producción terminada</b> toca
+      <b>Regístrala como mezcla separada</b>. Escribe cuántos kg se separaron y cuánto se alcanzó a echar de cada insumo (0 en lo que no
+      se echó). La mezcla recibe un código (<b>MZ-0001</b>) y sus insumos se descuentan ese día, una sola vez.</p>
+    <p>Para usarla, al registrar otra producción marca <b>Agregar mezcla separada</b>, elige la mezcla y cuántos kg se agregan. La app
+      sabe qué insumos trae esa porción y descuenta de la receta solo lo que falta. En el reporte de insumos fiscalizados la mezcla
+      aparece con lo que usó, y cada lote muestra cuánto le llegó de la mezcla, así nada se cuenta dos veces. Si una mezcla ya no sirve,
+      en la misma ventana se da de baja con su motivo.</p>
+    <h3 id="cantidades-reales">Cuando se echa otra cantidad que la de la receta</h3>
+    <p>En la producción, toca <b>Se echó otra cantidad: ajustar a lo real</b> y escribe lo que de verdad se echó de cada insumo. Se
+      descuenta eso en lugar de la receta, y el costo del lote se calcula con lo real.</p>
     <h3 id="reproceso">Reproceso: agregar las cajas con fallas a un lote nuevo</h3>
     <p>Al registrar la <b>Producción terminada</b> del lote nuevo, marca <b>Agregar unidades con fallas (reproceso)</b> e indica:</p>
     <ul>

@@ -249,3 +249,34 @@ class OrdenLinea(Base):
     producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"))
     cantidad: Mapped[float]                                       # en la unidad del producto
     costo_unitario: Mapped[float] = mapped_column(default=0)      # estimado, por unidad
+
+
+class Mezcla(Base):
+    """Mezcla separada: una tanda que no se terminó (se secó o se espesó antes de echar todo) y se guarda
+    para agregarla por porciones a otras producciones. Sus insumos se descuentan el día en que se mezclan:
+    son los consumos del movimiento `origen_id` (cantidad 0, tipo «mezcla»). Lo que lleva por dentro sale
+    de esos consumos; cada porción usada después lleva su parte, sin volver a descontarla."""
+    __tablename__ = "mezclas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(String(20), unique=True)          # MZ-0001, MZ-0002…
+    producto_id: Mapped[int] = mapped_column(ForeignKey("productos.id"), index=True)   # lo que se estaba haciendo
+    peso: Mapped[float]                                                     # kg que se separaron
+    origen_id: Mapped[int] = mapped_column(ForeignKey("movimientos.id"), index=True)
+    fecha: Mapped[datetime] = mapped_column(default=datetime.now)
+    usuario: Mapped[str] = mapped_column(String(100))
+    nota: Mapped[str] = mapped_column(String(200), default="")
+
+
+class MezclaUso(Base):
+    """Una porción de una mezcla separada: agregada a una producción, o dada de baja (produccion_id vacío)."""
+    __tablename__ = "mezclas_usos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mezcla_id: Mapped[int] = mapped_column(ForeignKey("mezclas.id"), index=True)
+    peso: Mapped[float]                                                     # kg
+    produccion_id: Mapped[int | None] = mapped_column(ForeignKey("movimientos.id"), default=None, index=True)
+    motivo: Mapped[str] = mapped_column(String(200), default="")           # por qué se dio de baja
+    fecha: Mapped[datetime] = mapped_column(default=datetime.now)
+    usuario: Mapped[str] = mapped_column(String(100))
+
