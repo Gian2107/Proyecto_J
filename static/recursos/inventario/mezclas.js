@@ -24,9 +24,10 @@ async function cargarMezclas(producto) {
   const r = await api(`/productos/${producto.id}/mezclas`);
   if (!r.ok || mov?.producto.id !== producto.id) return;
   mov.mezclas = await r.json();
+  if (!dlgMov.open) return;
   document.getElementById("mov-mz").innerHTML = mov.mezclas.map(m =>
     `<option value="${m.id}">${esc(m.codigo)} · quedan ${num(m.restante)} kg · ${esc(m.fecha.slice(0, 10))}</option>`).join("");
-  preverReceta();
+  prever();
 }
 
 // Muestra el bloque de la mezcla (si hay mezclas guardadas) y el enlace para registrar una nueva.
@@ -58,7 +59,7 @@ function preverMezcla() {
   return "";
 }
 ["mov-mz-usar", "mov-mz", "mov-mz-peso"].forEach(id =>
-  document.getElementById(id).addEventListener(id === "mov-mz-peso" ? "input" : "change", () => preverReceta()));
+  document.getElementById(id).addEventListener(id === "mov-mz-peso" ? "input" : "change", () => prever()));
 
 // ---------- Cantidades reales: lo que de verdad se echó en esta tanda ----------
 function dibujarReales(caja, errorRep) {
@@ -105,7 +106,7 @@ document.getElementById("mov-receta").addEventListener("input", e => {
   const id = e.target.dataset.real;
   if (!id) return;
   mov.reales[id] = Math.max(parseFloat(e.target.value) || 0, 0);
-  preverReceta();
+  prever();
 });
 
 // ---------- Ventana «Mezcla separada»: registrar una nueva y dar de baja lo que no sirve ----------

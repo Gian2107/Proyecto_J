@@ -299,11 +299,13 @@ function preverReproceso() {
   if (rep <= 0) return "Indica cuántas con fallas se agregan.";
   return "";
 }
-document.getElementById("mov-rep-usar").addEventListener("change", () => { preverCompra(); preverContenido(); });
-document.getElementById("mov-rep-cant").addEventListener("input", () => { preverCompra(); preverContenido(); });
-document.getElementById("mov-rep-lote").addEventListener("change", () => { preverCompra(); preverContenido(); });
-document.getElementById("mov-base").addEventListener("input", () => { mov.baseEditada = true; preverCompra(); });
-document.getElementById("mov-fallas").addEventListener("input", preverCompra);
+// Siempre prever() (no solo preverCompra): recalcula el botón desde cero. Si no, un número que por un momento
+// era inválido (al escribir «12» para llegar a «1») dejaba «Registrar» bloqueado aunque después se corrigiera.
+document.getElementById("mov-rep-usar").addEventListener("change", () => { prever(); preverContenido(); });
+document.getElementById("mov-rep-cant").addEventListener("input", () => { prever(); preverContenido(); });
+document.getElementById("mov-rep-lote").addEventListener("change", () => { prever(); preverContenido(); });
+document.getElementById("mov-base").addEventListener("input", () => { mov.baseEditada = true; prever(); });
+document.getElementById("mov-fallas").addEventListener("input", prever);
 document.getElementById("mov-lote").addEventListener("input", revisarLoteEntrada);
 document.getElementById("mov-lote-sel").addEventListener("change", prever);
 
@@ -436,7 +438,7 @@ function preverCompra() {
     : `${document.querySelector('input[name="motivo"]:checked')?.value === "inventario inicial" ? "Valor de este stock" : "Total de la compra"}: ` +
       `<strong>${soles(c * costo)}</strong>. Este pasará a ser el costo del producto.`;
 }
-document.getElementById("form-mov").addEventListener("change", preverCompra);
+document.getElementById("form-mov").addEventListener("change", () => { if (mov) prever(); });
 document.getElementById("mov-costo").addEventListener("input", preverCompra);
 
 cant.addEventListener("input", prever);
